@@ -34,3 +34,45 @@ def test_cli_clean():
         res = runner.invoke(app, ["clean"])
         assert res.exit_code == 0
         mock_sweep.assert_called_once()
+
+
+def test_cli_run_pipeline(tmp_path: Path):
+    from autoclipper.ingest import Ingested
+    from autoclipper.models import Word, Sentence, Candidate
+
+    mock_ingested = Ingested(
+        video_id="dQw4w9WgXcQ",
+        source_path=tmp_path / "source.mp4",
+        info={"id": "dQw4w9WgXcQ"},
+        heatmap=None,
+        duration=60.0,
+        channel_title="Test Creator",
+    )
+    mock_words = [Word(w="Hello", s=0.0, e=1.0)]
+    mock_sentences = [Sentence(idx=0, s=0.0, e=1.0, text="Hello")]
+    mock_candidate = Candidate(
+        start=0.0, end=30.0, text="Hello", reason="great hook", llm=0.9, final=0.9
+    )
+
+    with patch("autoclipper.ingest.ingest", return_value=mock_ingested) as mock_ing, \
+         patch("autoclipper.transcribe.transcribe", return_value=mock_words) as mock_trans, \
+         patch("autoclipper.textindex.build_sentences", return_value=mock_sentences), \
+         patch("autoclipper.candidates.extract_candidates", return_value=[mock_candidate]), \
+         patch("autoclipper.llm.OllamaLLM.unload") as mock_unload, \
+         patch("autoclipper.cut.cut_segment", return_value=tmp_path / "cut_0.mp4") as mock_cut, \
+         patch("autoclipper.captions.generate_ass", return_value=tmp_path / "captions.ass"), \
+         patch("autoclipper.render.render_clip", return_value=tmp_path / "clip_0.mp4"), \
+         patch("autoclipper.package.package_clips", return_value=tmp_path / "output") as mock_pkg, \
+         patch("autoclipper.housekeeping.cleanup_after_render") as mock_clean:
+
+        res = runner.invoke(
+            app,
+            ["run", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "--top", "1"],
+        )
+        assert res.exit_code == 0
+        mock_ing.assert_called_once()
+        mock_trans.assert_called_once()
+        mock_unload.assert_called_once()
+        mock_cut.assert_called_once()
+        mock_pkg.assert_called_once()
+        mock_clean.assert_called_once()
