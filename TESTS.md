@@ -1,548 +1,220 @@
-# AutoClipper — TESTS.md
-> Testing reference for PLAN.md v2.2 §13. Last updated: 2026-11-19.
+# AutoClipper: TESTS.md
+> **Complete Testing Specification & Test Catalogue (92 Unit Cases)**  
+> **Source of Truth:** PLAN.md v2.2 (§6, §13) & FIX.md (§3.13)
 
 ---
 
 ## 1. Test Strategy Overview
 
-AutoClipper uses **three testing tiers**, applied progressively across the four build phases.
+AutoClipper employs a three-tier test methodology:
 
-### Tier Definitions
+```mermaid
+flowchart TD
+    T1["1. Unit Tests (92 cases)\nFast, isolated, mocked side-effects\npytest -m 'not slow and not golden'"]
+    T2["2. Golden Set Evaluation\nhit@3 metric over 5-8 videos\npython tests/golden/eval.py"]
+    T3["3. Integration Test\nSynthetic 40s fixture video end-to-end\npytest -m slow"]
 
-| Tier | Scope | Speed | Marker | Phase Introduced |
-|------|-------|-------|--------|-----------------|
-| **Unit** | Single function / class in isolation; all I/O mocked or faked | < 1 s each | *(no marker — always run)* | Phase 0 |
-| **Golden** | End-to-end LLM+fusion ranking on hand-labeled moments | ~minutes | `@pytest.mark.golden` | Phase 3 |
-| **Integration** | Full pipeline on a real 30–60 s fixture video | ~minutes | `@pytest.mark.slow` | Phase 1 |
-
-### How Tiers Map to Phases
-
-```
-Phase 0 (Foundation)  → Unit tests for safety, cache, housekeeping, config
-Phase 1 (MVP)         → Unit tests for all remaining modules
-                        Integration test smoke run (fixture video)
-Phase 2 (Polish)      → Unit tests for track, captions, render
-Phase 3 (Quality)     → Golden set eval; full integration suite
-Phase 4 (Optional)    → No new test tiers; extend existing suites
+    T1 -->|Pass| T2
+    T2 -->|hit@3 >= 60%| T3
+    T3 --> Delivery(["Ready for Release"])
 ```
 
-### Design Principles
-
-- **Tests first** for safety-critical modules: `safety.py`, `housekeeping.py`. Write tests *before* the implementation.
-- **No real network calls** in unit tests. Mock `yt-dlp`, Ollama, and FFprobe.
-- **No GPU required** for unit or golden tests. Transcription and heatmap use pre-computed fixture data.
-- **Determinism**: seed all RNG in fixtures (`random.seed(42)`, `numpy.random.seed(42)`).
-- **CI-safe**: unit + integration tests must pass on a CPU-only runner with FFmpeg ≥ 7 installed.
+- **Unit Tests:** Deterministic tests covering core algorithms, safety sanitizers, Merkle cache, and resource boundaries. Side-effects (subprocess, network, GPU) are isolated or mocked.
+- **Golden Set:** Measures clip selection accuracy against hand-labeled ground truth using local Ollama.
+- **Integration Test:** Runs a full pipeline pass on a synthetic 40-second test video.
 
 ---
 
-## 2. Unit Tests Catalogue
+## 2. Unit Test Catalogue (92 Cases Across 9 Modules)
 
-### 2.1 `safety.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| safety | `test_safe_join_traversal_dot_dot` | Rejects `../` path traversal | `safe_join("/root", "../etc/passwd")` | Raises `ValueError` |
-| safety | `test_safe_join_traversal_encoded` | Rejects URL-encoded `%2F..%2F` traversal | `safe_join("/root", "%2F..%2Fetc")` | Raises `ValueError` |
-| safety | `test_safe_join_traversal_windows_backslash` | Rejects Windows `..\\` traversal | `safe_join("/root", "..\\system32")` | Raises `ValueError` |
-| safety | `test_safe_join_valid_path` | Accepts normal child path | `safe_join("/root/work", "clip_01")` | Returns `/root/work/clip_01` |
-| safety | `test_validate_video_id_valid` | Accepts clean alphanumeric YouTube ID | `validate_video_id("dQw4w9WgXcQ")` | Returns `"dQw4w9WgXcQ"` |
-| safety | `test_validate_video_id_unicode_injection` | Rejects Unicode lookalike characters | `validate_video_id("dQw4\u04359WgXcQ")` | Raises `ValueError` |
-| safety | `test_validate_video_id_null_byte` | Rejects null bytes in ID | `validate_video_id("abc\x00def")` | Raises `ValueError` |
-| safety | `test_validate_video_id_too_long` | Rejects IDs longer than 11 chars | `validate_video_id("a" * 20)` | Raises `ValueError` |
-| safety | `test_validate_url_legit` | Accepts genuine YouTube URL | `validate_url("https://www.youtube.com/watch?v=abc123")` | Returns URL unchanged |
-| safety | `test_validate_url_smuggling_subdomain` | Rejects `youtube.com.evil.com` URL smuggling | `validate_url("https://youtube.com.evil.com/watch?v=x")` | Raises `ValueError` |
-| safety | `test_validate_url_smuggling_path` | Rejects `evil.com/youtube.com` path smuggling | `validate_url("https://evil.com/youtube.com/watch?v=x")` | Raises `ValueError` |
-| safety | `test_validate_url_no_scheme` | Rejects scheme-less URL | `validate_url("youtube.com/watch?v=abc")` | Raises `ValueError` |
-| safety | `test_sanitize_ass_no_override` | Strips `{\\an8}` ASS override tags | `sanitize_ass_text("{\\an8}Hello world")` | `"Hello world"` |
-| safety | `test_sanitize_ass_nested_override` | Strips nested override blocks | `sanitize_ass_text("{\\pos(100,200)\\b1}Text{\\r}")` | `"Text"` |
-| safety | `test_sanitize_ass_clean_text` | Leaves text without overrides untouched | `sanitize_ass_text("Hello world")` | `"Hello world"` |
-| safety | `test_sanitize_ass_injection_newline` | Removes embedded newlines / `\N` escape | `sanitize_ass_text("Line1\\NLine2")` | Raises `ValueError` or returns `"Line1 Line2"` per spec |
-| safety | `test_token_bucket_allows_burst` | Bucket allows up to `capacity` tokens at once | Bucket(rate=10, capacity=5); drain 5 tokens at t=0 | All 5 acquired immediately |
-| safety | `test_token_bucket_refill_fake_clock` | Tokens refill at correct rate with fake clock | Drain to 0; advance fake clock by 0.5 s; try to acquire 5 tokens at rate=10 | Exactly 5 tokens available |
-| safety | `test_token_bucket_blocks_over_limit` | Cannot acquire more than capacity in one burst | Bucket(rate=10, capacity=5); try to acquire 6 | Raises `RateLimitError` or returns False |
-| safety | `test_circuit_breaker_opens_after_threshold` | Opens after N consecutive failures | CB(threshold=3); call `record_failure()` 3× | `is_open()` → `True` |
-| safety | `test_circuit_breaker_half_open_after_timeout` | Transitions to half-open after cool-down | Open CB; advance fake clock past `reset_timeout`; call `allow_request()` | Returns `True` (half-open) |
-| safety | `test_circuit_breaker_closes_on_success` | Closes on success in half-open state | Half-open CB; call `record_success()` | `is_open()` → `False` |
-
----
-
-### 2.2 `heatmap.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| heatmap | `test_find_peaks_basic` | Returns correct peak positions | 1-D array `[0,1,3,1,0,2,1]` | Peaks at indices 2 and 5 |
-| heatmap | `test_nms_removes_nearby_peaks` | NMS suppresses peaks within `min_dist` | Peaks at `[1.0, 1.1, 5.0]`; `min_dist=0.5` | Returns `[1.0, 5.0]` |
-| heatmap | `test_nms_keeps_higher_score_on_tie_position` | NMS keeps higher-scoring peak when positions overlap | Two peaks at same position with scores 0.8 and 0.6 | Keeps score 0.8 |
-| heatmap | `test_nms_stable_on_equal_scores` | NMS is deterministic when scores are equal | Two equal-score peaks within `min_dist` | Always removes the same one (earlier index) |
-| heatmap | `test_heatmap_none_fallback` | Returns uniform distribution when heatmap is `None` | `compute_peaks(heatmap=None, duration=60.0)` | Returns evenly-spaced candidates covering full duration |
-| heatmap | `test_heatmap_all_zeros_fallback` | Treats all-zero heatmap as `None` | `compute_peaks(heatmap=np.zeros(60))` | Returns fallback candidates |
-| heatmap | `test_heatmap_sparse_single_peak` | Handles single non-zero spike | Array of zeros with one peak at index 30 | Returns exactly one candidate near t=30 |
-| heatmap | `test_heatmap_ties_stability` | Multiple runs of same input give same output order | Run `compute_peaks` twice on tied array | Identical result both times |
+### 2.1 `tests/unit/test_safety.py` (22 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 1 | `test_validate_video_id_valid` | `"dQw4w9WgXcQ"` | Returns `"dQw4w9WgXcQ"` |
+| 2 | `test_validate_video_id_too_short` | `"abc123"` | Raises `ValueError` |
+| 3 | `test_validate_video_id_too_long` | `"dQw4w9WgXcQ123"` | Raises `ValueError` |
+| 4 | `test_validate_video_id_invalid_chars` | `"dQw4w9WgXc!"` | Raises `ValueError` |
+| 5 | `test_validate_video_id_newline` | `"dQw4w9WgXcQ\n"` | Raises `ValueError` (C3 regex check) |
+| 6 | `test_validate_url_canonical_watch` | `"https://www.youtube.com/watch?v=dQw4w9WgXcQ"` | Returns canonical URL |
+| 7 | `test_validate_url_short` | `"https://youtu.be/dQw4w9WgXcQ"` | Returns canonical URL |
+| 8 | `test_validate_url_shorts_path` | `"https://www.youtube.com/shorts/dQw4w9WgXcQ"` | Returns canonical URL |
+| 9 | `test_validate_url_live_path` | `"https://www.youtube.com/live/dQw4w9WgXcQ"` | Returns canonical URL |
+| 10 | `test_validate_url_strips_playlist` | `"https://youtube.com/watch?v=dQw4w9WgXcQ&list=PL123"` | Strips query params, returns canonical |
+| 11 | `test_validate_url_rejects_http` | `"http://www.youtube.com/watch?v=dQw4w9WgXcQ"` | Raises `ValueError` |
+| 12 | `test_validate_url_rejects_credentials` | `"https://user:pass@youtube.com/watch?v=dQw4w9WgXcQ"` | Raises `ValueError` |
+| 13 | `test_validate_url_rejects_port` | `"https://youtube.com:8080/watch?v=dQw4w9WgXcQ"` | Raises `ValueError` |
+| 14 | `test_validate_url_smuggling` | `"https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ"` | Raises `ValueError` |
+| 15 | `test_safe_join_valid` | `tmp_path, "sub", "file.txt"` | Returns resolved path inside root |
+| 16 | `test_safe_join_traversal_dotdot` | `tmp_path, "..", "secret.txt"` | Raises `ValueError` |
+| 17 | `test_safe_join_traversal_windows` | `tmp_path, "..\system32"` | Normalizes `\` to `/`, raises `ValueError` |
+| 18 | `test_ass_escape_strip_override` | `"{\\an8}Hello world"` | Returns `"Hello world"` (A6) |
+| 19 | `test_ass_escape_newlines` | `"Line1\\NLine2"` | Returns `"Line1 Line2"` |
+| 20 | `test_ass_escape_unicode_cf` | `"Hello\u200BWorld"` | Strips zero-width space |
+| 21 | `test_token_bucket_timing` | Injected fake clock, capacity 2 | `acquire(3)` raises `ValueError`; timing delays |
+| 22 | `test_circuit_breaker_trips` | 3 consecutive failures | Trips to OPEN; calls fail fast with `CircuitOpenError` |
 
 ---
 
-### 2.3 `textindex.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| textindex | `test_sentence_split_on_punctuation` | Splits at `.`, `?`, `!` | `"Hello. World! OK?"` | 3 sentences |
-| textindex | `test_sentence_split_on_pause` | Splits when inter-word gap ≥ pause threshold | Words with timestamps: `[..., gap=1.5s, ...]`; threshold=1.0 s | Sentence boundary at gap |
-| textindex | `test_sentence_split_on_35_words` | Splits after exactly 35 words even without punctuation | Synthetic 70-word run-on with no punctuation | Two sentences of 35 words each |
-| textindex | `test_sentence_split_combined` | Punctuation wins over word-count mid-way | 20 words, then `.`, then 20 more | Split at punctuation (not at 35) |
-| textindex | `test_word_index_bisect_exact` | Bisect finds exact word by start time | WordIndex with 100 words; query t=word[42].start | Returns index 42 |
-| textindex | `test_word_index_bisect_between` | Bisect returns correct word when t falls between words | Query t midway between word[10].end and word[11].start | Returns index 10 or 11 per spec |
-| textindex | `test_word_index_bisect_before_first` | Handles t < first word start | Query t=0.0 on index starting at 1.0 s | Returns 0 (clamp to first) |
-| textindex | `test_word_index_bisect_after_last` | Handles t > last word end | Query t=9999.0 | Returns last index |
-| textindex | `test_sentence_ids_unique` | Every sentence gets a unique ID | Build index from fixture transcript | All sentence IDs are distinct strings |
+### 2.2 `tests/unit/test_heatmap.py` (8 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 23 | `test_peaks_empty_heatmap` | `None`, `duration=100.0` | Returns `[]` |
+| 24 | `test_peaks_too_few_bins` | 15 bins, `duration=100.0` | Returns `[]` (< 20 bins check) |
+| 25 | `test_peaks_skip_head` | Spike at `t=2.0s` in 100s video | Skipped (head 4% threshold) |
+| 26 | `test_peaks_min_value_threshold` | Bins all `< 0.70` | Returns `[]` |
+| 27 | `test_peaks_center_math` | Bin `start=10.0, end=20.0` | Center accurately computed as `15.0s` |
+| 28 | `test_peaks_nms_suppression` | Two peaks 20s apart | Second peak suppressed by `min_gap=45.0` |
+| 29 | `test_peaks_boundary_clamping` | Center at `t=10.0s`, duration 100s | Clamped to `[0.0, 55.0]` |
+| 30 | `test_peaks_stable_ties` | Identical engagement values | Deterministic, stable ordering |
 
 ---
 
-### 2.4 `track.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| track | `test_tracker_jitter_bounded` | Per-frame bounding-box delta stays ≤ `max_jump` | Synthetic detections with ±5 px Gaussian jitter | All consecutive bbox deltas ≤ `max_jump` |
-| track | `test_tracker_dropout_interpolation` | Tracker interpolates or holds during detection gap | 30 frames of detections; frames 10–15 missing | Output has valid bbox for all 30 frames |
-| track | `test_tracker_jump_suppressed` | Large sudden jump in detection is dampened | Insert a 400 px jump at frame 20 | Output delta at frame 20 ≤ `max_jump` |
-| track | `test_tracker_no_per_frame_jump_exceeds_threshold` | Invariant: no per-frame output jump > threshold | Random walk detections for 100 frames | `max(|out[i+1]-out[i]|) <= threshold` for all i |
-| track | `test_tracker_scene_cut_reset` | Tracker resets state on scene-cut signal | 30 smooth frames, then scene cut flag, then 30 more frames | Position discontinuity allowed at cut; smoothing resumes after |
-| track | `test_tracker_initial_frame_no_history` | First frame works with no prior state | Single detection at frame 0 | Returns that detection unchanged |
-
----
-
-### 2.5 `housekeeping.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| housekeeping | `test_safe_rm_rejects_outside_root` | `safe_rm` refuses paths outside the work root | `safe_rm("/root/work", "/etc/passwd")` | Raises `ValueError`; file not deleted |
-| housekeeping | `test_safe_rm_rejects_traversal_symlink` | `safe_rm` refuses symlink escape | Symlink inside root pointing outside; `safe_rm(root, symlink)` | Raises `ValueError` |
-| housekeeping | `test_safe_rm_deletes_inside_root` | `safe_rm` deletes valid child path | Temp file inside root; `safe_rm(root, file)` | File deleted; no exception |
-| housekeeping | `test_dry_run_computes_bytes` | `dry_run=True` returns byte count without deleting | Temp dir with 3 files totalling 1024 bytes | Returns 1024; all files still exist |
-| housekeeping | `test_dry_run_no_deletion` | Dry run makes no filesystem changes | Temp dir with files; `cleanup(..., dry_run=True)` | Directory contents identical before and after |
-| housekeeping | `test_cleanup_after_render_keep_source_true` | Keeps `source.mkv`, `words.json`, `candidates.json` when `keep_source=True` | Temp work dir with all render outputs | `source.mkv`, `words.json`, `candidates.json` present after cleanup |
-| housekeeping | `test_cleanup_after_render_keeps_other_json` | Never deletes `upload_metadata.json` during render cleanup | Temp work dir with `upload_metadata.json` | File still present |
-| housekeeping | `test_cleanup_after_render_removes_source_mkv` | Removes `source.mkv` when `keep_source=False` | Temp work dir; `keep_source=False` | `source.mkv` absent after cleanup |
-| housekeeping | `test_cleanup_after_render_always_deletes_cut_mp4` | Always removes `cut_0.mp4` (and `cut_*.mp4`) | Temp work dir with `cut_0.mp4`, `cut_1.mp4` | Both absent after cleanup regardless of `keep_source` |
-| housekeeping | `test_cleanup_after_render_always_deletes_raw` | Always removes `*.raw` audio/video intermediates | Temp work dir with `audio.raw`, `video.raw` | Both absent after cleanup |
-| housekeeping | `test_cleanup_posted_ignores_unposted_dirs` | Skips clip dirs without `upload_metadata.json` | Temp clips dir with one unposted subdir | Subdir untouched |
-| housekeeping | `test_cleanup_posted_ignores_within_grace` | Skips recently-posted clips within grace period | Posted clip modified 1 hour ago; grace=24 h | Dir untouched |
-| housekeeping | `test_cleanup_posted_deletes_expired_clip_mp4` | Deletes `clip_*.mp4` from expired posted dirs | Posted clip older than grace; `clip_01.mp4` present | `clip_01.mp4` deleted |
-| housekeeping | `test_cleanup_posted_keeps_upload_metadata` | Always retains `upload_metadata.json` even after cleanup | Expired posted dir | `upload_metadata.json` still present |
-| housekeeping | `test_evict_oldest_work_deletes_oldest` | Evicts the oldest work dir first | 3 work dirs with different mtimes; free space < 15 GB | Oldest dir removed first |
-| housekeeping | `test_evict_oldest_work_stops_when_enough_space` | Stops evicting once free space ≥ 15 GB | 5 dirs; removing first two restores space | Only two dirs removed |
-| housekeeping | `test_evict_oldest_work_no_action_when_enough_space` | Does nothing when free space ≥ 15 GB | 15 GB free; 3 work dirs | No dirs deleted |
-| housekeeping | `test_run_isolated_executes_worker` | `run_isolated` runs top-level picklable function and returns value | `run_isolated(lambda: 42)` or top-level `def worker(): return 42` | Returns `42` |
-| housekeeping | `test_run_isolated_propagates_exception` | Exception inside worker propagates to caller | Worker that raises `RuntimeError("boom")` | Caller receives `RuntimeError("boom")` |
-| housekeeping | `test_run_isolated_top_level_picklable_only` | Rejects non-picklable (lambda) on Windows spawn | Pass a lambda on Windows | Raises `PicklingError` or equivalent |
+### 2.3 `tests/unit/test_textindex.py` (9 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 31 | `test_build_sentences_punctuation` | Words with `.`, `?`, `!` | Splits cleanly into sentences |
+| 32 | `test_build_sentences_pause` | Pause $> 1.0$s between words | Splits into separate sentences |
+| 33 | `test_build_sentences_max_words` | 40 words with no punctuation | Splits at 35 words |
+| 34 | `test_build_sentences_abbreviations` | `"Mr. Smith", "Dr. Jones"` | Does not split on abbreviation period |
+| 35 | `test_build_sentences_numbers` | `"version 3.5 was released"` | Does not split on decimal point |
+| 36 | `test_word_index_slice_exact` | `slice(10.0, 20.0)` | Returns words with $10.0 \le \text{start} < 20.0$ |
+| 37 | `test_word_index_slice_empty` | Time slice with no speech | Returns `[]` |
+| 38 | `test_word_index_sentence_at` | Timestamps at boundaries | Returns containing sentence index |
+| 39 | `test_word_index_empty_raises` | `sentence_at` with no sentences | Raises `ValueError` |
 
 ---
 
-### 2.6 `candidates.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| candidates | `test_fusion_weights_sum_to_one` | Fusion coefficients sum to 1.0 | Read `WEIGHTS` constant | `sum(WEIGHTS.values()) == 1.0` |
-| candidates | `test_fusion_score_range` | Fused score stays in [0, 1] | Random valid per-signal scores × 100 candidates | All `fused_score` values in [0.0, 1.0] |
-| candidates | `test_fusion_respects_weights` | Higher LLM score → higher fused score (all else equal) | Two candidates identical except `llm=0.9` vs `llm=0.1` | Candidate with `llm=0.9` wins |
-| candidates | `test_nms_removes_overlap` | NMS removes candidate whose window overlaps winner by ≥ IoU threshold | Two candidates: [0,30] and [15,45]; `iou_threshold=0.3` | Only one survives |
-| candidates | `test_nms_keeps_non_overlapping` | NMS retains non-overlapping candidates | [0,30] and [60,90] | Both survive |
-| candidates | `test_nms_top_k_limit` | Returns at most `top_k` candidates | 20 non-overlapping candidates; `top_k=5` | Returns exactly 5 |
-| candidates | `test_nms_empty_input` | Handles empty input gracefully | `[]` candidates | Returns `[]` |
+### 2.4 `tests/unit/test_track.py` (6 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 40 | `test_smooth_cx_jitter` | Synthetic high-frequency noise | Median filter + EMA attenuates jitter |
+| 41 | `test_smooth_cx_dropout` | Missing detections for 0.4s | Gap filled without position reset |
+| 42 | `test_smooth_cx_deadzone` | Subject drifts within $\pm 4\%$ | Camera center remains stationary |
+| 43 | `test_smooth_cx_bounds` | Severe offset past frame width | Clamped to $[0, W - \text{crop\_w}]$ |
+| 44 | `test_scene_cut_reset` | Histogram correlation $< 0.5$ | Hard cut; EMA smoothing does not cross cut |
+| 45 | `test_mode_hysteresis` | Mode switch lasting 1.2s | Merged into neighbor (kills flicker) |
 
 ---
 
-### 2.7 `cache.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| cache | `test_cache_key_deterministic` | Same inputs → same cache key every run | Same video ID + config dict called twice | Identical hex digest |
-| cache | `test_cache_key_different_inputs` | Different inputs → different keys | `video_id="A"` vs `video_id="B"` | Different digests |
-| cache | `test_cache_hit_returns_cached` | Cache hit returns stored value without recomputing | Store result; retrieve with same key | Returns stored value; compute function not called again |
-| cache | `test_cache_miss_calls_compute` | Cache miss calls the compute function | Query a key never stored | Compute function called once; result stored |
-| cache | `test_schema_version_bump_invalidates` | Bumping `SCHEMA_VERSION` causes cache miss | Store with version N; bump to N+1; query | Cache miss (old entry treated as stale) |
-| cache | `test_cache_key_includes_schema_version` | Cache key encodes `SCHEMA_VERSION` | Compute key at version 1 and version 2 | Different digests |
-| cache | `test_concurrent_writes_safe` | Concurrent writes don't corrupt cache | 10 threads write different keys simultaneously | All keys readable with correct values after |
-
----
-
-### 2.8 `transcribe.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| transcribe | `test_word_times_monotonic` | Word start times are non-decreasing | Run transcription on `words_fixture.json` stub | `words[i].start <= words[i+1].start` for all i |
-| transcribe | `test_no_negative_durations` | No word has `end < start` | Same fixture | `words[i].end >= words[i].start` for all i |
-| transcribe | `test_offset_math_range` | Transcribing a [t_start, t_end] range offsets correctly | Fixture audio with known words at t=10–20; transcribe range [10, 20] | Returned word times relative to t_start = 0 |
-| transcribe | `test_offset_math_no_overlap` | Words do not bleed outside requested range | Transcribe [10, 20] from fixture | No word with `start < 0` or `end > 10` |
-| transcribe | `test_empty_audio_returns_empty` | Empty audio returns empty word list | Zero-length audio array | `[]` |
-| transcribe | `test_vram_guard_called` | VRAM guard (`wait_vram_below`) invoked before model load | Monkeypatch `wait_vram_below`; run transcription | Monkeypatched function called at least once |
-
----
-
-### 2.9 `cut.py`
-
-| Module | Test Name | What It Verifies | Fixture / Input | Expected Output |
-|--------|-----------|-----------------|----------------|----------------|
-| cut | `test_validate_clip_duration_too_short` | Rejects clip shorter than `min_dur` | Clip with `end - start < min_dur` | Raises `ClipValidationError` |
-| cut | `test_validate_clip_duration_too_long` | Rejects clip longer than `max_dur` | Clip with `end - start > max_dur` | Raises `ClipValidationError` |
-| cut | `test_validate_clip_valid_range` | Accepts clip within `[min_dur, max_dur]` | Clip within bounds | No exception |
-| cut | `test_trim_clamps_to_source_bounds` | Trim never produces negative start or start > source duration | Trim request that underflows/overflows source | Start ≥ 0.0; end ≤ source_duration |
-| cut | `test_trim_pads_symmetrically` | Padding added symmetrically around candidate window | Candidate [10.0, 20.0]; padding 2.0 s | Cut range [8.0, 22.0] |
-| cut | `test_trim_pads_clamped_at_boundaries` | Padding clamped when near start/end of source | Candidate [1.0, 10.0] from 12 s source; padding=2.0 | Start clamped to 0.0 |
-| cut | `test_ffmpeg_command_no_shell_injection` | FFmpeg subprocess args are a list, not a shell string | Build `cut_clip()` command | `subprocess.Popen` called with `list`, not `str` |
+### 2.5 `tests/unit/test_housekeeping.py` (21 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 46 | `test_safe_rm_inside_root` | File inside `work_dir` | Deleted; returns byte count |
+| 47 | `test_safe_rm_traversal_blocked` | Path outside roots | Raises `ValueError` |
+| 48 | `test_safe_rm_refuses_root` | Passing `work_dir` itself | Raises `ValueError` (cannot delete root) |
+| 49 | `test_safe_rm_dry_run` | `dry_run=True` | Returns bytes; files remain on disk |
+| 50 | `test_cleanup_after_render_keep_true` | `keep_source=True` | Drops `cut_*.mp4`, keeps `source.*` & JSONs |
+| 51 | `test_cleanup_after_render_keep_false`| `keep_source=False` | Drops `source.*` and `cut_*.mp4` |
+| 52 | `test_cleanup_after_render_keeps_clips`| `work/clip_0.mp4` | Kept for Stage 8 cache validity (A5) |
+| 53 | `test_cleanup_posted_ignores_unposted` | No `posted.json` | Directory untouched |
+| 54 | `test_cleanup_posted_handles_corrupted`| Invalid JSON in `posted.json` | Skipped safely without crashing |
+| 55 | `test_cleanup_posted_grace_active` | `posted_at = now - 24h` | Clips untouched (< 48h grace) |
+| 56 | `test_cleanup_posted_expired` | `posted_at = now - 72h` | Deletes `clip_*.mp4`; keeps reports |
+| 57 | `test_evict_oldest_work_order` | Folders A (old), B (new) | Deletes A first by mtime |
+| 58 | `test_evict_oldest_work_threshold` | Free space $\ge 15.0$ GB | Returns 0; no deletion |
+| 59 | `test_run_isolated_top_level_worker` | Top-level picklable function | Executes, returns value, cleans VRAM |
+| 60 | `test_run_isolated_unpicklable` | Lambda worker | Raises pickling exception |
+| 61 | `test_vram_used_mb_missing_smi` | Mock `FileNotFoundError` | Returns `None` |
+| 62 | `test_wait_vram_below_timeout` | VRAM persistently high | Returns `False` upon timeout |
+| 63 | `test_ensure_free_sufficient` | Need 5 GB, 20 GB free | Returns normally |
+| 64 | `test_ensure_free_insufficient` | Need 50 GB, 10 GB free | Raises `RuntimeError` |
+| 65 | `test_mark_posted_writes_json` | Valid video ID | Writes `posted.json` with timestamp |
+| 66 | `test_sweep_integration` | Full sweep call | Cleans expired posted and low disk |
 
 ---
 
-## 3. Golden Set Eval
+### 2.6 `tests/unit/test_candidates.py` (7 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 67 | `test_fuse_and_nms_weights_sum` | Default `WEIGHTS` dict | Weights sum to `1.0` |
+| 68 | `test_fuse_and_nms_suppression` | Two candidates 20s apart | Lower scoring candidate suppressed |
+| 69 | `test_fuse_and_nms_top_k` | 15 candidates | Retains top 8 |
+| 70 | `test_extract_reason_first` | Mock LLM response | Reason field parsed before IDs |
+| 71 | `test_extract_id_mapping` | Sentence IDs 5 to 10 | Timestamps mapped accurately |
+| 72 | `test_extract_score_threshold` | Moments scored 4 and 8 | Moment scored 4 discarded (< 6) |
+| 73 | `test_delimiters_stripped` | Body with `<<<TRANSCRIPT` | Delimiters stripped before prompt |
 
-### 3.1 Purpose
-The golden set measures ranking quality end-to-end (LLM + fusion + NMS) against hand-labeled ground-truth moments. It is the acceptance gate for Phase 3.
+---
 
-### 3.2 Building the Golden Set
+### 2.7 `tests/unit/test_cache.py` (7 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 74 | `test_cache_key_deterministic` | Same inputs, different order | Identical SHA-256 key |
+| 75 | `test_cache_key_schema_invalidation`| Bump `SCHEMA_VERSION` | Different cache key generated |
+| 76 | `test_cache_key_prompt_invalidation`| Bump `PROMPT_VERSION` | Stage 4+ invalidated; Stage 1–3 unchanged |
+| 77 | `test_cache_hit_valid_artifacts` | JSON exists + file exists | Returns cached dict |
+| 78 | `test_cache_miss_missing_artifact` | JSON exists, file deleted | Returns `None` (artifact check) |
+| 79 | `test_cache_set_atomic_replace` | Write cache envelope | Atomic replace without file lock crash |
+| 80 | `test_cache_no_pickle_used` | Inspect cache file | Valid JSON; no pickle markers |
 
-**Target:** 20–30 labeled moments from 5–8 source videos (diverse topic, length, speaker style).
+---
 
-**Labeling workflow:**
-1. Run the full pipeline on each video at a fixed `PROMPT_VERSION`.
-2. Open each candidate in the Gradio review UI (Phase 3).
-3. For each moment, record in `tests/golden/labeled_moments.json`:
-   ```json
-   {
-     "video_id": "dQw4w9WgXcQ",
-     "moments": [
-       { "label": "hook_at_punchline", "start": 42.1, "end": 72.3, "quality": "A" },
-       ...
-     ]
-   }
-   ```
-4. Aim for ≥ 3 "A" quality moments per video; include at least 2 "near miss" moments (quality "B") to test discrimination.
-5. **Freeze the labels** — do not re-label after eval starts.
+### 2.8 `tests/unit/test_transcribe.py` (6 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 81 | `test_merge_ranges_overlapping` | `[(0, 30), (20, 50)]` | Merged to `[(0, 50)]` |
+| 82 | `test_merge_ranges_disjoint` | `[(0, 30), (45, 90)]` | Returns unchanged |
+| 83 | `test_range_offset_restored` | Range `[100, 130]` | Returned words offset by `+100.0s` |
+| 84 | `test_monotonic_word_times` | Word list | All $s \le e$ and $s_{i+1} \ge s_i$ |
+| 85 | `test_zero_negative_durations` | Word list | All $e - s \ge 0.0$ |
+| 86 | `test_vram_guard_called` | Worker exit | `wait_vram_below()` confirmed after child exit |
 
-### 3.3 Metric: hit@3 (IoU ≥ 0.5)
+---
 
-For each labeled moment *m*, check whether any of the pipeline's **top-3** ranked candidates overlaps *m* with Intersection-over-Union ≥ 0.5. 
+### 2.9 `tests/unit/test_cut.py` (7 Cases)
+| # | Test Function | Input / Fixture | Expected Behavior |
+|---|---|---|---|
+| 87 | `test_cut_padding_math` | Cand `[10.0, 20.0]` | Start `9.85s`, end `20.40s` (-0.15 / +0.40) |
+| 88 | `test_cut_start_zero_clamp` | Cand `[0.05, 10.0]` | Start clamped to `0.0s` |
+| 89 | `test_cut_duration_clamp` | Cand at video end | End clamped to `source_duration` |
+| 90 | `test_cut_forced_30fps_flag` | Inspect FFmpeg args | Contains `-vf fps=30` |
+| 91 | `test_cut_crf12_reencode` | Inspect FFmpeg args | Contains `-crf 12 -preset veryfast` |
+| 92 | `test_cut_subprocess_call` | Mocked `safety.run` | Command executes with list args |
 
-```
-IoU(a, b) = overlap_duration / union_duration
+---
 
-hit@3 = (# labeled moments with at least one top-3 candidate at IoU ≥ 0.5)
-        ────────────────────────────────────────────────────────────────────
-                        total labeled moments
-```
+## 3. Golden Set Evaluation Framework
 
-### 3.4 Running the Eval
+- **Metric:** `hit@3` measured per video:
+  $$\text{hit@3} = \frac{\text{Videos with at least 1 clip having } \text{IoU} \ge 0.50 \text{ with ground truth}}{\text{Total Evaluation Videos}}$$
+- **Execution:** `python tests/golden/eval.py`.
+- **Policy:** Never merge a prompt or model change that lowers `hit@3`.
 
+---
+
+## 4. Integration Test (`pytest -m slow`)
+
+Generates a synthetic 40-second test video with audio and verifies full pipeline execution:
 ```bash
-# From the repo root:
-pytest tests/golden/test_golden.py -m golden -v
-
-# Or run the standalone eval script:
-python tests/golden/eval.py --labels tests/golden/labeled_moments.json \
-                             --results_dir ./eval_results \
-                             --top_k 3 \
-                             --iou_threshold 0.5
+pytest -m slow
 ```
-
-The eval script outputs a per-video breakdown and an aggregate `hit@3` score.
-
-### 3.5 Pass Threshold
-
-**Target ≥ 60% hit@3.**
-
-If the eval falls below 60%:
-1. Inspect failures: are they fusion weight issues, LLM misses, or bad NMS suppression?
-2. Bump `PROMPT_VERSION` and re-run if the LLM is the culprit.
-3. Retune fusion weights (`candidates.py` `WEIGHTS`) from `posts.csv` engagement data.
-4. Do **not** re-label the golden set to inflate the score.
 
 ---
 
-## 4. Integration Test
-
-### 4.1 Purpose
-Smoke-test the full pipeline from ingest through `cleanup_after_render` on a known fixture video, without touching the network or a real GPU (use mocked or pre-cached stages where needed).
-
-### 4.2 Fixture
-
-- **File:** `tests/fixtures/clip_30s.mp4` — a 30–60 second public-domain video clip.
-- **Words fixture:** `tests/fixtures/words_fixture.json` — pre-computed transcript so transcription is skipped (or mocked).
-- Must be committed to the repo. Keep it ≤ 10 MB.
-
-### 4.3 What the Integration Test Verifies
+## 5. `verify_output()` Faststart & Verification Spec
 
 ```python
-@pytest.mark.slow
-def test_full_pipeline(tmp_path, fixture_video):
-    ...
+def check_faststart(path: Path) -> bool:
+    """Parses top-level MP4 boxes to confirm 'moov' precedes 'mdat'."""
+    with open(path, "rb") as f:
+        moov_pos = -1
+        mdat_pos = -1
+        pos = 0
+        while True:
+            header = f.read(8)
+            if len(header) < 8:
+                break
+            size, box_type = struct.unpack(">I4s", header)
+            box_str = box_type.decode("latin1", errors="ignore")
+            if box_str == "moov" and moov_pos == -1:
+                moov_pos = pos
+            elif box_str == "mdat" and mdat_pos == -1:
+                mdat_pos = pos
+            if size == 1:
+                size = struct.unpack(">Q", f.read(8))[0]
+            elif size == 0:
+                break
+            pos += size
+            f.seek(pos)
+    return moov_pos != -1 and mdat_pos != -1 and moov_pos < mdat_pos
 ```
-
-| Check | Expected |
-|-------|----------|
-| Pipeline completes without exception | ✅ |
-| At least one `clip_*.mp4` produced in work dir | ✅ |
-| Each clip passes `verify_output()` (see §5) | ✅ |
-| `cut_*.mp4` and `*.raw` removed after `cleanup_after_render()` | ✅ |
-| `source.mkv`, `words.json`, `candidates.json` retained (keep_source=True) | ✅ |
-| Cache rerun completes in < 10 s (second identical run) | ✅ |
-| Phase timings logged (each stage has a `duration_s` entry in log) | ✅ |
-
-### 4.4 Running the Integration Test
-
-```bash
-pytest -m slow -v
-```
-
----
-
-## 5. `verify_output()` Spec
-
-`verify_output(path, min_dur, max_dur)` uses `ffprobe` to validate every rendered clip before it is accepted for posting.
-
-### 5.1 Video Stream Checks
-
-| Property | Required Value | ffprobe field |
-|----------|---------------|---------------|
-| Width × Height | 1080 × 1920 (portrait) | `width`, `height` |
-| Codec | H.264 | `codec_name == "h264"` |
-| H.264 Profile | High | `profile == "High"` |
-| Pixel format | `yuv420p` | `pix_fmt` |
-| Frame rate | 30 fps | `r_frame_rate == "30/1"` |
-
-### 5.2 Audio Stream Checks
-
-| Property | Required Value | ffprobe field |
-|----------|---------------|---------------|
-| Codec | AAC | `codec_name == "aac"` |
-| Sample rate | 48 000 Hz | `sample_rate == "48000"` |
-| Channels | 2 (stereo) | `channels == 2` |
-
-### 5.3 Duration Check
-
-```
-min_dur - PADDING_S  ≤  clip_duration  ≤  max_dur + PADDING_S
-```
-where `PADDING_S = 0.5` (half a second tolerance for encoder rounding).
-
-### 5.4 Container / Fast-Start Check
-
-The `moov` atom must appear **before** `mdat` in the MP4 container (required for progressive streaming / TikTok upload):
-
-```bash
-ffprobe -v quiet -show_entries format_tags=major_brand \
-        -of json "clip.mp4"
-# and check atom order:
-python -c "
-import struct, sys
-with open(sys.argv[1],'rb') as f:
-    data = f.read(65536)
-moov = data.find(b'moov')
-mdat = data.find(b'mdat')
-assert moov < mdat, 'moov must precede mdat (faststart missing)'
-" clip.mp4
-```
-
-### 5.5 Loudness Check
-
-Measured with `ffmpeg -af loudnorm=print_format=json`:
-
-```
-Target integrated loudness: −14 LUFS
-Tolerance: ±1 LUFS  (i.e., −15 LUFS ≤ I ≤ −13 LUFS)
-```
-
-### 5.6 No Frozen / Black Frames at Start
-
-Run `ffprobe -f lavfi` blackdetect and freezedetect on the first 2 seconds:
-- **No black frame** in the first 0–2 s window.
-- **No frozen frame** (identical consecutive frames) in the first 0–2 s window.
-
-### 5.7 `verify_output()` Return Value
-
-```python
-def verify_output(path: Path, min_dur: float, max_dur: float) -> VerifyResult:
-    ...
-
-@dataclass
-class VerifyResult:
-    ok: bool
-    errors: list[str]   # human-readable failure reasons; empty if ok=True
-```
-
-Raise `ClipVerificationError(result.errors)` if `not result.ok`.
-
----
-
-## 6. Test File Structure
-
-```
-tests/
-├── conftest.py                   # Shared fixtures: tmp_path extensions, fake clock,
-│                                 #   fixture video path, monkeypatch helpers
-├── fixtures/
-│   ├── clip_30s.mp4              # 30–60 s public-domain video (≤ 10 MB)
-│   └── words_fixture.json        # Pre-computed transcript for clip_30s.mp4
-├── unit/
-│   ├── test_safety.py            # §2.1 — 21 test cases
-│   ├── test_heatmap.py           # §2.2 — 8 test cases
-│   ├── test_textindex.py         # §2.3 — 9 test cases
-│   ├── test_track.py             # §2.4 — 6 test cases
-│   ├── test_housekeeping.py      # §2.5 — 21 test cases
-│   ├── test_candidates.py        # §2.6 — 7 test cases
-│   ├── test_cache.py             # §2.7 — 7 test cases
-│   ├── test_transcribe.py        # §2.8 — 6 test cases
-│   └── test_cut.py               # §2.9 — 7 test cases
-└── golden/
-    ├── labeled_moments.json      # Hand-labeled ground truth (see §3.2)
-    ├── test_golden.py            # hit@3 eval pytest wrapper
-    └── eval.py                   # Standalone eval script (see §3.4)
-```
-
-### `conftest.py` — Key Fixtures
-
-```python
-import pytest, time
-
-@pytest.fixture
-def fake_clock(monkeypatch):
-    """Controllable fake clock for TokenBucket / CircuitBreaker tests."""
-    t = [0.0]
-    monkeypatch.setattr(time, "monotonic", lambda: t[0])
-    return t   # test advances time via t[0] += seconds
-
-@pytest.fixture
-def work_root(tmp_path):
-    """Temporary work root with standard AutoClipper subdirectory layout."""
-    (tmp_path / "clips").mkdir()
-    (tmp_path / "work").mkdir()
-    return tmp_path
-
-@pytest.fixture
-def fixture_video():
-    return Path(__file__).parent / "fixtures" / "clip_30s.mp4"
-
-@pytest.fixture
-def words_fixture():
-    import json
-    p = Path(__file__).parent / "fixtures" / "words_fixture.json"
-    return json.loads(p.read_text())
-```
-
----
-
-## 7. Running Tests
-
-### 7.1 Install Test Dependencies
-
-```bash
-uv pip install pytest pytest-timeout pytest-xdist
-```
-
-### 7.2 Unit Tests (fast, always run)
-
-```bash
-# Run all unit tests (excludes slow and golden):
-pytest tests/unit/ -q
-
-# Run with coverage:
-pytest tests/unit/ --cov=src/autoclipper --cov-report=term-missing -q
-
-# Run a single module's tests:
-pytest tests/unit/test_safety.py -v
-
-# Run in parallel (faster on multi-core CI):
-pytest tests/unit/ -n auto -q
-```
-
-### 7.3 Integration Tests (slow, require FFmpeg)
-
-Mark integration tests with:
-
-```python
-# In the test file:
-import pytest
-pytestmark = pytest.mark.slow
-```
-
-Register the marker in `pyproject.toml`:
-
-```toml
-[tool.pytest.ini_options]
-markers = [
-    "slow: marks tests as slow (full pipeline integration); deselect with -m 'not slow'",
-    "golden: marks golden-set evaluation tests",
-]
-```
-
-Run:
-
-```bash
-# Run integration tests only:
-pytest -m slow -v
-
-# Run everything including slow:
-pytest -m "slow or not slow" -v
-
-# Skip slow in CI:
-pytest -m "not slow and not golden" -q
-```
-
-### 7.4 Golden Set Eval
-
-```bash
-# As a pytest suite:
-pytest tests/golden/test_golden.py -m golden -v --timeout=300
-
-# As a standalone script (more detailed output):
-python tests/golden/eval.py \
-    --labels  tests/golden/labeled_moments.json \
-    --results_dir ./pipeline_outputs \
-    --top_k 3 \
-    --iou_threshold 0.5
-```
-
-The script prints:
-
-```
-video_id         | labeled | hits | hit@3
-dQw4w9WgXcQ      |    5    |   4  | 80.0%
-...
-─────────────────────────────────────────
-TOTAL            |   25    |  16  | 64.0%  ✅  (target ≥ 60%)
-```
-
-### 7.5 Full Test Matrix
-
-```bash
-# Phase 0 gate (foundation only):
-pytest tests/unit/test_safety.py tests/unit/test_cache.py \
-       tests/unit/test_housekeeping.py -q
-
-# Phase 1 gate (all units + integration):
-pytest tests/unit/ -q && pytest -m slow -v
-
-# Phase 3 gate (quality loop — all tiers):
-pytest tests/unit/ -q
-pytest -m slow -v
-pytest -m golden -v --timeout=300
-```
-
-### 7.6 Recommended CI Pipeline
-
-```yaml
-# .github/workflows/test.yml (or equivalent)
-steps:
-  - name: Unit tests
-    run: pytest tests/unit/ -q --timeout=30
-
-  - name: Integration tests
-    run: pytest -m slow -v --timeout=180
-    if: github.event_name == 'push'
-
-  - name: Golden eval
-    run: pytest -m golden -v --timeout=300
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-```
-
----
-
-*End of TESTS.md — PLAN.md v2.2 §13.*
