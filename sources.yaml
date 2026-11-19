@@ -1,0 +1,7 @@
+# AutoClipper Rights Allowlist (PLAN.md §2)
+sources:
+  - channel_id: UCxxxxxxxxxxxxxxxxxxxxxx
+    name: "Example Creator"
+    license: permission        # own | permission | clipping-program | cc-by
+    proof: "link or note to the written OK / program terms"
+    credit_line: "Source: Example Creator"
