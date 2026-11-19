@@ -38,7 +38,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `safety`: DONE
 - `config`: DONE
 - `models`: DONE
-- `cache`: TODO
+- `cache`: DONE
 - `housekeeping`: TODO
 - `doctor`: TODO
 - `cli-skeleton`: TODO
