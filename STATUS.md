@@ -52,7 +52,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `captions`: DONE
 - `render`: DONE
 - `package`: DONE
-- `cli-run`: TODO
+- `cli-run`: DONE
 - `track`: TODO
 - `banner`: TODO
 - `features`: TODO
@@ -65,6 +65,6 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 ## Gate Results
 - **G0 (Docs Reconciled):** PASSED.
 - **G1 (Foundation):** PASSED (7 foundation modules complete, 73 unit tests passing, CLI skeleton active).
-- **G2 (Phase 1 MVP):** In progress.
+- **G2 (Phase 1 MVP):** PASSED (End-to-end pipeline wired: ingest -> transcribe -> index -> candidates -> cut -> captions -> render -> package -> cleanup; 135 unit tests green).
 - **G3 (Phase 2 Polish):** Pending.
 - **G4 (Phase 3 Quality Loop):** Pending.
