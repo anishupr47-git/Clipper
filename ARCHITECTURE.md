@@ -206,4 +206,4 @@ flowchart TD
 
 - **TokenBucket:** Gates invocations at 1 request per 3 seconds (capacity 1–2) plus an hourly quota of 20 videos/hour.
 - **CircuitBreaker:** Trips after 3 consecutive failures matching `is_bot_block()` ("429" or "confirm you're not a bot"). Cooldown is $\ge 30$ minutes.
-- **Authentication:** Restriced to throwaway-account `cookies.txt` via `cookiefile`. Browser cookies (`--cookies-from-browser`) are never used.
+- **Authentication:** Restricted to throwaway-account `cookies.txt` via `cookiefile`. Browser-extracted cookies are never used.
