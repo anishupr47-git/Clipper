@@ -41,7 +41,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `cache`: DONE
 - `housekeeping`: DONE
 - `doctor`: DONE
-- `cli-skeleton`: TODO
+- `cli-skeleton`: DONE
 - `ingest`: TODO
 - `heatmap`: TODO
 - `transcribe`: TODO
@@ -64,7 +64,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 
 ## Gate Results
 - **G0 (Docs Reconciled):** PASSED.
-- **G1 (Foundation):** In progress.
-- **G2 (Phase 1 MVP):** Pending.
+- **G1 (Foundation):** PASSED (7 foundation modules complete, 73 unit tests passing, CLI skeleton active).
+- **G2 (Phase 1 MVP):** In progress.
 - **G3 (Phase 2 Polish):** Pending.
 - **G4 (Phase 3 Quality Loop):** Pending.
