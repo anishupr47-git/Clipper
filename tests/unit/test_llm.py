@@ -62,7 +62,7 @@ def test_unload_calls_keep_alive_zero_and_wait_vram():
     mock_resp.status_code = 200
 
     with patch("httpx.Client.post", return_value=mock_resp) as mock_post, \
-         patch("autoclipper.housekeeping.wait_vram_below", return_value=True) as mock_wait:
+         patch("autoclipper.llm.wait_vram_below", return_value=True) as mock_wait:
         llm.unload()
         mock_post.assert_called_once()
         _, kwargs = mock_post.call_args
