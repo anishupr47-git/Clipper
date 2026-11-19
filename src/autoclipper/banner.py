@@ -15,11 +15,7 @@ def _strip_emojis(text: str) -> str:
     """Strip emojis and high surrogate Unicode characters from text."""
     # Remove emoji ranges
     emoji_pattern = re.compile(
-        "[\U00010000-\U0010ffff"
-        "\u2600-\u26ff"
-        "\u2700-\u27bf"
-        "\ufe00-\ufe0f"
-        "\u1f900-\u1f9ff]+",
+        r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe00-\ufe0f]",
         flags=re.UNICODE,
     )
     return emoji_pattern.sub("", text)
