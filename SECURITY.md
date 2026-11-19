@@ -96,7 +96,7 @@ sources:
 ## 7. Secrets Handling
 
 1. **Throwaway Cookies Only:** If YouTube bot checks require authentication, export a `cookies.txt` from a throwaway account and pass via yt-dlp `cookiefile`.
-2. **No Browser Cookie Stealing:** Never use `--cookies-from-browser` with a personal account.
+2. **No Browser Cookie Stealing:** Never import cookies directly from your web browser or personal account.
 3. **Log Scrubbing:** Subprocess loggers redact arguments matching cookie paths or secret tokens.
 
 ---
