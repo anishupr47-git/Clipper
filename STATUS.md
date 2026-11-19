@@ -45,7 +45,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `ingest`: DONE
 - `heatmap`: DONE
 - `transcribe`: DONE
-- `textindex`: TODO
+- `textindex`: DONE
 - `llm`: TODO
 - `candidates`: TODO
 - `cut`: TODO
