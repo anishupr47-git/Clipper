@@ -124,7 +124,7 @@ class LLM(Protocol):
       client.post("/api/generate", json={"model": self.model, "keep_alive": 0})
       housekeeping.wait_vram_below(limit_mb=1500)
   ```
-  *(Never use `/api/delete` — that deletes the model weights from disk).*
+  *(Never call model deletion APIs — that deletes the model weights from disk).*
 
 ### `OpenAICompatLLM`
 - For local loopback servers only (llama.cpp, LM Studio, vLLM). Enforces loopback `base_url` (`127.0.0.1` or `localhost`). Zero cloud APIs.
