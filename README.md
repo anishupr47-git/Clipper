@@ -21,38 +21,46 @@
 
 ---
 
-## Quick Start (3 Commands)
+## Quick Start (Installation & Execution)
 
 ```bash
-# 1. Install dependencies
-uv pip install -e .
+# 1. Compile hash-pinned lockfile and sync dependencies
+uv pip compile pyproject.toml --generate-hashes -o requirements.lock
+uv pip sync requirements.lock
 
-# 2. Run diagnostic pre-flight check
+# 2. Editable install without altering locked dependencies
+uv pip install -e . --no-deps
+
+# 3. Run diagnostic pre-flight check
 autoclipper doctor
 
-# 3. Process video into top 3 clips
+# 4. Process video into top 3 clips
 autoclipper run https://www.youtube.com/watch?v=EXAMPLE_ID --top 3
+
+# 5. Review approved clips before publishing
+autoclipper review EXAMPLE_ID
 ```
 
 ---
 
 ## 🗺️ Master Documentation Map
 
-AutoClipper maintains a dedicated, comprehensive documentation suite. Every file is cross-referenced and aligned with the single source of truth: **`PLAN.md` (v2.2, final)**.
+AutoClipper maintains a dedicated, comprehensive documentation suite aligned with the single source of truth: **`PLAN.md` (v2.2 final)**.
 
 | Document | Target Audience | Primary Purpose & Contents |
 |---|---|---|
 | **[`PLAN.md`](PLAN.md)** | **Everyone** | **The Canonical Source of Truth (v2.2 final).** Architecture, contracts, module cards, GPU scheduling, security, and acceptance criteria. |
-| **[`EXECUTION.md`](EXECUTION.md)** | LLMs & Developers | **Step-by-step implementation roadmap.** Pre-flight checklist, phase breakdown (0 to 3), build protocol, module build order table, and verification commands. |
-| **[`MODULES.md`](MODULES.md)** | LLMs & Developers | **Exhaustive per-module API reference.** Exact signatures, algorithms, edge cases, required tests, and Mermaid dependency graph for all 22 modules. |
+| **[`FIX.md`](FIX.md)** | Developers & Audits | **Audit and patch specification.** Amendments A1–A7 and clarifications C1–C15. |
+| **[`EXECUTION.md`](EXECUTION.md)** | LLMs & Developers | **Step-by-step implementation roadmap.** Pre-flight checklist, phase breakdown (0 to 3), build protocol, module dependency table, and verification commands. |
+| **[`MODULES.md`](MODULES.md)** | LLMs & Developers | **Exhaustive per-module API reference.** Exact signatures, algorithms, edge cases, required tests, and dependency graph for all 22 modules. |
 | **[`ARCHITECTURE.md`](ARCHITECTURE.md)** | Architects & Devs | **Visual pipeline blueprints.** Mermaid diagrams for 10-stage execution, sequential GPU scheduling, data contracts flow, and disk hierarchy. |
 | **[`TESTS.md`](TESTS.md)** | QA & Developers | **Complete 92-case testing catalogue.** Unit tests, fake clock mocks, golden set eval framework, integration pipeline, and `verify_output()` spec. |
 | **[`LLM_PLAYBOOK.md`](LLM_PLAYBOOK.md)** | Prompt Engineers | **AI & prompt engineering reference.** Two-stage funnel, 1–5 scoring rubric, multi-modal fusion formula, hook generation, and model benchmarking. |
 | **[`HOUSEKEEPING.md`](HOUSEKEEPING.md)** | Systems Engineers | **Resource lifecycle deep-dive.** VRAM reclamation, Windows spawn rules, `cleanup_after_render()`, `sweep()`, and LRU work eviction logic. |
 | **[`RENDER_PIPELINE.md`](RENDER_PIPELINE.md)** | Video Engineers | **Visual rendering engine.** Frame-accurate extraction, YuNet face tracking, ASS subtitle styling, hook banner blending, and NVENC encoding. |
 | **[`GROWTH_LOOP.md`](GROWTH_LOOP.md)** | Creators & Marketers | **Content strategy & retention manual.** Views equation, daily workflow, posting frequency, `posts.csv` schema, and 15-minute weekly reviews. |
-| **[`PROMPTS_GUIDE.md`](PROMPTS_GUIDE.md)** | Prompt Engineers | **Prompt templates & versioning.** Annotated moment extraction prompts, Appendix C delimiter fix, 8 hook styles, and adversarial fidelity checking. |
-| **[`DSA_REFERENCE.md`](DSA_REFERENCE.md)** | Engineers & Reviewers | **Algorithmic analysis & performance rules.** $O(n \log n)$ peak picking, $O(\log n)$ binary search word indexing, zero-phase EMA, and cache key math. |
+| **[`PROMPTS_GUIDE.md`](PROMPTS_GUIDE.md)** | Prompt Engineers | **Prompt templates & versioning.** Annotated moment extraction prompts, multiline delimiters, 8 hook styles, and adversarial fidelity checking. |
+| **[`DSA_REFERENCE.md`](DSA_REFERENCE.md)** | Engineers & Reviewers | **Algorithmic analysis & performance rules.** $O(n \log n)$ peak picking, $O(\log n)$ binary search word indexing, zero-phase EMA, and Merkle cache keys. |
 | **[`SETUP.md`](SETUP.md)** | Devs & Operators | **Windows 11 setup guide.** UV venv setup, CUDA cuDNN 9 DLL configuration, FFmpeg NVENC setup, Ollama localhost binding, and assets. |
 | **[`SECURITY.md`](SECURITY.md)** | Security & Operators | **Threat model & defensive boundaries.** Prompt injection fences, ASS subtitle sanitization, path traversal defenses, and rate limits. |
 
@@ -75,9 +83,9 @@ flowchart TD
     Transcribe --> Candidates["4. Candidates (Ollama Qwen2.5-14B)\nExtract viral moments + feature fusion -> top 8"]
     Candidates --> Rerank["5. Rerank & Hooks (Ollama)\nListwise judge + 8 hook variants + fidelity check\nllm.unload() -> VRAM < 1500 MB verified"]
     
-    Rerank --> Cut["6. Cut (FFmpeg)\nFrame-accurate intermediate cut_{idx}.mp4"]
+    Rerank --> Cut["6. Cut (FFmpeg)\nFrame-accurate intermediate cut_{idx}.mp4 (forced 30 fps)"]
     Cut --> Track["7. Track (OpenCV YuNet)\n6 fps sample -> smooth framing (TRACK | STACK | BLUR)"]
-    Track --> Render["8. Render (FFmpeg NVENC)\nCropped BGR frames + ASS captions + banner pill + loudnorm"]
+    Track --> Render["8. Render (FFmpeg NVENC)\nCropped BGR frames + ASS captions + banner pill + 2-pass loudnorm"]
     
     Render --> Verify["verify_output()\nDimensions, codec, faststart, -14 LUFS"]
     Verify --> Package["9. Package\noutput/<video_id>/clip_*.mp4 + metadata + contact_sheet"]
@@ -90,7 +98,7 @@ flowchart TD
 ## Key Architectural Decisions (v2.2)
 
 1. **Source Video Retention (`keep_source=True`):**  
-   `cleanup_after_render()` deletes only transient intermediate cuts (`cut_*.mp4`) and raw pixel buffers (`*.raw`). The heavy 1440p `source.mkv` and JSON caches (`words.json`, `candidates.json`) are retained. You can tune prompts, banners, or captions and rerun stages 4–9 in seconds without re-downloading from YouTube or hitting rate-limit bot checks.
+   `cleanup_after_render()` deletes only transient intermediate cuts (`cut_*.mp4`) and raw pixel buffers (`*.raw`). The heavy 1440p `source.mkv`, `clip_N.mp4`, and JSON caches (`words.json`, `candidates.json`) are retained. You can tune prompts, banners, or captions and rerun stages 4–9 in seconds without re-downloading from YouTube or hitting rate-limit bot checks.
 2. **Realistic Disk Guard (`min_free_gb=15.0`):**  
    The workspace LRU eviction threshold is set to `15.0 GB` (optimized for developers with $\approx 30$ GB free SSD space), preventing startup sweeps from prematurely evicting active working folders.
 3. **Windows Spawn Process Guard:**  
@@ -107,12 +115,13 @@ flowchart TD
 ```
 autoclipper/
   pyproject.toml                       # Build configuration & dependencies
-  uv.lock                              # Pinned dependency lockfile
+  requirements.lock                    # Hashed lockfile (uv pip compile)
   config.yaml                          # Default pipeline configuration
   sources.yaml                         # Allowed channels & permission audit logs
   src/
     autoclipper/
       __init__.py
+      __main__.py                      # Package entry point
       models.py                        # Pydantic v2 data contracts
       config.py                        # Configuration loader & settings
       safety.py                        # Sanitization, path guards & rate limiters
@@ -124,9 +133,9 @@ autoclipper/
       transcribe.py                    # Batched Faster-Whisper ASR
       textindex.py                     # Sentence chunker & binary search index
       llm.py                           # Ollama & OpenAI-compatible LLM client
-      candidates.py                    # Stage A moment candidate extraction
+      candidates.py                    # Stage 4 moment candidate extraction
       features.py                      # Audio energy & heuristic signal fusion
-      rerank.py                        # Stage B listwise ranking & NMS
+      rerank.py                        # Stage 5 listwise ranking & NMS
       hooks.py                         # Hook variants & adversarial fidelity check
       cut.py                           # Frame-accurate FFmpeg segment extractor
       track.py                         # YuNet face detector & camera smoothing
