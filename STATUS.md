@@ -44,7 +44,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `cli-skeleton`: DONE
 - `ingest`: DONE
 - `heatmap`: DONE
-- `transcribe`: TODO
+- `transcribe`: DONE
 - `textindex`: TODO
 - `llm`: TODO
 - `candidates`: TODO
