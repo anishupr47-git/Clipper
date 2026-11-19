@@ -37,7 +37,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `config.yaml`: DONE
 - `safety`: DONE
 - `config`: DONE
-- `models`: TODO
+- `models`: DONE
 - `cache`: TODO
 - `housekeeping`: TODO
 - `doctor`: TODO
