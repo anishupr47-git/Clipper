@@ -1,0 +1,100 @@
+"""Configuration management for AutoClipper.
+
+Governed by PLAN.md §6.1, MODULES.md §2.2, and FIX.md C14.
+"""
+
+from pathlib import Path
+import os
+from typing import Any
+from pydantic_settings import BaseSettings, SettingsConfigDict
+import yaml
+
+
+class Config(BaseSettings):
+    """Pydantic settings model holding all pipeline parameters."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="AUTOCLIPPER_",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    model: str = "qwen2.5:14b"
+    num_ctx: int = 8192
+    min_dur: float = 25.0
+    max_dur: float = 40.0
+    top_n: int = 3
+    window_s: float = 360.0
+    overlap_s: float = 45.0
+    min_gap_s: float = 45.0
+    whisper_model: str = "large-v3-turbo"
+    language: str = "en"
+    hook_seconds: float = 4.0
+    fps: float = 30.0
+    max_source_minutes: float = 240.0
+    min_free_gb: float = 15.0
+    posted_grace_hours: float = 48.0
+    keep_source: bool = True
+    vram_baseline_mb: int = 1500
+    rate_limit_requests_per_s: float = 0.333
+    rate_limit_capacity: int = 2
+    PROMPT_VERSION: str = "v1"
+    SCHEMA_VERSION: str = "1"
+
+    app_home: Path = Path(__file__).resolve().parent.parent.parent
+    work_dir: Path = Path("work")
+    output_dir: Path = Path("output")
+    assets_dir: Path = Path("assets")
+
+    @property
+    def resolved_work_dir(self) -> Path:
+        """Resolve work directory against app_home if relative."""
+        if self.work_dir.is_absolute():
+            return self.work_dir
+        return (self.app_home / self.work_dir).resolve()
+
+    @property
+    def resolved_output_dir(self) -> Path:
+        """Resolve output directory against app_home if relative."""
+        if self.output_dir.is_absolute():
+            return self.output_dir
+        return (self.app_home / self.output_dir).resolve()
+
+    @property
+    def resolved_assets_dir(self) -> Path:
+        """Resolve assets directory against app_home if relative."""
+        if self.assets_dir.is_absolute():
+            return self.assets_dir
+        return (self.app_home / self.assets_dir).resolve()
+
+
+def load_config(config_path: Path | str | None = None) -> Config:
+    """Load configuration from YAML file and environment variables without import side-effects."""
+    target_path: Path | None = None
+
+    if config_path is not None:
+        target_path = Path(config_path)
+    elif "AUTOCLIPPER_CONFIG" in os.environ:
+        target_path = Path(os.environ["AUTOCLIPPER_CONFIG"])
+    elif Path("config.yaml").is_file():
+        target_path = Path("config.yaml")
+    else:
+        # Check relative to app_home
+        default_home_cfg = Path(__file__).resolve().parent.parent.parent / "config.yaml"
+        if default_home_cfg.is_file():
+            target_path = default_home_cfg
+
+    yaml_data: dict[str, Any] = {}
+    if target_path is not None and target_path.is_file():
+        with open(target_path, "r", encoding="utf-8") as f:
+            loaded = yaml.safe_load(f)
+            if isinstance(loaded, dict):
+                yaml_data = loaded
+
+    # Allow environment variables (AUTOCLIPPER_<FIELD>) to override YAML values
+    for k in list(yaml_data.keys()):
+        env_key = f"AUTOCLIPPER_{k.upper()}"
+        if env_key in os.environ:
+            yaml_data.pop(k)
+
+    return Config(**yaml_data)
