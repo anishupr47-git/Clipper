@@ -43,7 +43,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `doctor`: DONE
 - `cli-skeleton`: DONE
 - `ingest`: DONE
-- `heatmap`: TODO
+- `heatmap`: DONE
 - `transcribe`: TODO
 - `textindex`: TODO
 - `llm`: TODO
