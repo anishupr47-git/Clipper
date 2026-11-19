@@ -1,6 +1,6 @@
 # AutoClipper: DSA_REFERENCE.md
 > **Data Structures, Algorithmic Complexity & Performance Engineering Reference**  
-> **Source of Truth:** PLAN.md v2.2 (§8, §6, §7)
+> **Source of Truth:** PLAN.md v2.2 (§8, §6, §7) & FIX.md (§3.2)
 
 ---
 
@@ -9,20 +9,20 @@
 | Algorithm | Module | Target Complexity | Implementation Strategy |
 |---|---|:---:|---|
 | **Peak Picking (Heatmap)** | `heatmap.py` | $O(n \log n)$ | Sort bins by engagement value descending; greedy Non-Maximum Suppression (NMS) over timeline centers. |
-| **Word Lookup by Time** | `textindex.py` | $O(\log n + k)$ | Precomputed array of monotonic start times; binary search slicing via `bisect_left` and `bisect_right`. |
-| **Sentence Segmentation** | `textindex.py` | $O(n)$ | Single-pass linear scan splitting on punctuation regex, pause duration $> 1.0$s, or max word count $\ge 35$. |
+| **Word Lookup by Time** | `textindex.py` | $O(\log n + k)$ | Precomputed array of monotonic start times; binary search slicing via `bisect_left`. |
+| **Sentence Segmentation** | `textindex.py` | $O(n)$ | Single-pass linear scan splitting on punctuation regex, pause duration $> 1.0$s, or max word count $\ge 35$ (with abbreviation guards). |
 | **Range Merge & Dedupe** | `transcribe.py` | $O(n \log n)$ | Sort intervals by start timestamp; single-pass interval sweep merging overlapping segments ($s_2 \le e_1$). |
-| **Top-K Candidate Selection** | `rerank.py` | $O(n \log k)$ | `heapq.nlargest` or partial sort over composite fusion scores. |
-| **Stage Cache Retrieval** | `cache.py` | $O(1)$ | Content-addressed SHA-256 hash lookup mapping directly to cached JSON files on disk. |
-| **Face Trajectory Smoothing** | `track.py` | $O(n)$ | Vectorized NumPy operations: linear gap-fill, sliding median filter ($k=5$), forward-backward EMA ($\alpha=0.15$), dead zone, and cubic smoothstep easing. |
-| **Background Blur Acceleration** | `render.py` | $O(1)$ relative | Downscale 1080p frame to $270 \times 480$ (1/4 size), apply Gaussian blur, upscale back to 1080x1920 ($\approx 16\times$ cheaper than full-resolution blur). |
-| **LRU Directory Eviction** | `housekeeping.py` | $O(d \log d)$ | Scan $d$ work directories, sort ascending by `st_mtime`, greedily delete oldest until free disk $\ge 15.0$ GB. |
+| **Top-K Candidate Selection** | `candidates.py` | $O(n \log k)$ | `heapq.nlargest` or partial sort over composite fusion scores. |
+| **Stage Cache Retrieval** | `cache.py` | $O(1)$ | Merkle-DAG content-addressed SHA-256 hash lookup mapping directly to cached JSON files on disk. |
+| **Face Trajectory Smoothing** | `track.py` | $O(n)$ | Vectorized NumPy operations: linear gap-fill (hold at edges), sliding median filter ($k=5$), forward-backward EMA ($\alpha=0.15$), dead zone, and cubic smoothstep easing. |
+| **Background Blur Acceleration** | `render.py` | $O(1)$ relative | Cover-scale (center-crop to 9:16) then blur at 1/4 resolution, upscale back to 1080x1920 ($\approx 16\times$ cheaper than full-resolution blur). |
+| **LRU Directory Eviction** | `housekeeping.py` | $O(d \log d)$ | Scan $d$ work directories, sort ascending by `st_mtime` (refreshed by `os.utime`), greedily delete oldest until free disk $\ge 15.0$ GB. |
 
 ---
 
 ## 2. Peak Picking Algorithm (`heatmap.py`)
 
-YouTube provides viewer engagement telemetry as an array of $\approx 100$ continuous bins across video duration.
+YouTube provides viewer engagement telemetry as an array of bins across video duration with fields `{start_time, end_time, value}`.
 
 ```python
 def peaks(
@@ -51,7 +51,8 @@ def peaks(
     results: list[tuple[float, float, float]] = []
 
     for b in sorted_bins:
-        center = b["start_time"] + (b.get("duration", 0.0) / 2.0)
+        # Bin center computed accurately from start_time and end_time
+        center = (b["start_time"] + b["end_time"]) / 2.0
         # Verify min_gap constraint against all already selected peaks
         if all(abs(center - c) >= min_gap for c in chosen_centers):
             chosen_centers.append(center)
@@ -72,31 +73,32 @@ In a 2-hour podcast, Whisper produces $\approx 20,000$ word objects. Performing 
 
 ```python
 import bisect
-from autoclipper.models import Word
+from autoclipper.models import Word, Sentence
 
 class WordIndex:
-    def __init__(self, words: list[Word]):
+    def __init__(self, words: list[Word], sentences: list[Sentence]):
         self.words = words
+        self.sentences = sentences
         # Precompute monotonic start timestamps once
         self.starts = [w.s for w in words]
+        self.sent_starts = [s.s for s in sentences]
 
     def slice(self, t0: float, t1: float) -> list[Word]:
-        """Binary search time slice in O(log n + k) time."""
-        i = bisect.bisect_left(self.starts, t0)
-        j = bisect.bisect_right(self.starts, t1)
-        return self.words[i:j]
+        """Words with t0 <= start < t1 in O(log n + k) time."""
+        return self.words[bisect.bisect_left(self.starts, t0):bisect.bisect_left(self.starts, t1)]
 
     def sentence_at(self, t: float) -> int:
-        """Finds closest word index in O(log n)."""
-        idx = bisect.bisect_left(self.starts, t)
-        return min(max(0, idx), len(self.words) - 1)
+        """Finds sentence index containing t in O(log n), clamped."""
+        if not self.sentences:
+            raise ValueError("no sentences")
+        return max(0, min(bisect.bisect_right(self.sent_starts, t) - 1, len(self.sentences) - 1))
 ```
 
 ---
 
 ## 4. Range Sweep & Interval Merging (`transcribe.py`)
 
-When transcribing only peak heatmap windows, overlapping or adjacent windows must be merged to prevent duplicate Whisper inference passes over the same audio samples.
+When transcribing peak heatmap windows, overlapping or adjacent windows must be merged to prevent duplicate Whisper inference passes over the same audio samples.
 
 ```python
 def merge_ranges(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -126,7 +128,7 @@ Raw face bounding boxes suffer from frame-to-frame detector jitter and false dro
 ```
 [Raw Face Centers] 
        v
-1. Linear Gap-Fill (Hold edges, interpolate dropouts <= 0.5s)
+1. Linear Gap-Fill (Hold at edges, linear interpolation across gaps)
        v
 2. Median Filter k=5 (NumPy sliding 1D window; rejects outlier spikes)
        v
@@ -158,23 +160,36 @@ The phase shift cancels out completely, yielding centered, fluid cinematic frami
 
 ---
 
-## 7. Cache Key Architecture
+## 7. Merkle Cache Key Architecture
 
 Cache keys must be deterministic across platforms and process restarts:
 
-$$\text{Key} = \text{SHA256}\Big(\text{stage\_name} + \text{stage\_version} + \sum \text{input\_hashes} + \text{JSON}(\text{config\_subset})\Big)$$
+```python
+import hashlib, json
 
-### Rules
-- `json.dumps(config_subset, sort_keys=True)` guarantees key order invariance.
-- `input_hashes` are sorted lexicographically before hashing.
+def compute_cache_key(stage_name: str, stage_version: str, schema_version: str, upstream_keys: list[str], config_subset: dict) -> str:
+    canonical = json.dumps([
+        stage_name,
+        stage_version,
+        schema_version,
+        sorted(upstream_keys),
+        config_subset
+    ], sort_keys=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+```
+
+### Rules (A5)
+- Keys form a Merkle DAG based on upstream stage keys, not ephemeral cut file contents.
+- A stage cache entry is valid only if its own declared output artifacts exist on disk.
 - `SCHEMA_VERSION` change invalidates all caches.
 - `PROMPT_VERSION` change invalidates stages 4–9 while preserving stages 1–3 (`source.mkv`, `words.json`).
+- `os.utime(work_dir)` runs at the start of every pipeline run to maintain correct LRU eviction order.
 
 ---
 
 ## 8. Bounded Queue & Pipe Flow (`render.py`)
 
-Piping uncompressed raw video frames (`1080 * 1920 * 3 = 6.22 \text{ MB per frame}`) between Python and FFmpeg can consume gigabytes of system RAM if not strictly flow-controlled.
+Piping uncompressed raw video frames between Python and FFmpeg can consume gigabytes of system RAM if not strictly flow-controlled.
 
 ```mermaid
 sequenceDiagram
