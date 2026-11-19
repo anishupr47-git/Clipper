@@ -36,7 +36,7 @@ def _make_dummy_clip(idx: int, video_id: str = "test_vid") -> tuple[Clip, Path]:
 
 def test_update_posts_csv(tmp_path: Path):
     csv_path = tmp_path / "posts.csv"
-    clips = [_make_dummy_clip(0)[0], _make_dummy_clip(1)[0]]
+    clips = [_make_dummy_clip(0), _make_dummy_clip(1)]
     update_posts_csv(csv_path, "vid123", clips)
 
     assert csv_path.is_file()
@@ -53,7 +53,7 @@ def test_update_posts_csv(tmp_path: Path):
 
 
 def test_generate_report_markdown():
-    clips = [_make_dummy_clip(0)[0]]
+    clips = [_make_dummy_clip(0)]
     md = generate_report_markdown("vid123", clips, credit_line="Source: Creator")
     assert "# AutoClipper Production Report" in md
     assert "vid123" in md
@@ -64,7 +64,7 @@ def test_generate_report_markdown():
 def test_package_clips_full(tmp_path: Path):
     cfg = Config(app_home=tmp_path, output_dir=tmp_path / "output")
     video_id = "abc123vid"
-    clip0 = _make_dummy_clip(0, video_id)[0]
+    clip0 = _make_dummy_clip(0, video_id)
 
     # Create dummy rendered mp4
     rendered_file = tmp_path / "clip_0.mp4"
