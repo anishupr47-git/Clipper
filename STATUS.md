@@ -51,7 +51,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `cut`: DONE
 - `captions`: DONE
 - `render`: DONE
-- `package`: TODO
+- `package`: DONE
 - `cli-run`: TODO
 - `track`: TODO
 - `banner`: TODO
