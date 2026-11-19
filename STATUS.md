@@ -56,7 +56,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `track`: DONE
 - `banner`: DONE
 - `features`: DONE
-- `rerank`: TODO
+- `rerank`: DONE
 - `hooks`: TODO
 - `eval`: TODO
 - `review`: TODO
