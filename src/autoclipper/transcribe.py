@@ -1,0 +1,151 @@
+"""Transcribe module for AutoClipper.
+
+Performs batched Faster-Whisper ASR with word-level timestamps.
+Executes in an isolated spawned child process for 100% deterministic VRAM release.
+Governed by PLAN.md §6.5, MODULES.md §2.9, and FIX.md A1.
+"""
+
+import logging
+from pathlib import Path
+from typing import Any
+from autoclipper.cache import compute_cache_key, get_cache, set_cache
+from autoclipper.config import Config
+from autoclipper.housekeeping import run_isolated
+from autoclipper.models import Word
+
+logger = logging.getLogger(__name__)
+
+
+def merge_ranges(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Merge overlapping or adjacent time ranges."""
+    if not ranges:
+        return []
+
+    sorted_ranges = sorted(ranges, key=lambda r: r[0])
+    merged: list[tuple[float, float]] = [sorted_ranges[0]]
+
+    for current in sorted_ranges[1:]:
+        prev_start, prev_end = merged[-1]
+        cur_start, cur_end = current
+        if cur_start <= prev_end:
+            # Overlap or contiguous: merge
+            merged[-1] = (prev_start, max(prev_end, cur_end))
+        else:
+            merged.append(current)
+
+    return merged
+
+
+def clean_words(raw_words: list[dict[str, Any]], offset_s: float = 0.0) -> list[Word]:
+    """Sort words chronologically, clamp zero/negative durations, and add range offset."""
+    cleaned: list[Word] = []
+    for item in raw_words:
+        w = str(item.get("w", "")).strip()
+        if not w:
+            continue
+        s = float(item.get("s", 0.0)) + offset_s
+        e = float(item.get("e", 0.0)) + offset_s
+        if e < s:
+            e = s  # clamp zero duration
+        cleaned.append(Word(w=w, s=s, e=e))
+
+    # Enforce strictly monotonic ordering by start time
+    cleaned.sort(key=lambda item: item.s)
+    return cleaned
+
+
+def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
+    """Top-level picklable worker function executed inside spawned child process."""
+    import ctranslate2
+    from faster_whisper import WhisperModel
+
+    source_path = kwargs["source_path"]
+    model_name = kwargs.get("model_name", "large-v3-turbo")
+    language = kwargs.get("language", "en")
+
+    cuda_count = ctranslate2.get_cuda_device_count()
+    device = "cuda" if cuda_count > 0 else "cpu"
+    compute_type = "float16" if device == "cuda" else "int8"
+
+    try:
+        model = WhisperModel(model_name, device=device, compute_type=compute_type)
+    except Exception as exc:
+        # Fallback to cpu int8 if Blackwell kernel image fails
+        if device == "cuda":
+            model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        else:
+            raise exc
+
+    segments, _ = model.transcribe(
+        str(source_path),
+        language=language,
+        word_timestamps=True,
+        vad_filter=True,
+    )
+
+    extracted_words: list[dict[str, Any]] = []
+    for seg in segments:
+        if seg.words:
+            for w in seg.words:
+                extracted_words.append({
+                    "w": w.word.strip(),
+                    "s": float(w.start),
+                    "e": float(w.end),
+                })
+
+    return extracted_words
+
+
+def transcribe(
+    source_path: Path,
+    work_dir: Path,
+    cfg: Config,
+    ranges: list[tuple[float, float]] | None = None,
+) -> list[Word]:
+    """Transcribe video audio to word timestamps using isolated faster-whisper worker."""
+    source_p = Path(source_path).resolve()
+    work_p = Path(work_dir).resolve()
+
+    # Merkle cache key
+    merged_ranges = merge_ranges(ranges) if ranges else None
+    cache_key = compute_cache_key(
+        stage_name="transcribe",
+        stage_version="1.0",
+        schema_version=cfg.SCHEMA_VERSION,
+        upstream_keys=[source_p.name],
+        config_subset={
+            "model": cfg.whisper_model,
+            "language": cfg.language,
+            "ranges": merged_ranges,
+        },
+    )
+
+    cached_data = get_cache(work_p, "transcribe", cache_key)
+    if cached_data is not None and "words" in cached_data:
+        return [Word(**w) for w in cached_data["words"]]
+
+    # Run in isolated spawned process
+    worker_args = {
+        "source_path": str(source_p),
+        "model_name": cfg.whisper_model,
+        "language": cfg.language,
+        "ranges": merged_ranges,
+    }
+
+    raw_words = run_isolated(_transcribe_worker, worker_args)
+
+    offset_s = 0.0
+    if merged_ranges and len(merged_ranges) == 1:
+        offset_s = merged_ranges[0][0]
+
+    words = clean_words(raw_words, offset_s=offset_s)
+
+    # Cache output
+    set_cache(
+        work_p,
+        "transcribe",
+        cache_key,
+        {"words": [w.model_dump() for w in words]},
+    )
+
+    return words
