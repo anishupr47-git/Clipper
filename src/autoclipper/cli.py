@@ -18,11 +18,16 @@ from autoclipper.transcribe import transcribe
 from autoclipper.textindex import build_sentences
 from autoclipper.llm import OllamaLLM
 from autoclipper.candidates import extract_candidates
+from autoclipper.features import add_features
+from autoclipper.rerank import rerank
+from autoclipper.hooks import make_meta
+from autoclipper.track import plan
+from autoclipper.banner import render_banner_pill
 from autoclipper.cut import cut_segment
 from autoclipper.captions import generate_ass
 from autoclipper.render import render_clip
 from autoclipper.package import package_clips
-from autoclipper.models import Clip, Meta
+from autoclipper.models import Clip, Meta, FramePlan
 
 app = typer.Typer(
     name="autoclipper",
@@ -89,11 +94,21 @@ def run(
     llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
     try:
         candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
+        # Stage 4.5: Multi-modal signal fusion
+        enriched_cands = add_features(
+            candidates,
+            words=words,
+            audio_path=ingested.source_path,
+            heat=heatmap_peaks,
+        )
+        # Stage 5: Listwise LLM judge
+        selected_cands = rerank(enriched_cands, llm, top_n=top)
+        # Stage 5.5: 8-style hooks + adversarial fidelity verification
+        clip_metas = [make_meta(cand, llm) for cand in selected_cands]
     finally:
         # Deterministic VRAM unloading before NVENC encoding
         llm.unload()
 
-    selected_cands = candidates[:top]
     if not selected_cands:
         console.print("[bold red]No candidate moments identified meeting retention criteria.[/bold red]")
         return
@@ -113,6 +128,8 @@ def run(
             crf=crf,
         )
 
+        frame_plan = plan(cut_file, cfg)
+
         ass_file = generate_ass(
             words=words,
             t0=max(0.0, cand.start - 0.15),
@@ -120,15 +137,16 @@ def run(
         )
 
         out_clip_path = work_dir / f"clip_{idx}.mp4"
-        render_clip(cut_file, ass_file, out_clip_path, cfg)
-        rendered_clips.append(out_clip_path)
-
-        meta = Meta(
+        meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
             hook=cand.reason[:60],
             title=f"Viral Moment: {cand.text[:30]}...",
             pinned_comment="Drop your thoughts below!",
             hashtags=["#shorts", "#viral", "#clips"],
         )
+
+        render_clip(cut_file, ass_file, out_clip_path, cfg, plan=frame_plan)
+        rendered_clips.append(out_clip_path)
+
         final_clips.append(
             Clip(
                 id=f"clip_{idx}",
@@ -136,7 +154,7 @@ def run(
                 start=cand.start,
                 end=cand.end,
                 meta=meta,
-                framing="TRACK",
+                framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
                 path=str(out_clip_path),
             )
         )
@@ -165,12 +183,14 @@ def run(
 @app.command()
 def review(
     video_id: str = typer.Argument(..., help="Video ID to inspect in review UI"),
+    port: int = typer.Option(7860, "--port", "-p", help="Port to serve review UI"),
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Launch interactive Gradio review UI for manual clip inspection and trim adjustments."""
     cfg = load_config(config)
     vid = validate_video_id(video_id)
-    console.print(f"[bold green]Launching review UI for video:[/bold green] {vid}")
+    from autoclipper.review import launch_review_ui
+    launch_review_ui(vid, cfg, port=port)
 
 
 @app.command()
@@ -210,7 +230,30 @@ def stats(
     """Display storage consumption and pipeline telemetry statistics."""
     cfg = load_config(config)
     free = housekeeping.free_gb(cfg.resolved_work_dir)
-    console.print(f"[bold cyan]Free Disk Space:[/bold cyan] {free:.1f} GB (Threshold: {cfg.min_free_gb} GB)")
+    posts_csv = cfg.resolved_output_dir / "posts.csv"
+
+    from rich.table import Table
+    table = Table(title="AutoClipper Pipeline Telemetry & Storage")
+    table.add_column("Metric", style="bold cyan")
+    table.add_column("Value", style="bold yellow")
+
+    table.add_row("Free Disk Headroom", f"{free:.1f} GB (Min Required: {cfg.min_free_gb:.1f} GB)")
+    table.add_row("Work Directory", str(cfg.resolved_work_dir))
+    table.add_row("Output Directory", str(cfg.resolved_output_dir))
+
+    posted_count = 0
+    if posts_csv.is_file():
+        import csv
+        try:
+            with open(posts_csv, "r", encoding="utf-8") as f:
+                reader = csv.reader(f)
+                rows = list(reader)
+                posted_count = max(0, len(rows) - 1)
+        except Exception:
+            pass
+    table.add_row("Total Clips Tracked in posts.csv", str(posted_count))
+
+    console.print(table)
 
 
 # Aliasing 'doctor' to doctor_cmd
