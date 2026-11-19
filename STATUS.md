@@ -48,7 +48,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `textindex`: DONE
 - `llm`: DONE
 - `candidates`: DONE
-- `cut`: TODO
+- `cut`: DONE
 - `captions`: TODO
 - `render`: TODO
 - `package`: TODO
