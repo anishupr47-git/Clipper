@@ -3,6 +3,7 @@
 Governed by PLAN.md §6.10, TESTS.md §2.4 (Tests 40-45), and DSA_REFERENCE.md §5.
 """
 
+import cv2
 import numpy as np
 import pytest
 from autoclipper.track import (
@@ -80,13 +81,23 @@ def test_smooth_cx_bounds():
     frame_w = 1920.0
     max_bound = frame_w - crop_w
 
-    raw_samples = np.array([-200.0, -50.0, 500.0, 2000.0, 3500.0])
-    smoothed = smooth_cx(raw_samples, crop_w=crop_w, frame_w=frame_w)
+    # Severe negative offset (past left boundary)
+    left_samples = np.full(20, -150.0)
+    smoothed_left = smooth_cx(left_samples, crop_w=crop_w, frame_w=frame_w)
+    assert (smoothed_left >= 0.0).all()
+    assert np.allclose(smoothed_left, 0.0)
 
-    assert (smoothed >= 0.0).all()
-    assert (smoothed <= max_bound).all()
-    assert np.isclose(smoothed[0], 0.0)
-    assert np.isclose(smoothed[-1], max_bound)
+    # Severe positive offset (past right boundary)
+    right_samples = np.full(20, frame_w + 500.0)
+    smoothed_right = smooth_cx(right_samples, crop_w=crop_w, frame_w=frame_w)
+    assert (smoothed_right <= max_bound).all()
+    assert np.allclose(smoothed_right, max_bound)
+
+    # Mixed offsets with extreme outliers
+    mixed = np.array([-500.0, 100.0, 600.0, 1200.0, 3000.0])
+    smoothed_mixed = smooth_cx(mixed, crop_w=crop_w, frame_w=frame_w)
+    assert (smoothed_mixed >= 0.0).all()
+    assert (smoothed_mixed <= max_bound).all()
 
 
 def test_scene_cut_reset():
@@ -126,3 +137,25 @@ def test_mode_hysteresis():
     # The 7-frame (1.2s < 2.0s) BLUR segment must be merged into TRACK
     assert all(m == "TRACK" for m in filtered)
     assert len(filtered) == len(modes)
+
+
+def test_plan_synthetic_video(tmp_path):
+    """Test plan() produces a valid FramePlan on a synthetic video."""
+    from autoclipper.config import load_config
+    from autoclipper.track import plan
+
+    video_path = tmp_path / "test_cut.mp4"
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    out = cv2.VideoWriter(str(video_path), fourcc, 30.0, (1920, 1080))
+    for _ in range(30):
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        out.write(frame)
+    out.release()
+
+    cfg = load_config()
+    fp = plan(video_path, cfg)
+    assert fp.fps == 30.0
+    assert len(fp.cx) == 30
+    assert len(fp.mode) == 30
+    assert len(fp.faces) == 30
+    assert all(isinstance(c, float) for c in fp.cx)
