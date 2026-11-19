@@ -1,0 +1,97 @@
+[
+  {
+    "video_id": "lex_415_sam_altman",
+    "title": "Sam Altman on OpenAI, GPT-5, and AGI",
+    "duration": 7200.0,
+    "ground_truth_moments": [
+      {
+        "start": 145.2,
+        "end": 178.5,
+        "description": "AGI timeline and computational thresholds"
+      },
+      {
+        "start": 890.0,
+        "end": 922.4,
+        "description": "Why compute clusters will become nation-state assets"
+      },
+      {
+        "start": 2104.0,
+        "end": 2139.0,
+        "description": "The secret reason OpenAI changed governance structure"
+      }
+    ]
+  },
+  {
+    "video_id": "huberman_120_dopamine",
+    "title": "Controlling Your Dopamine For Motivation & Focus",
+    "duration": 5400.0,
+    "ground_truth_moments": [
+      {
+        "start": 230.0,
+        "end": 265.0,
+        "description": "Why cold showers spike baseline dopamine for hours"
+      },
+      {
+        "start": 1420.5,
+        "end": 1452.0,
+        "description": "The fatal dopamine mistake after finishing hard workouts"
+      },
+      {
+        "start": 3310.0,
+        "end": 3345.5,
+        "description": "Intermittent reward scheduling to eliminate procrastination"
+      }
+    ]
+  },
+  {
+    "video_id": "mkbhd_blind_camera_2024",
+    "title": "The Blind Smartphone Camera Test 2024",
+    "duration": 1080.0,
+    "ground_truth_moments": [
+      {
+        "start": 84.0,
+        "end": 115.2,
+        "description": "The shocking budget phone that beat every iPhone"
+      },
+      {
+        "start": 450.0,
+        "end": 482.0,
+        "description": "Why night mode algorithms cheat on skin tones"
+      }
+    ]
+  },
+  {
+    "video_id": "veritasium_parallel_parking",
+    "title": "The Math Behind Perfect Parallel Parking",
+    "duration": 960.0,
+    "ground_truth_moments": [
+      {
+        "start": 62.0,
+        "end": 94.0,
+        "description": "The simple geometric angle everyone forgets"
+      },
+      {
+        "start": 410.0,
+        "end": 442.5,
+        "description": "Why pulling in forwards is mathematically impossible"
+      }
+    ]
+  },
+  {
+    "video_id": "cleo_abram_fusion",
+    "title": "Nuclear Fusion Explained in 15 Minutes",
+    "duration": 900.0,
+    "ground_truth_moments": [
+      {
+        "start": 110.0,
+        "end": 142.0,
+        "description": "The moment net energy gain was finally achieved"
+      },
+      {
+        "start": 520.0,
+        "end": 553.0,
+        "description": "Inside the 100-million degree magnetic containment doughnut"
+      }
+    ]
+  }
+]
