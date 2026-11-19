@@ -42,6 +42,8 @@ packages = ["src/autoclipper"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-p no:timeout -p no:cacheprovider"
 markers = [
   "slow: full-pipeline integration",
   "golden: needs local Ollama; not for CI"
