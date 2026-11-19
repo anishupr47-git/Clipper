@@ -40,7 +40,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `models`: DONE
 - `cache`: DONE
 - `housekeeping`: DONE
-- `doctor`: TODO
+- `doctor`: DONE
 - `cli-skeleton`: TODO
 - `ingest`: TODO
 - `heatmap`: TODO
