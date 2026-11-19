@@ -1,6 +1,6 @@
 # AutoClipper: RENDER_PIPELINE.md
 > **Deep-Dive Specification:** Video Geometry, Subtitling, Framing, and NVENC Render Engine  
-> **Source of Truth:** PLAN.md v2.2 (§6.9, §6.10, §6.11, §6.12, §6.13, §7.7, §8, Appendix A, Appendix B)
+> **Source of Truth:** PLAN.md v2.2 (§6.9–§6.13, §7.7, §8, Appendix A, Appendix B) & FIX.md (§3.10)
 
 ---
 
@@ -10,25 +10,25 @@ The rendering subsystem converts candidate timestamps and source footage into pl
 
 ```mermaid
 flowchart TD
-    Source["source.mkv (1440p)"] --> Cut["1. cut.py\nFrame-accurate segment cut\nPadding: -0.15s, +0.40s"]
+    Source["source.mkv (1440p)"] --> Cut["1. cut.py\nFrame-accurate segment cut\nForced 30 fps (-vf fps=30)\nPadding: -0.15s, +0.40s"]
     Cut --> CutMP4["cut_{idx}.mp4\n(Reads from frame 0)"]
     
     CutMP4 --> Track["2. track.py\nSample 6 fps + YuNet\nSmooth framing plan\nTRACK | STACK | BLUR"]
-    CutMP4 --> Captions["3. captions.py\nGenerate captions.ass\nWord-by-word yellow pop"]
+    CutMP4 --> Captions["3. captions.py\nGenerate captions.ass\nWord-by-word yellow pop\nt0 offset subtraction"]
     Meta["Meta.hook"] --> Banner["4. banner.py\nPillow RGBA rounded pill\nAuto-shrink, fade-out"]
     
     Track --> Plan["FramePlan"]
     Captions --> ASS["captions.ass"]
-    Banner --> RGBA["banner_rgba.npy / mem"]
+    Banner --> RGBA["banner_rgba / ROI"]
     
-    CutMP4 --> Render["5. render.py\nOpenCV reader thread\nBounded queue (size 8)\nWriter thread -> NVENC stdin\nTwo-pass loudnorm"]
+    CutMP4 --> Render["5. render.py\nOpenCV reader thread\nBounded queue (size 8)\nWriter thread -> NVENC stdin\nTwo-pass loudnorm (TP=-1.5)"]
     Plan --> Render
     ASS --> Render
     RGBA --> Render
     
-    Render --> Verify["verify_output()\nFormat, codec, LUFS, atoms"]
-    Verify -->|Pass| HK["housekeeping.cleanup_after_render()\nDrops cut_*.mp4 & *.raw\nRetains source.* & *.json"]
-    Verify -->|Fail| Dead["Raise Error / Re-encode"]
+    Render --> Verify["verify_output()\nFormat, codec, faststart, LUFS"]
+    Verify -->|Pass| Package["package.py\nPackaged outputs"]
+    Package --> HK["housekeeping.cleanup_after_render()\nDrops cut_*.mp4 & *.raw\nRetains source.*, clip_*.mp4 & *.json"]
 ```
 
 ---
@@ -37,17 +37,17 @@ flowchart TD
 
 Direct seeking inside complex H.264/HEVC 1440p files during per-frame rendering introduces frame-drop drift and keyframe misalignment. AutoClipper eliminates this by cutting a dedicated intermediate segment per candidate first.
 
-### The Extraction Command
+### The Extraction Command (PLAN §6.9, A4)
 ```bash
-ffmpeg -nostdin -y -ss {start} -i source.mkv -t {dur} -c:v libx264 -preset veryfast -crf 12 -c:a aac -b:a 256k cut_{idx}.mp4
+ffmpeg -nostdin -y -ss {start} -i source.mkv -t {dur} -vf fps=30 -c:v libx264 -preset veryfast -crf 12 -c:a aac -b:a 256k cut_{idx}.mp4
 ```
 
 ### Architectural Principles
-1. **`-ss` before `-i` with Re-encode:** Placing `-ss` before `-i` utilizes input seeking to the nearest keyframe, and re-encoding with `-crf 12` ensures frame-accurate boundary cutting without keyframe shudder.
+1. **`-ss` before `-i` with Re-encode & `-vf fps=30`:** Placing `-ss` before `-i` fast-seeks to the nearest keyframe, and re-encoding with `-crf 12` ensures frame-accurate boundary cutting. Adding `-vf fps=30` locks constant 30 fps so 60 fps or 25 fps sources do not drift against audio.
 2. **Padding Rules (Retention Craft):**
    - `start = max(0.0, cand.start - 0.15)`: Cold open. Eliminates dead air before the first spoken consonant.
-   - `end = cand.end + 0.40`: Natural cadence. Prevents the final word or sentence from clipping abruptly.
-3. **Normalized Frame Timeline:** Every downstream stage (`track.py`, `render.py`) reads `cut_{idx}.mp4` starting strictly at **frame 0**. Timestamp drift across variable container formats is completely neutralized.
+   - `end = min(source_duration, cand.end + 0.40)`: Natural cadence. Prevents the final word or sentence from clipping abruptly.
+3. **Normalized Frame Timeline:** Every downstream stage (`track.py`, `render.py`) reads `cut_{idx}.mp4` starting strictly at **frame 0**.
 
 ---
 
@@ -57,7 +57,7 @@ Converts standard 16:9 landscape footage into 9:16 vertical video by tracking hu
 
 ### 3.1 Sampling & Detection
 - Sample the video at **6 fps** (every 5th frame at 30 fps).
-- Downscale sample frames to **640px wide** for real-time inference throughput.
+- Downscale sample frames to **640px wide** for fast inference throughput.
 - Face score threshold: `confidence >= 0.70`.
 
 ### 3.2 Scene Cut Detection
@@ -70,17 +70,16 @@ For each 1-second rolling window within a continuous shot:
 | Faces Detected | Area Criteria | Selected Mode | Framing Behavior |
 |---|---|:---:|---|
 | Exactly 1 | Face area $\ge 1.5\%$ of frame | `TRACK` | Dynamic smooth panning centered on face |
-| Exactly 2 | On $\ge 60\%$ of sampled frames | `STACK` | Two vertical 1080x960 crops split top/bottom |
-| 0 or 3+ | No face or complex crowd | `BLUR` | Centered 16:9 video over 4x downscaled blurred background |
+| Exactly 2 | On $\ge 60\%$ of sampled frames | `STACK` | Two vertical 1080x960 crops (crop height $\approx 3\times$ face height, clamped; left face top, right face bottom) |
+| 0 or 3+ | No face or complex crowd | `BLUR` | Centered 16:9 video over cover-scaled 1/4 res blurred background |
 
 ### 3.4 Hysteresis
-Any framing mode segment shorter than **2.0 seconds** is forcibly merged into its neighboring segment. This prevents jarring rapid-switching flicker between modes.
+Any framing mode segment shorter than **2.0 seconds** is forcibly merged into its neighboring segment to prevent rapid-switching flicker.
 
 ### 3.5 TRACK Smoothing Pipeline
-To eliminate camera wobble while maintaining human tracking:
-1. **Linear Gap Fill:** Interpolate lost face detections across missed frames ($\le 0.5$s); hold coordinates at shot boundaries.
+1. **Linear Gap Fill:** Hold at edges; linear interpolation across dropouts.
 2. **Median Filter ($k=5$):** Rejects single-frame detection outlier spikes.
-3. **Zero-Phase Forward-Backward EMA ($\alpha=0.15$):** Runs an exponential moving average forward in time, then backwards across the reversed array. This provides smooth camera transitions with zero phase lag (impossible in live streaming, but optimal for offline rendering).
+3. **Zero-Phase Forward-Backward EMA ($\alpha=0.15$):** Runs an exponential moving average forward, reverses the array, runs backward, and reverses again. Eliminates phase lag completely.
 4. **Dead Zone Filter:** Camera center only moves if the subject's face center drifts beyond a $\pm 6\%$ horizontal crop-width dead zone.
 5. **Smoothstep Easing:** When moving, interpolate center positions using cubic smoothstep: $S(t) = 3t^2 - 2t^3$.
 6. **Frame-Rate Interpolation:** Use `np.interp` to expand 6 fps sample centers to full 30 fps per-frame crop coordinates $c_x$.
@@ -92,7 +91,7 @@ To eliminate camera wobble while maintaining human tracking:
 
 Subtitles are generated as Advanced SubStation Alpha (`.ass`) files conforming to the 1080x1920 coordinate plane.
 
-### 4.1 ASS Template Architecture
+### 4.1 ASS Template Architecture (Appendix A)
 ```ini
 [Script Info]
 ScriptType: v4.00+
@@ -111,65 +110,46 @@ Dialogue: 0,0:00:00.40,0:00:00.78,Cap,,0,0,0,,{\c&H0000FFFF&\fscx115\fscy115\t(0
 ```
 
 ### 4.2 Caption Layout Rules
-- **Chunking:** Words are grouped into chunks of **2 to 3 words** (break on punctuation, max 16 characters per line, max 2 lines).
-- **One Dialogue Event Per Word:** Every spoken word gets its own timeline entry. The full chunk remains visible on screen, while the currently spoken word is highlighted in bright yellow (`&H0000FFFF&` in BGR notation) with an instantaneous 115% scale pop that eases back to 100% over 80ms (`\fscx115\fscy115\t(0,80,\fscx100\fscy100)`).
-- **Platform Safe Zone:** `MarginV: 480` places subtitles safely above TikTok/Reels/Shorts bottom caption UI, search bars, and account tags. Side margins of `90px` prevent text clipping behind engagement buttons.
-- **Safety Stripping:** Every word passes through `safety.ass_escape()`. Emoji characters are stripped because Montserrat ExtraBold does not contain emoji glyphs (which would render as empty square missing-glyph boxes).
+- **Timeline Alignment:** Words have source-timeline timestamps; `generate_ass(words, t0, out_path)` subtracts the cut start timestamp `t0`.
+- **Chunking:** Words are grouped into chunks of **2 to 3 words** (break on punctuation, max 16 characters per line, max 2 lines). Chunk end equals next chunk start to eliminate gap flicker.
+- **Dialogue Animation:** One Dialogue per word: shows the full chunk, active word highlighted in yellow (`&H0000FFFF&` in BGR) with an 80ms scale pop `\t(0,80,\fscx100\fscy100)`.
+- **Safe Zone:** `MarginV: 480` places subtitles safely above platform UI. Side margins of `90px` avoid right-hand buttons.
+- **Safety Stripping:** Every word passes through `safety.ass_escape()`. Emoji characters are stripped.
 
 ---
 
 ## 5. `banner.py` — Hook Banner Overlay
 
-A top-of-screen hook banner grabs immediate attention during the first 2 seconds of playback.
-
-### 5.1 Design & Rendering Specifications
-- **Render Engine:** Pillow (PIL) creates an RGBA image array.
-- **Visuals:** Rounded rectangle pill shape with semi-transparent dark charcoal background (`rgba(18, 18, 18, 220)`).
-- **Typography:** Montserrat ExtraBold, ALL CAPS, high-contrast white text.
-- **Auto-Shrink Logic:** Dynamically calculates text bounding boxes; if text exceeds two lines or safe margins, scales down font size iteratively until it fits cleanly.
-- **Safe Zone:** Placed at `top >= 220px` to clear platform header UI (following/for you tabs, search icons).
-- **Timeline:** Displayed for `hook_seconds` (default 4.0s) with a smooth 0.3s linear alpha fade-out.
+- **Design:** Pillow-rendered RGBA pill shape with semi-transparent dark charcoal background.
+- **Typography:** Montserrat ExtraBold, ALL CAPS, white text, auto-shrink to 2 lines.
+- **Placement & ROI Blending:** Blended into the top safe zone ($\ge 220$px from top) only within the pill bounding box ROI.
+- **Timeline:** Displayed for `hook_seconds` (default 4.0s) with a 0.15s ramp in and 0.30s linear alpha fade-out.
 
 ---
 
 ## 6. `render.py` — Frame Pipeline & NVENC Encoding
 
-The rendering core balances high-performance memory pipelines with hardware video encoding.
-
-### 6.1 Two-Pass Loudness Normalization (EBU R128)
+### 6.1 Two-Pass Loudness Normalization (Appendix B)
 - **Pass 1 (Analysis):**
   ```bash
   ffmpeg -nostdin -i cut.mp4 -vn -af loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json -f null -
   ```
-  Parses stderr JSON output to retrieve `measured_I`, `measured_TP`, `measured_LRA`, `measured_thresh`, and `offset`.
 - **Pass 2 (Application):**
-  Fed into the final render filter chain with `linear=true` for true broadcast audio without dynamic range pumping.
+  Passed with `linear=true` using measured values: `measured_I`, `measured_TP`, `measured_LRA`, `measured_thresh`, `offset`.
 
-### 6.2 Render Thread Architecture
-```
-[OpenCV Reader Thread]
-        |
-        v
-[Bounded Queue (maxsize=8)]
-        |
-        v
-[Writer / Compositor Thread]
-        |-- Crop / Resize / Stack / Blur
-        |-- Overlay Hook Banner (Alpha Blend)
-        v
-[FFmpeg NVENC Subprocess stdin pipe (rawvideo bgr24)]
-```
+### 6.2 Render Process & Stderr Draining
+- OpenCV reader thread pushes frames into bounded queue (`maxsize=8`).
+- Writer thread composites framing and overlays, writing raw BGR24 to FFmpeg stdin.
+- **Stderr Drain:** FFmpeg stderr is continuously drained with `-loglevel error -nostats` in a background thread to prevent pipe deadlocks.
+- **Fonts Isolation:** `assets/fonts` is copied to `work/<video_id>/fonts` prior to encoding, allowing relative `fontsdir=fonts` in filter chains.
 
 ### 6.3 Mode Transformations
-- **`TRACK` Mode:**
-  Crop window of size $H \times \frac{9}{16} \times H$ positioned at horizontal center $c_x$. Resized to $1080 \times 1920$ using `cv2.INTER_LANCZOS4`.
-- **`STACK` Mode:**
-  Crops top face into $1080 \times 960$ upper box; crops bottom face into $1080 \times 960$ lower box. Stacked vertically.
-- **`BLUR` Mode:**
-  Downscales source frame to $270 \times 480$ (1/4 resolution), applies Gaussian blur, upscales to $1080 \times 1920$ as background ($\approx 16\times$ faster than full-resolution blur). Scales foreground 16:9 frame to 1080px wide and centers it vertically.
+- **`TRACK` Mode:** Crop window of $H \times \frac{9}{16} \times H$ at center $c_x$, resized to $1080 \times 1920$ with `cv2.INTER_LANCZOS4`.
+- **`STACK` Mode:** Two crops of $1080 \times 960$ (height $\approx 3 \times$ face height, clamped) stacked vertically.
+- **`BLUR` Mode:** Cover-scale center-crop to 9:16 blurred at 1/4 resolution, foreground 16:9 scaled to 1080px wide and centered.
 
-### 6.4 The NVENC Encoding Command
-Run with `cwd=work_dir` and relative paths:
+### 6.4 The NVENC Encoding Command (Appendix B)
+Executed with `cwd = work_dir`:
 ```bash
 ffmpeg -nostdin -y -f rawvideo -pix_fmt bgr24 -s 1080x1920 -r 30 -i pipe:0 -i cut_{idx}.mp4 \
   -map 0:v -map 1:a \
@@ -182,31 +162,31 @@ ffmpeg -nostdin -y -f rawvideo -pix_fmt bgr24 -s 1080x1920 -r 30 -i pipe:0 -i cu
 
 ---
 
-## 7. `verify_output()` Specifications
+## 7. `verify_output()` Specifications (PLAN §13)
 
-Every generated clip must pass strict verification before delivery:
+Returns `VerifyResult(ok: bool, errors: list[str])`:
 1. **Dimensions:** Exactly `1080 x 1920`.
-2. **Video Codec:** `h264` (High profile, Level 4.1 or 4.2).
+2. **Video Codec:** `h264` (High profile).
 3. **Pixel Format:** `yuv420p`.
 4. **Frame Rate:** Exactly `30.0 fps`.
-5. **Audio Stream:** AAC stereo (`2 channels`), `48000 Hz`, bitrate $\ge 160\text{kbps}$.
+5. **Audio Stream:** AAC stereo (`2 channels`), `48000 Hz`.
 6. **Duration:** Within configured $[min\_dur, max\_dur]$ bounds ($\pm 0.5$s padding tolerance).
-7. **Container Faststart:** The `moov` atom **must** precede the `mdat` atom for instant social media playback.
-8. **Integrated Loudness:** Measured at $-14 \pm 1.0\text{ LUFS}$ with true peak $\le -1.0\text{ dBTP}$.
-9. **Black / Frozen Frame Check:** First 15 frames must not be uniform black or frozen freeze-frames.
+7. **Container Faststart:** Top-level box parser confirms `moov` precedes `mdat`.
+8. **Integrated Loudness:** Measured at $-14 \pm 1.0\text{ LUFS}$.
+9. **Black / Frozen Frame Check:** FFmpeg `blackdetect` and `freezedetect` verify no uniform black or frozen frames at start.
 
 ---
 
-## 8. Post-Render Cleanup Trigger
+## 8. Post-Package Cleanup Trigger
 
+Executed by the CLI after packaging completes:
 ```python
-if all_clips_verified:
-    housekeeping.cleanup_after_render(
-        work_dir=work_dir,
-        roots=[cfg.work_dir],
-        keep_source=cfg.keep_source,  # True by default
-        dry_run=False
-    )
+housekeeping.cleanup_after_render(
+    work_dir=work_dir,
+    roots=[cfg.work_dir],
+    keep_source=cfg.keep_source,
+    dry_run=False
+)
 ```
 - Deletes `cut_*.mp4` and `*.raw` intermediates.
-- Preserves `source.mkv`, `info.json`, `words.json`, and `candidates.json`.
+- Preserves `source.mkv`, `clip_N.mp4`, and all JSON cache files.
