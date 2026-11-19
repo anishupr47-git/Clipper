@@ -54,20 +54,27 @@ def test_cli_run_pipeline(tmp_path: Path):
         start=0.0, end=30.0, text="Hello", reason="great hook", llm=0.9, final=0.9
     )
 
-    with patch("autoclipper.ingest.ingest", return_value=mock_ingested) as mock_ing, \
-         patch("autoclipper.transcribe.transcribe", return_value=mock_words) as mock_trans, \
-         patch("autoclipper.textindex.build_sentences", return_value=mock_sentences), \
-         patch("autoclipper.candidates.extract_candidates", return_value=[mock_candidate]), \
-         patch("autoclipper.llm.OllamaLLM.unload") as mock_unload, \
-         patch("autoclipper.cut.cut_segment", return_value=tmp_path / "cut_0.mp4") as mock_cut, \
-         patch("autoclipper.captions.generate_ass", return_value=tmp_path / "captions.ass"), \
-         patch("autoclipper.render.render_clip", return_value=tmp_path / "clip_0.mp4"), \
-         patch("autoclipper.package.package_clips", return_value=tmp_path / "output") as mock_pkg, \
-         patch("autoclipper.housekeeping.cleanup_after_render") as mock_clean:
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(f"""
+work_dir: "{str(tmp_path / 'work').replace('\\', '/')}"
+output_dir: "{str(tmp_path / 'output').replace('\\', '/')}"
+""", encoding="utf-8")
+
+    with patch("autoclipper.cli.housekeeping.sweep") as mock_swp, \
+         patch("autoclipper.cli.ingest", return_value=mock_ingested) as mock_ing, \
+         patch("autoclipper.cli.transcribe", return_value=mock_words) as mock_trans, \
+         patch("autoclipper.cli.build_sentences", return_value=mock_sentences), \
+         patch("autoclipper.cli.extract_candidates", return_value=[mock_candidate]), \
+         patch("autoclipper.cli.OllamaLLM.unload") as mock_unload, \
+         patch("autoclipper.cli.cut_segment", return_value=tmp_path / "cut_0.mp4") as mock_cut, \
+         patch("autoclipper.cli.generate_ass", return_value=tmp_path / "captions.ass"), \
+         patch("autoclipper.cli.render_clip", return_value=tmp_path / "clip_0.mp4"), \
+         patch("autoclipper.cli.package_clips", return_value=tmp_path / "output") as mock_pkg, \
+         patch("autoclipper.cli.housekeeping.cleanup_after_render") as mock_clean:
 
         res = runner.invoke(
             app,
-            ["run", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "--top", "1"],
+            ["run", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "--top", "1", "--config", str(cfg_file)],
         )
         assert res.exit_code == 0
         mock_ing.assert_called_once()
