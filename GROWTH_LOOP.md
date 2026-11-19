@@ -1,6 +1,6 @@
 # AutoClipper: GROWTH_LOOP.md
 > **Creator & Publishing Strategy Reference**  
-> **Source of Truth:** PLAN.md v2.2 (§0, §2, §7.6, §7.7, §12)
+> **Source of Truth:** PLAN.md v2.2 (§0, §2, §7.6, §7.7, §12) & FIX.md (§3.4)
 
 ---
 
@@ -28,11 +28,11 @@ flowchart LR
 ```
 
 ### Step-by-Step Daily Routine
-1. **Ingest & Process:** Execute `autoclipper run <url> --top 3`. While rendering executes, inspect the terminal output.
+1. **Ingest & Process:** Execute `autoclipper run <url> --top 3`. While rendering executes, inspect terminal output.
 2. **Review in UI:** Launch `autoclipper review <video_id>` (Phase 3 Gradio UI).
-   - Verify the opening hook sentence hits within 1 second.
+   - Verify opening hook sentence hits within 1 second.
    - Nudge start/end boundaries if a sentence cut feels abrupt.
-   - Review the generated hook banner and approve top candidates.
+   - Review generated hook banner and approve top candidates.
 3. **Manual Upload:** Upload the finalized MP4 via YouTube Studio or TikTok Mobile App. Copy-paste title, pinned comment, and hashtags directly from `upload_metadata.json`.
 4. **Mark as Posted:** Run `autoclipper posted <video_id>`. This creates `posted.json` and begins the 48-hour safety buffer countdown before local media cleanup.
 5. **Community Engagement:** Pin the generated controversial or opinion-seeking question comment immediately. Reply to the first 5 comments within the first 60 minutes.
@@ -45,7 +45,7 @@ flowchart LR
 - **Time Spacing:** Space uploads by at least 3 to 4 hours (e.g., 11:30 AM, 3:30 PM, 7:30 PM in your target audience's primary timezone).
 - **Why Not 20+ Clips Per Day?**
   - Flooding short-form feeds triggers automated spam filters on YouTube and TikTok.
-  - Channels that burst-post low-effort content suffer severe algorithmic distribution throttling ("shadow-banning").
+  - Channels that burst-post low-effort content suffer algorithmic throttling.
   - Audiences experience fatigue when a single account dominates their subscription feed.
 - **First-Hour Golden Window:** Algorithmic recommendation engines evaluate initial swipe-away rate and retention percentage during the first 50–100 impressions. Active creator engagement in comments during this window signals an active community.
 
@@ -53,7 +53,7 @@ flowchart LR
 
 ## 4. `posts.csv` Tracking Schema
 
-Every run generates row templates in `output/<video_id>/` that append to the global `posts.csv`. Creators update this sheet weekly to train the pipeline's signal fusion weights.
+Every run generates row templates in `output/<video_id>/` that append to the global `posts.csv` located at `cfg.output_dir / "posts.csv"`. Creators update this sheet weekly to train the pipeline's signal fusion weights.
 
 | Column Header | Data Type | Description |
 |---|---|---|
@@ -68,8 +68,8 @@ Every run generates row templates in `output/<video_id>/` that append to the glo
 | `views_1h` | Integer | View count at 60 minutes |
 | `views_24h` | Integer | View count at 24 hours |
 | `views_7d` | Integer | View count at 7 days |
-| `avg_view_pct` | Float | Average percentage viewed (e.g. `115.4%`) |
-| `swipe_away_pct` | Float | Percentage of viewers who swiped away immediately |
+| `avg_view_pct` | Float | Average percentage viewed as float (e.g. `115.4`) |
+| `swipe_away_pct` | Float | Percentage who swiped away immediately as float (e.g. `24.2`) |
 
 ---
 
@@ -83,18 +83,18 @@ Conducted every Sunday to close the feedback loop:
    - Did "Contradiction" hooks outperform "Direct Quote" hooks?
    - Did high energy / laughter moments hold viewers longer than technical explanations?
 3. **Actionable Pipeline Adjustments:**
-   - **Retune Fusion Weights (`config.py` / `rerank.py`):** If high-energy moments consistently win, increase the `energy` coefficient (e.g., bump from `0.15` to `0.25` while trimming `heur`).
-   - **Update Prompt Version:** If hook variants are too generic, adjust `prompts/hooks_v1.txt`, document the shift in `prompts/CHANGELOG.md`, and bump to `hooks_v2.txt`.
+   - **Retune Fusion Weights (`candidates.py` `WEIGHTS`):** If high-energy moments consistently win, increase the `energy` coefficient (e.g., bump from `0.15` to `0.25` while trimming `heur`).
+   - **Update Prompt Version:** If hook variants are too generic, create `prompts/hooks_v2.txt`, document the shift in `prompts/CHANGELOG.md`, and bump to `PROMPT_VERSION = "v2"`.
 
 ---
 
 ## 6. Retention Craft (Hardcoded Rules)
 
-AutoClipper encodes proven retention engineering directly into software rather than relying on LLM guesses:
+AutoClipper encodes proven retention engineering directly into software:
 
-1. **Cold Open (`-0.15s` start padding):** The clip starts the millisecond before speech begins. Eliminates breaths, coughs, and pregnant pauses.
+1. **Cold Open (`-0.15s` start padding):** Starts the millisecond before speech begins. Eliminates breaths, coughs, and pauses.
 2. **Clean Payoff (`+0.40s` end padding):** Ends right after the punchline or conclusion lands.
-3. **Sweet Spot Duration:** Enforces clips between **25 and 40 seconds**. Long enough to develop a narrative arc; short enough to achieve $>100\%$ average completion percentage when replayed.
+3. **Sweet Spot Duration:** Enforces clips between **25 and 40 seconds** (prefer **25–35 seconds**). Long enough to develop a narrative arc; short enough to achieve $>100\%$ average completion percentage when replayed.
 4. **Sub-300ms Visual Impact:** The hook banner and first yellow animated subtitle appear by **frame 9 ($0.30$s)**, halting the user's thumb scroll.
 5. **2–3 Word Chunking:** Subtitles never present walls of text. Dynamic yellow word-highlighting matches human speech cadence.
 6. **Loop-Friendly Endings:** Clip selection prioritizes endings that resolve cleanly or bridge naturally back to the opening hook sentence.
@@ -125,7 +125,7 @@ stateDiagram-v2
     }
     
     Expired --> Swept: cleanup_posted() (autoclipper clean)
-    Swept --> ArchivePreserved: upload_metadata.json + contact_sheet.jpg kept
+    Swept --> ArchivePreserved: upload_metadata.json + contact_sheet.jpg + report.md kept
     ArchivePreserved --> [*]
 ```
 
@@ -143,9 +143,7 @@ stateDiagram-v2
 
 - **The Golden Rule:** Always ask before clipping. Creators frequently provide access to raw downloads, promo codes, and profit-sharing clipping programs.
 - **Strict Attribution:** Every upload description and pinned comment **MUST** feature the exact `credit_line` specified in `sources.yaml`:
+  ```text
+  Source: <name from sources.yaml credit_line>
   ```
-  Original Source: Lex Fridman Podcast #410
-  Watch the full episode here: https://youtu.be/...
-  Clipped under permission terms.
-  ```
-- **Takedown Responsiveness:** If an original creator requests a clip to be removed, comply immediately and courteously. Never dispute a valid copyright strike on non-transformative clipping.
+- **Takedown Responsiveness:** If an original creator requests a clip to be removed, comply immediately and courteously. Never dispute a copyright notice on non-transformative clipping.
