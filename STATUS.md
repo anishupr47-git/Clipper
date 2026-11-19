@@ -36,7 +36,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `pyproject.toml`: DONE
 - `config.yaml`: DONE
 - `safety`: DONE
-- `config`: TODO
+- `config`: DONE
 - `models`: TODO
 - `cache`: TODO
 - `housekeeping`: TODO
