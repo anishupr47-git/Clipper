@@ -49,7 +49,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `llm`: DONE
 - `candidates`: DONE
 - `cut`: DONE
-- `captions`: TODO
+- `captions`: DONE
 - `render`: TODO
 - `package`: TODO
 - `cli-run`: TODO
