@@ -55,7 +55,7 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 0 | Gate: G0 PASSED
 - `cli-run`: DONE
 - `track`: DONE
 - `banner`: DONE
-- `features`: TODO
+- `features`: DONE
 - `rerank`: TODO
 - `hooks`: TODO
 - `eval`: TODO
