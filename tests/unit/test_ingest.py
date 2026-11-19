@@ -79,7 +79,7 @@ sources:
     }
 
     with patch("yt_dlp.YoutubeDL") as mock_ydl:
-        instance = mock_ydl.return_value
+        instance = mock_ydl.return_value.__enter__.return_value
         instance.extract_info.return_value = mock_info
 
         with pytest.raises(PermissionError, match="not listed in sources.yaml"):
@@ -109,7 +109,7 @@ sources:
 
     with patch("yt_dlp.YoutubeDL") as mock_ydl, \
          patch("autoclipper.ingest.ensure_free"):
-        instance = mock_ydl.return_value
+        instance = mock_ydl.return_value.__enter__.return_value
         instance.extract_info.return_value = mock_info
         # Simulate video file creation during download
         def fake_download(*args, **kwargs):
