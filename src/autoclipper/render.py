@@ -172,7 +172,7 @@ def normalize_cta_video(
     if aspect_ratio == "16:9":
         crop_scale = f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:black,fps=30"
     elif aspect_ratio == "1:1":
-        crop_scale = f"crop=min(iw\,ih):min(iw\,ih):(iw-ow)/2:(ih-oh)/2,scale={tw}:{th}:flags=lanczos,fps=30"
+        crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale={tw}:{th}:flags=lanczos,fps=30"
     elif aspect_ratio == "4:5":
         crop_scale = f"crop=ih*4/5:ih:(iw-ow)/2:0,scale={tw}:{th}:flags=lanczos,fps=30"
     else:
