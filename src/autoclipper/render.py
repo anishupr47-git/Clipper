@@ -357,6 +357,7 @@ def render_clip(
         "-ar", "48000",
         "-ac", "2",
         "-movflags", "+faststart",
+        "-shortest",
         "-t", f"{clip_duration:.3f}",
         str(out_p),
     ]
