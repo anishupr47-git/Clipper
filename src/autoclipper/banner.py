@@ -210,3 +210,98 @@ def overlay_banner(
     frame_bgr[y1:y2, x1:x2] = np.clip(blended, 0, 255).astype(np.uint8)
 
     return frame_bgr
+
+
+def render_cta_overlay(
+    text: str = "",
+    image_path: Optional[Path | str] = None,
+    frame_w: int = 1080,
+    bottom_y: int = 1580,
+    font_path: Optional[Path] = None,
+    max_w: int = 940,
+) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
+    """Render a lower-third CTA pill or branded badge overlay in the bottom safe zone.
+
+    Supports custom Call to Action text (e.g. 'FOLLOW FOR PART 2'), uploaded brand/creator
+    logo images, or a composite of both.
+    Returns (rgba_image, (x, y, w, h)).
+    """
+    clean_text = _strip_emojis(text).strip().upper() if text else ""
+    logo_img: Optional[Image.Image] = None
+
+    if image_path:
+        p = Path(image_path).resolve()
+        if p.is_file():
+            try:
+                raw_logo = Image.open(p).convert("RGBA")
+                target_h = 60
+                aspect = raw_logo.width / max(1, raw_logo.height)
+                target_w = max(10, min(240, int(target_h * aspect)))
+                logo_img = raw_logo.resize((target_w, target_h), Image.Resampling.LANCZOS)
+            except Exception:
+                pass
+
+    if not clean_text and not logo_img:
+        clean_text = "FOLLOW FOR MORE"
+
+    # If only logo without text
+    if logo_img and not clean_text:
+        lw, lh = logo_img.size
+        pill_w = lw + 30
+        pill_h = lh + 20
+        pill_img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+        pdraw = ImageDraw.Draw(pill_img)
+        pdraw.rounded_rectangle([(0, 0), (pill_w - 1, pill_h - 1)], radius=16, fill=(15, 15, 15, 220))
+        pill_img.paste(logo_img, (15, 10), mask=logo_img)
+        pill_rgba = np.array(pill_img, dtype=np.uint8)
+        x = max(0, (frame_w - pill_w) // 2)
+        return pill_rgba, (x, bottom_y, pill_w, pill_h)
+
+    # Standard CTA text (with optional logo)
+    font_size = 42
+    font = _resolve_font(font_size, font_path)
+    dummy_img = Image.new("RGBA", (1, 1))
+    draw = ImageDraw.Draw(dummy_img)
+    bbox = draw.textbbox((0, 0), clean_text, font=font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+
+    avail_w = max_w - (logo_img.width + 30 if logo_img else 0) - 80
+    while text_w > avail_w and font_size > 22:
+        font_size -= 4
+        font = _resolve_font(font_size, font_path)
+        bbox = draw.textbbox((0, 0), clean_text, font=font)
+        text_w = bbox[2] - bbox[0]
+        text_h = bbox[3] - bbox[1]
+
+    padding_x = 36
+    padding_y = 20
+    content_w = text_w + (logo_img.width + 20 if logo_img else 0)
+    pill_w = min(max_w, content_w + (2 * padding_x))
+    pill_h = max(68, text_h + (2 * padding_y), (logo_img.height + 20 if logo_img else 0))
+
+    pill_img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
+    pdraw = ImageDraw.Draw(pill_img)
+
+    # Netflix dark aesthetic with red left accent or border
+    pdraw.rounded_rectangle(
+        [(0, 0), (pill_w - 1, pill_h - 1)],
+        radius=min(pill_h // 2, 24),
+        fill=(12, 12, 12, 230),
+        outline=(229, 9, 20, 200),
+        width=2,
+    )
+
+    cur_x = padding_x
+    if logo_img:
+        logo_y = (pill_h - logo_img.height) // 2
+        pill_img.paste(logo_img, (cur_x, logo_y), mask=logo_img)
+        cur_x += logo_img.width + 20
+
+    text_y = (pill_h - text_h) // 2 - 2
+    pdraw.text((cur_x, text_y), clean_text, font=font, fill=(255, 255, 255, 255))
+
+    pill_rgba = np.array(pill_img, dtype=np.uint8)
+    x = max(0, (frame_w - pill_w) // 2)
+    return pill_rgba, (x, bottom_y, pill_w, pill_h)
+
