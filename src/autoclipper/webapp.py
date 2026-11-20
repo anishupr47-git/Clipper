@@ -109,7 +109,9 @@ def _run_pipeline(
     cta_visibility: str = "end",
     cta_image_path: Path | None = None,
     cta_video_path: Path | None = None,
-    cta_video_mode: str = "append",
+    cta_video_mode: str = "stacked_below",
+    cta_audio_mode: str = "mute",
+    aspect_ratio: str = "9:16",
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
@@ -214,8 +216,22 @@ def _run_pipeline(
                     source_url=ingested.source_url if ingested.is_remote else None,
                 )
                 frame_plan = plan(cut_file, cfg)
+                is_stacked = bool(
+                    cta_video_path
+                    and Path(cta_video_path).is_file()
+                    and cta_video_mode in ("stacked_below", "stacked")
+                    and aspect_ratio in ("9:16", "4:5")
+                )
                 ass_file = (
-                    generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
+                    generate_ass(
+                        words,
+                        t0=max(0.0, cand.start - 0.15),
+                        out_path=work_dir / f"captions_{idx}.ass",
+                        font_name=cfg.caption_font,
+                        font_size=cfg.caption_size,
+                        aspect_ratio=aspect_ratio,
+                        is_stacked=is_stacked,
+                    )
                     if burn_captions
                     else None
                 )
@@ -234,7 +250,7 @@ def _run_pipeline(
                         from autoclipper.banner import render_banner_pill
                         from PIL import Image
                         banner_txt = custom_banner_text.strip() if custom_banner_text.strip() else (meta.hook or cand.reason[:60])
-                        pill_rgba, _ = render_banner_pill(banner_txt, frame_w=1080)
+                        pill_rgba, _ = render_banner_pill(banner_txt, aspect_ratio=aspect_ratio)
                         banner_png_path = work_dir / f"banner_{idx}.png"
                         Image.fromarray(pill_rgba).save(banner_png_path)
                     except Exception as b_err:
@@ -249,7 +265,7 @@ def _run_pipeline(
                         cta_rgba, _ = render_cta_overlay(
                             text=cta_text.strip(),
                             image_path=cta_image_path,
-                            bottom_y=1580,
+                            aspect_ratio=aspect_ratio,
                         )
                         cta_png_path = work_dir / f"cta_{idx}.png"
                         Image.fromarray(cta_rgba).save(cta_png_path)
@@ -270,6 +286,8 @@ def _run_pipeline(
                     clip_duration=clip_dur,
                     cta_video_path=cta_video_path,
                     cta_video_mode=cta_video_mode,
+                    cta_audio_mode=cta_audio_mode,
+                    aspect_ratio=aspect_ratio,
                 )
                 rendered_clips.append(out_path)
                 final_clips.append(Clip(
@@ -354,7 +372,9 @@ async def api_run(
     custom_banner_text: str = Form(default=""),
     cta_text: str = Form(default=""),
     cta_visibility: str = Form(default="end"),
-    cta_video_mode: str = Form(default="append"),
+    cta_video_mode: str = Form(default="stacked_below"),
+    cta_audio_mode: str = Form(default="mute"),
+    aspect_ratio: str = Form(default="9:16"),
     cta_image: UploadFile | None = File(default=None),
     cta_media: UploadFile | None = File(default=None),
     framing_pref: str = Form(default="auto"),
@@ -426,6 +446,8 @@ async def api_run(
             cta_image_path,
             cta_video_path,
             cta_video_mode,
+            cta_audio_mode,
+            aspect_ratio,
         ),
         daemon=True,
     )
