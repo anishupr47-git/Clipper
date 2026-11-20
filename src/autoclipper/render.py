@@ -150,8 +150,9 @@ def render_clip(
     cfg: Config,
     plan: FramePlan | None = None,
     banner_rgba: Path | str | None = None,
+    banner_visibility: str = "hook",
 ) -> Path:
-    """Render cut segment into finalized vertical clip with loudnorm and subtitles."""
+    """Render cut segment into finalized vertical clip with loudnorm, subtitles, and hook banner."""
     cut_p = Path(cut_path).resolve()
     out_p = Path(out_path).resolve()
     work_dir = cut_p.parent
@@ -169,24 +170,41 @@ def render_clip(
     stats = analyze_loudness(cut_p)
     loud_filter = build_loudnorm_filter(stats)
 
-    # 2. Video Filter
+    # 2. Video Filter setup (Banner + ASS Subtitles)
     crop_scale = "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920:flags=lanczos"
-    if ass_path and Path(ass_path).is_file():
-        ass_name = Path(ass_path).name
-        vf_filter = f"{crop_scale},ass={ass_name}:fontsdir=fonts"
-    else:
-        vf_filter = crop_scale
+    banner_p = Path(banner_rgba).resolve() if banner_rgba and Path(banner_rgba).is_file() else None
 
-    # 3. Choose encoder: NVENC if available, fallback to libx264
-    has_nvenc = shutil.which("ffmpeg") is not None
-    # Use h264_nvenc default; ffmpeg falls back cleanly if mocked or unsupported
+    # Choose encoder: NVENC if available, fallback to libx264
     vcodec = "h264_nvenc"
+
+    if banner_p and banner_visibility != "none":
+        enable_clause = ":enable='lte(t,4)'" if banner_visibility == "hook" else ""
+        if ass_path and Path(ass_path).is_file():
+            ass_name = Path(ass_path).name
+            fc = (
+                f"[0:v]{crop_scale}[base]; "
+                f"[base][1:v]overlay=(main_w-overlay_w)/2:240{enable_clause}[v1]; "
+                f"[v1]ass={ass_name}:fontsdir=fonts[vout]"
+            )
+        else:
+            fc = (
+                f"[0:v]{crop_scale}[base]; "
+                f"[base][1:v]overlay=(main_w-overlay_w)/2:240{enable_clause}[vout]"
+            )
+        video_filter_args = ["-i", str(banner_p), "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
+    else:
+        if ass_path and Path(ass_path).is_file():
+            ass_name = Path(ass_path).name
+            vf_filter = f"{crop_scale},ass={ass_name}:fontsdir=fonts"
+        else:
+            vf_filter = crop_scale
+        video_filter_args = ["-vf", vf_filter]
 
     cmd = [
         "ffmpeg",
         "-y",
         "-i", str(cut_p),
-        "-vf", vf_filter,
+        *video_filter_args,
         "-af", loud_filter,
         "-c:v", vcodec,
         "-preset", "p5",
