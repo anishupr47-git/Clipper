@@ -106,11 +106,12 @@ def extract_candidates(
         lines.append(f"[{s.idx}] {clean_text}")
     transcript_block = "\n".join(lines)
 
+    target_sec = int((cfg.min_dur + cfg.max_dur) / 2.0)
     prompt = (
-        "Identify the most compelling, high-retention, standalone moments suitable for 30-second vertical video clips.\n"
+        f"Identify the most compelling, high-retention, standalone moments suitable for {target_sec}-second vertical video clips.\n"
         "Guidelines:\n"
         "- Choose start_id and end_id from the transcript.\n"
-        "- Duration should prefer 25-35 seconds (max 40 seconds).\n"
+        f"- Duration should prefer {int(cfg.min_dur)}-{int(cfg.max_dur)} seconds (minimum {int(cfg.min_dur)}s, maximum {int(cfg.max_dur)}s).\n"
         "- Give your reason FIRST before IDs and score (scale 1-10).\n\n"
         f"<<<TRANSCRIPT\n{transcript_block}\nTRANSCRIPT>>>\n"
     )
