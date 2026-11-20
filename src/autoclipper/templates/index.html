@@ -162,6 +162,7 @@
   <div class="divider"></div>
   <div class="cta-row">
     <button id="btn-start" onclick="startPipeline()">Start</button>
+    <button id="btn-cancel" onclick="cancelPipeline()" style="display:none;background:#222;border:1px solid #444;color:#aaa;font-family:inherit;font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;padding:18px 40px;cursor:pointer;">Cancel</button>
     <div class="cta-hint">100% Local &nbsp;&middot;&nbsp; No Cloud &nbsp;&middot;&nbsp; $0</div>
   </div>
 
@@ -271,6 +272,7 @@ async function poll(jobId) {
       pollTimer = null;
       setPill('Done', 'done');
       document.getElementById('btn-start').disabled = false;
+      document.getElementById('btn-cancel').style.display = 'none';
       clipsData = data.clips || [];
       videoId   = data.video_id;
       clipsData.forEach(c => renderClipCard(c, videoId));
@@ -280,11 +282,27 @@ async function poll(jobId) {
       pollTimer = null;
       setPill('Error', 'error');
       document.getElementById('btn-start').disabled = false;
+      document.getElementById('btn-cancel').style.display = 'none';
       showError(data.error || 'Pipeline error — check the log above.');
     }
   } catch(e) {
     console.warn('Poll error:', e);
   }
+}
+
+// ── Cancel pipeline ────────────────────────────────────────────────────────
+function cancelPipeline() {
+  if (currentJobId) {
+    fetch('/api/cancel/' + currentJobId, { method: 'POST' });
+  }
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  document.getElementById('btn-start').disabled = false;
+  document.getElementById('btn-cancel').style.display = 'none';
+  setPill('Cancelled', 'error');
+  appendLog('Pipeline cancelled by user.');
 }
 
 // ── Start pipeline ─────────────────────────────────────────────────────────
@@ -324,6 +342,7 @@ async function startPipeline() {
   updateClipsCount(0, topN);
 
   document.getElementById('btn-start').disabled = true;
+  document.getElementById('btn-cancel').style.display = 'inline-block';
   setPill('Running', 'running');
 
   const form = new FormData();
