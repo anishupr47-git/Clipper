@@ -20,6 +20,7 @@ HOOKS_SCHEMA = {
             "additionalProperties": {"type": "string"},
         },
         "title": {"type": "string"},
+        "caption": {"type": "string"},
         "pinned_comment": {"type": "string"},
         "hashtags": {
             "type": "array",
@@ -51,6 +52,7 @@ USER: Write 8 short hook banner variants (strictly 3 to 5 words, ALL CAPS, zero 
 
 Also provide:
 - title: Engaging 40-character YouTube Shorts / TikTok title
+- caption: High-converting viral social post caption (1-2 sentence hook + curiosity gap + call to action with emojis)
 - pinned_comment: Provocative question to drive viewer debate in comments
 - hashtags: 3 to 5 niche hashtags
 
@@ -151,6 +153,11 @@ def make_meta(cand: Candidate, llm: Any) -> Meta:
         if not isinstance(hashtags, list) or not hashtags:
             hashtags = default_tags
 
+        clean_tags = [str(t) if str(t).startswith("#") else f"#{t}" for t in hashtags][:5]
+        caption = data.get("caption", "").strip()
+        if not caption:
+            caption = f"{title}\n\nWait until you see this... Drop your thoughts in the comments! 👇\n{' '.join(clean_tags)}"
+
         # Order hook styles for fidelity checking: curiosity_gap, warning, contradiction, stat, etc.
         style_priority = [
             "curiosity_gap", "warning", "contradiction", "stat",
@@ -183,14 +190,17 @@ def make_meta(cand: Candidate, llm: Any) -> Meta:
             hook=chosen_hook,
             title=str(title)[:60],
             pinned_comment=str(pinned_comment),
-            hashtags=[str(t) if str(t).startswith("#") else f"#{t}" for t in hashtags][:5],
+            hashtags=clean_tags,
+            caption=caption,
         )
 
     except Exception as e:
         logger.warning("Metadata generation failed (%s); falling back to default package", e)
+        default_caption = f"{default_title}\n\nWhat are your thoughts on this? Drop a comment below! 👇\n{' '.join(default_tags)}"
         return Meta(
             hook=fallback_hook,
             title=default_title,
             pinned_comment=default_comment,
             hashtags=default_tags,
+            caption=default_caption,
         )
