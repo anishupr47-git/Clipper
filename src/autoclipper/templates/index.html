@@ -300,10 +300,11 @@
   </div>
 
   <div class="divider"></div>
-  <div class="cta-row">
+  <div class="cta-row" style="display:flex;align-items:center;gap:16px;">
     <button id="btn-start" onclick="startPipeline()">Start</button>
     <button id="btn-cancel" onclick="cancelPipeline()" style="display:none;background:#222;border:1px solid #444;color:#aaa;font-family:inherit;font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;padding:18px 40px;cursor:pointer;">Cancel</button>
-    <div class="cta-hint">100% Local &nbsp;&middot;&nbsp; No Cloud &nbsp;&middot;&nbsp; $0</div>
+    <button id="btn-clear" onclick="clearWorkspace()" style="background:#111;border:1px solid #333;color:#888;font-family:inherit;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase;padding:18px 28px;cursor:pointer;transition:all .15s;" onmouseover="this.style.borderColor='#e50914';this.style.color='#e50914'" onmouseout="this.style.borderColor='#333';this.style.color='#888'">Clear & Free VRAM</button>
+    <div class="cta-hint" id="clear-status">100% Local &nbsp;&middot;&nbsp; No Cloud &nbsp;&middot;&nbsp; $0</div>
   </div>
 
 </main>
@@ -617,6 +618,68 @@ async function copyMeta(idx) {
       setTimeout(() => actionBtns[1].textContent = 'Copy All Meta', 1500);
     }
   } catch(e) { console.warn('copyMeta error', e); }
+}
+
+// ── Clear Workspace & Free VRAM ───────────────────────────────────────────
+async function clearWorkspace() {
+  const btn = document.getElementById('btn-clear');
+  btn.disabled = true;
+  btn.textContent = 'Clearing...';
+
+  try {
+    const res = await fetch('/api/clear', { method: 'POST' });
+    const data = await res.json();
+
+    // Reset card UI
+    for (let i = 0; i < 3; i++) {
+      const card = document.getElementById(`card-${i}`);
+      if (!card) continue;
+      card.classList.remove('ready');
+      const thumb = card.querySelector('.clip-thumb');
+      const video = thumb.querySelector('video');
+      video.src = '';
+      thumb.classList.remove('has-video');
+      thumb.querySelector('.clip-thumb-inner').style.display = '';
+      thumb.querySelector('.clip-num').textContent = 'Waiting';
+      thumb.querySelector('.clip-dur').textContent = '— : —';
+      card.querySelector('.clip-title-text').textContent = `Clip ${i + 1} — Pending`;
+      card.querySelector('.clip-hook').textContent = '';
+      const capBox = document.getElementById(`caption-box-${i}`);
+      if (capBox) capBox.style.display = 'none';
+      const capTxt = document.getElementById(`caption-text-${i}`);
+      if (capTxt) capTxt.textContent = '';
+      const ctaBox = document.getElementById(`cta-box-${i}`);
+      if (ctaBox) ctaBox.style.display = 'none';
+      const dl = document.getElementById(`dl-${i}`);
+      if (dl) dl.style.display = 'none';
+    }
+
+    // Reset inputs
+    document.getElementById('source-url').value = '';
+    document.getElementById('file-input').value = '';
+    const ctaMedia = document.getElementById('cta-media');
+    if (ctaMedia) ctaMedia.value = '';
+    document.getElementById('upload-title').textContent = 'Drop MP4 or paste YouTube URL below';
+    document.getElementById('log-box').textContent = '';
+    document.getElementById('log-box').classList.remove('visible');
+    clearError();
+    updateClipsCount(0, 3);
+    setPill('Idle', '');
+
+    const statusEl = document.getElementById('clear-status');
+    const vramInfo = data.vram_mb !== null && data.vram_mb !== undefined ? ` | GPU VRAM: ${data.vram_mb} MB` : '';
+    statusEl.innerHTML = `<span style="color:#46d369;font-weight:700;">✓ Memory & Temp Cache Cleared (${data.freed_mb} MB freed${vramInfo})</span>`;
+    setTimeout(() => {
+      statusEl.innerHTML = '100% Local &nbsp;&middot;&nbsp; No Cloud &nbsp;&middot;&nbsp; $0';
+    }, 6000);
+
+  } catch (e) {
+    console.error('Clear error:', e);
+    showError('Failed to clear resources: ' + e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Clear & Free VRAM';
+  }
 }
 </script>
 
