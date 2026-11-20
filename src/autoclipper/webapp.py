@@ -105,6 +105,9 @@ def _run_pipeline(
     framing_pref: str = "auto",
     custom_banner_text: str = "",
     banner_visibility: str = "hook",
+    cta_text: str = "",
+    cta_visibility: str = "end",
+    cta_image_path: Path | None = None,
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
@@ -234,6 +237,23 @@ def _run_pipeline(
                 except Exception as b_err:
                     logger.warning("Failed to render banner pill: %s", b_err)
 
+            # Generate CTA pill / brand overlay if enabled
+            cta_png_path: Path | None = None
+            if cta_visibility != "none" and (cta_text.strip() or cta_image_path):
+                try:
+                    from autoclipper.banner import render_cta_overlay
+                    from PIL import Image
+                    cta_rgba, _ = render_cta_overlay(
+                        text=cta_text.strip(),
+                        image_path=cta_image_path,
+                        bottom_y=1580,
+                    )
+                    cta_png_path = work_dir / f"cta_{idx}.png"
+                    Image.fromarray(cta_rgba).save(cta_png_path)
+                except Exception as c_err:
+                    logger.warning("Failed to render CTA overlay: %s", c_err)
+
+            clip_dur = round(cand.end - cand.start, 1)
             render_clip(
                 cut_file,
                 ass_file,
@@ -242,6 +262,9 @@ def _run_pipeline(
                 plan=frame_plan,
                 banner_rgba=banner_png_path,
                 banner_visibility=banner_visibility if banner_style != "none" else "none",
+                cta_rgba=cta_png_path,
+                cta_visibility=cta_visibility,
+                clip_duration=clip_dur,
             )
             rendered_clips.append(out_path)
             final_clips.append(Clip(
@@ -276,6 +299,9 @@ def _run_pipeline(
                 "framing": clip.framing,
                 "hashtags": clip.meta.hashtags,
                 "pinned_comment": clip.meta.pinned_comment,
+                "cta_text": cta_text.strip() if cta_text else "",
+                "has_cta_image": bool(cta_image_path and cta_image_path.is_file()),
+                "job_id": job_id,
             })
 
         _job_log(job_id, f"Done. {len(final_clips)} clips ready in {out_dir}")
@@ -312,6 +338,9 @@ async def api_run(
     banner_style: str = Form(default="enabled"),
     banner_visibility: str = Form(default="hook"),
     custom_banner_text: str = Form(default=""),
+    cta_text: str = Form(default=""),
+    cta_visibility: str = Form(default="end"),
+    cta_image: UploadFile | None = File(default=None),
     framing_pref: str = Form(default="auto"),
     note: str = Form(default=""),
     file: UploadFile | None = File(default=None),
@@ -319,11 +348,11 @@ async def api_run(
     """Accept upload or URL and kick off the pipeline in a background thread."""
     cfg = load_config()
     local_path: Path | None = None
+    upload_dir = cfg.resolved_work_dir / "_uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
 
     if file and file.filename:
-        # Save uploaded file to work root
-        upload_dir = cfg.resolved_work_dir / "_uploads"
-        upload_dir.mkdir(parents=True, exist_ok=True)
+        # Save uploaded video file to work root
         dest = upload_dir / file.filename
         async with aiofiles.open(dest, "wb") as f_out:
             while chunk := await file.read(1 << 20):  # 1 MB chunks
@@ -339,6 +368,16 @@ async def api_run(
     # Derive a preliminary video_id for job tracking (real id set during ingest)
     preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
     job_id = _new_job(preliminary_id)
+
+    # Save uploaded brand/logo CTA image if provided
+    cta_image_path: Path | None = None
+    if cta_image and cta_image.filename:
+        ext = Path(cta_image.filename).suffix or ".png"
+        cta_dest = upload_dir / f"cta_{job_id}{ext}"
+        async with aiofiles.open(cta_dest, "wb") as f_out:
+            while chunk := await cta_image.read(1 << 20):
+                await f_out.write(chunk)
+        cta_image_path = cta_dest
 
     # Run pipeline in a thread (not async — it uses blocking subprocess calls)
     t = threading.Thread(
@@ -357,12 +396,26 @@ async def api_run(
             framing_pref,
             custom_banner_text,
             banner_visibility,
+            cta_text,
+            cta_visibility,
+            cta_image_path,
         ),
         daemon=True,
     )
     t.start()
 
     return JSONResponse({"job_id": job_id, "status": "running"})
+
+
+@app.get("/api/cta-image/{job_id}")
+async def api_cta_image(job_id: str) -> FileResponse:
+    """Serve uploaded CTA brand/logo image for preview beneath the video card."""
+    cfg = load_config()
+    upload_dir = cfg.resolved_work_dir / "_uploads"
+    matches = list(upload_dir.glob(f"cta_{job_id}.*"))
+    if not matches or not matches[0].is_file():
+        raise HTTPException(404, "CTA image not found")
+    return FileResponse(str(matches[0]))
 
 
 @app.get("/api/status/{job_id}")
