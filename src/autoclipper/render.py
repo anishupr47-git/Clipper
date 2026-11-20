@@ -143,6 +143,35 @@ def verify_output(path: Path | str, min_dur: float = 20.0, max_dur: float = 45.0
     return VerifyResult(ok=len(errors) == 0, errors=errors)
 
 
+def normalize_cta_video(cta_video_path: Path | str, work_dir: Path) -> Path:
+    """Normalize user-uploaded CTA video into 1080x1920 30fps vertical video with stereo audio."""
+    p = Path(cta_video_path).resolve()
+    target = Path(work_dir).resolve() / "normalized_cta.mp4"
+    if target.is_file() and target.stat().st_size > 0:
+        return target
+
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-i", str(p),
+        "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+        "-vf", "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920:flags=lanczos,fps=30",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-c:a", "aac",
+        "-ar", "48000",
+        "-ac", "2",
+        "-b:a", "192k",
+        "-shortest",
+        str(target),
+    ]
+    res = run(cmd, timeout=120, cwd=work_dir)
+    if res.returncode != 0:
+        logger.warning("Failed to normalize CTA video %s: %s", p, res.stderr)
+        return p
+    return target
+
+
 def render_clip(
     cut_path: Path | str,
     ass_path: Path | str | None,
@@ -154,6 +183,8 @@ def render_clip(
     cta_rgba: Path | str | None = None,
     cta_visibility: str = "end",
     clip_duration: float | None = None,
+    cta_video_path: Path | str | None = None,
+    cta_video_mode: str = "append",
 ) -> Path:
     """Render cut segment into finalized vertical clip with loudnorm, subtitles, banner, and CTA."""
     cut_p = Path(cut_path).resolve()
@@ -256,7 +287,38 @@ def render_clip(
         if res.returncode != 0:
             raise RuntimeError(f"FFmpeg render failed (exit {res.returncode}): {res.stderr}")
 
-    verify = verify_output(out_p, min_dur=cfg.min_dur - 5.0, max_dur=cfg.max_dur + 5.0)
+    # 4. Outro CTA Video Append
+    if cta_video_path and Path(cta_video_path).is_file() and cta_video_mode == "append":
+        norm_cta = normalize_cta_video(cta_video_path, work_dir)
+        temp_combined = work_dir / f"temp_combined_{out_p.name}"
+        concat_cmd = [
+            "ffmpeg",
+            "-y",
+            "-i", str(out_p),
+            "-i", str(norm_cta),
+            "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+            "-map", "[v]",
+            "-map", "[a]",
+            "-c:v", vcodec,
+            "-preset", "p5",
+            "-tune", "hq",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            "-movflags", "+faststart",
+            str(temp_combined),
+        ]
+        c_res = run(concat_cmd, timeout=180, cwd=work_dir)
+        if c_res.returncode != 0:
+            concat_cmd[concat_cmd.index(vcodec)] = "libx264"
+            if "-tune" in concat_cmd:
+                tune_idx = concat_cmd.index("-tune")
+                concat_cmd.pop(tune_idx)
+                concat_cmd.pop(tune_idx)
+            c_res = run(concat_cmd, timeout=180, cwd=work_dir)
+        if c_res.returncode == 0 and temp_combined.is_file():
+            shutil.move(str(temp_combined), str(out_p))
+
+    verify = verify_output(out_p, min_dur=cfg.min_dur - 5.0, max_dur=cfg.max_dur + 20.0)
     if not verify.ok:
         logger.warning("Rendered clip failed contract check: %s", verify.errors)
 
