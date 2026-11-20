@@ -160,6 +160,18 @@
       </select>
     </div>
     <div class="field">
+      <div class="field-label">Custom Banner Text (Optional)</div>
+      <input id="custom-banner-text" type="text" placeholder="e.g. WATCH TILL THE END (or leave blank for AI hook)">
+    </div>
+    <div class="field">
+      <div class="field-label">Banner Visibility & Timing</div>
+      <select id="banner-visibility">
+        <option value="hook" selected>Hook Mode (First 4 Seconds Animated)</option>
+        <option value="always">Always On (Full Video Duration)</option>
+        <option value="none">Disabled</option>
+      </select>
+    </div>
+    <div class="field">
       <div class="field-label">Framing & Face Tracking</div>
       <select id="framing-pref">
         <option value="auto" selected>Auto (Face Track / Dual Stack / Blur)</option>
@@ -394,6 +406,8 @@ async function startPipeline() {
   form.append('max_dur', parseFloat(document.getElementById('max-dur').value) || 40.0);
   form.append('caption_style', document.getElementById('caption-style').value);
   form.append('banner_style', document.getElementById('banner-style').value);
+  form.append('banner_visibility', document.getElementById('banner-visibility').value);
+  form.append('custom_banner_text', document.getElementById('custom-banner-text').value);
   form.append('framing_pref', document.getElementById('framing-pref').value);
   if (hasFile) form.append('file', fileEl.files[0]);
 
