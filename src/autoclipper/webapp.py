@@ -324,6 +324,18 @@ async def api_meta(video_id: str) -> JSONResponse:
     return JSONResponse(data)
 
 
+@app.post("/api/cancel/{job_id}")
+async def api_cancel(job_id: str) -> JSONResponse:
+    """Cancel a running pipeline job."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        if job:
+            job["state"] = "error"
+            job["error"] = "Cancelled by user."
+            job["log"].append("Operation cancelled by user.")
+    return JSONResponse({"ok": True, "job_id": job_id})
+
+
 @app.post("/api/mark-posted/{video_id}")
 async def api_mark_posted(video_id: str) -> JSONResponse:
     """Start the 48-hour cleanup grace buffer."""
