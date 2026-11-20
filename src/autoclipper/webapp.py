@@ -131,7 +131,7 @@ def _run_pipeline(
         # -- Step 1: ingest
         _job_log(job_id, f"Ingest: loading source {'(local file)' if local_path else source}...")
         effective_source = str(local_path) if local_path else source
-        ingested = ingest(effective_source, cfg, source_name=channel_id or None)
+        ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=True)
         video_id = ingested.video_id
         work_dir = cfg.resolved_work_dir / video_id
         work_dir.mkdir(parents=True, exist_ok=True)
