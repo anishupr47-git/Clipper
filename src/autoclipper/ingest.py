@@ -150,16 +150,15 @@ def ingest(
         channel_id = str(info.get("channel_id") or "")
         channel_title = str(info.get("uploader") or info.get("channel") or "")
 
-        # Enforce rights allowlist
-        sources_path = cfg.app_home / "sources.yaml"
-        allowed_channels, _ = load_sources_allowlist(sources_path)
-
-        if channel_id not in allowed_channels:
-            if not unlisted_ok:
-                raise PermissionError(
-                    f"Channel {channel_id} ({channel_title}) is not listed in sources.yaml. "
-                    "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
-                )
+        # [RESTRICTION DISABLED FOR TESTING PER USER REQUEST]
+        # sources_path = cfg.app_home / "sources.yaml"
+        # allowed_channels, _ = load_sources_allowlist(sources_path)
+        # if channel_id not in allowed_channels:
+        #     if not unlisted_ok:
+        #         raise PermissionError(
+        #             f"Channel {channel_id} ({channel_title}) is not listed in sources.yaml. "
+        #             "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
+        #         )
             logger.warning("PROCEEDING WITH UNLISTED CHANNEL (--unlisted-ok): %s (%s)", channel_id, channel_title)
 
         # Enforce disk space: 3x estimated file size
@@ -209,14 +208,14 @@ def ingest(
             raise FileNotFoundError(f"Local file does not exist: {local_path}")
 
         video_id = local_video_id(local_path)
-        sources_path = cfg.app_home / "sources.yaml"
-        _, allowed_names = load_sources_allowlist(sources_path)
-
-        if not unlisted_ok:
-            if not source_name:
-                raise ValueError("Local file requires --source NAME matching an entry in sources.yaml, or --unlisted-ok")
-            if source_name not in allowed_names:
-                raise PermissionError(f"Source '{source_name}' is not cataloged in sources.yaml")
+        # [RESTRICTION DISABLED FOR TESTING PER USER REQUEST]
+        # sources_path = cfg.app_home / "sources.yaml"
+        # _, allowed_names = load_sources_allowlist(sources_path)
+        # if not unlisted_ok:
+        #     if not source_name:
+        #         raise ValueError("Local file requires --source NAME matching an entry in sources.yaml, or --unlisted-ok")
+        #     if source_name not in allowed_names:
+        #         raise PermissionError(f"Source '{source_name}' is not cataloged in sources.yaml")
 
         work_dir = cfg.resolved_work_dir / video_id
         work_dir.mkdir(parents=True, exist_ok=True)
