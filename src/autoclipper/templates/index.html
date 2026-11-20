@@ -134,6 +134,41 @@
     </div>
   </div>
 
+  <!-- CUSTOMIZATION -->
+  <div class="label">Customization & Controls</div>
+  <div class="params" style="margin-bottom:32px;">
+    <div class="field">
+      <div class="field-label">Clip Duration Range (Seconds)</div>
+      <div style="display:flex;gap:10px;align-items:center;">
+        <input id="min-dur" type="number" value="25" min="5" max="180" style="width:50%" placeholder="Min sec">
+        <span style="color:#555;font-size:11px;font-weight:700;">TO</span>
+        <input id="max-dur" type="number" value="40" min="10" max="300" style="width:50%" placeholder="Max sec">
+      </div>
+    </div>
+    <div class="field">
+      <div class="field-label">Captions (Subtitles on Video)</div>
+      <select id="caption-style">
+        <option value="karaoke" selected>Word-by-Word Highlight (Karaoke Subtitles)</option>
+        <option value="none">No Captions (Clean Video Only)</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-label">Top Hook Banner Pill</div>
+      <select id="banner-style">
+        <option value="enabled" selected>Include Top Hook Headline Banner</option>
+        <option value="none">No Banner (Full Screen View)</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-label">Framing & Face Tracking</div>
+      <select id="framing-pref">
+        <option value="auto" selected>Auto (Face Track / Dual Stack / Blur)</option>
+        <option value="track">Force Center Face Tracking</option>
+        <option value="blur">Force Blurred Background Letterbox</option>
+      </select>
+    </div>
+  </div>
+
   <!-- LOG -->
   <div id="log-box"></div>
 
@@ -355,6 +390,11 @@ async function startPipeline() {
   form.append('channel_id', chanId);
   form.append('top_n', topN);
   form.append('note', note);
+  form.append('min_dur', parseFloat(document.getElementById('min-dur').value) || 25.0);
+  form.append('max_dur', parseFloat(document.getElementById('max-dur').value) || 40.0);
+  form.append('caption_style', document.getElementById('caption-style').value);
+  form.append('banner_style', document.getElementById('banner-style').value);
+  form.append('framing_pref', document.getElementById('framing-pref').value);
   if (hasFile) form.append('file', fileEl.files[0]);
 
   const res  = await fetch('/api/run', { method: 'POST', body: form });
