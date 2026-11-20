@@ -103,6 +103,8 @@ def _run_pipeline(
     caption_style: str = "karaoke",
     banner_style: str = "enabled",
     framing_pref: str = "auto",
+    custom_banner_text: str = "",
+    banner_visibility: str = "hook",
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
@@ -148,13 +150,32 @@ def _run_pipeline(
         _job_log(job_id, "Heatmap: loading engagement signal...")
         heatmap_peaks = peaks(ingested.heatmap, duration=ingested.duration) if ingested.heatmap else None
 
-        # -- Step 3: transcribe
-        _job_log(job_id, "Transcribe: running Faster-Whisper (GPU)...")
-        words = transcribe(ingested.source_path, work_dir, cfg)
+        # -- Step 3: transcribe / subtitles
+        if ingested.subtitles:
+            words = ingested.subtitles
+            _job_log(job_id, f"Subtitles: loaded {len(words)} timed tokens directly from YouTube (0s Whisper time)...")
+            try:
+                import json
+                words_file = work_dir / "transcribe.json"
+                words_data = [{"w": w.w, "s": w.s, "e": w.e} for w in words]
+                with open(words_file, "w", encoding="utf-8") as wf:
+                    json.dump(words_data, wf)
+            except Exception:
+                pass
+        else:
+            _job_log(job_id, "Transcribe: running Faster-Whisper (GPU)...")
+            words = transcribe(ingested.source_path, work_dir, cfg)
 
         # -- Step 4: index
+        if heatmap_peaks and ingested.duration > 300.0:
+            from autoclipper.heatmap import slice_words_around_peaks
+            words_for_llm = slice_words_around_peaks(words, heatmap_peaks)
+            _job_log(job_id, f"Index: pruned {len(words)} words down to {len(words_for_llm)} around engagement peaks...")
+        else:
+            words_for_llm = words
+
         _job_log(job_id, "Index: segmenting sentences...")
-        sentences = build_sentences(words)
+        sentences = build_sentences(words_for_llm)
 
         # -- Step 5: LLM moment selection + fusion + rerank
         _job_log(job_id, f"LLM: extracting moments via {cfg.model}...")
@@ -178,7 +199,14 @@ def _run_pipeline(
 
         for idx, cand in enumerate(selected):
             _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
-            cut_file = cut_segment(ingested.source_path, work_dir, cand, idx, ingested.duration)
+            cut_file = cut_segment(
+                ingested.source_path,
+                work_dir,
+                cand,
+                idx,
+                ingested.duration,
+                source_url=ingested.source_url if ingested.is_remote else None,
+            )
             frame_plan = plan(cut_file, cfg)
             ass_file = (
                 generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
@@ -192,7 +220,29 @@ def _run_pipeline(
                 pinned_comment="Drop your thoughts below!",
                 hashtags=["#shorts", "#viral"],
             )
-            render_clip(cut_file, ass_file, out_path, cfg, plan=frame_plan)
+
+            # Generate banner pill if enabled
+            banner_png_path: Path | None = None
+            if banner_style != "none" and banner_visibility != "none":
+                try:
+                    from autoclipper.banner import render_banner_pill
+                    from PIL import Image
+                    banner_txt = custom_banner_text.strip() if custom_banner_text.strip() else (meta.hook or cand.reason[:60])
+                    pill_rgba, _ = render_banner_pill(banner_txt, frame_w=1080)
+                    banner_png_path = work_dir / f"banner_{idx}.png"
+                    Image.fromarray(pill_rgba).save(banner_png_path)
+                except Exception as b_err:
+                    logger.warning("Failed to render banner pill: %s", b_err)
+
+            render_clip(
+                cut_file,
+                ass_file,
+                out_path,
+                cfg,
+                plan=frame_plan,
+                banner_rgba=banner_png_path,
+                banner_visibility=banner_visibility if banner_style != "none" else "none",
+            )
             rendered_clips.append(out_path)
             final_clips.append(Clip(
                 id=f"clip_{idx}",
@@ -260,6 +310,8 @@ async def api_run(
     max_dur: float = Form(default=40.0),
     caption_style: str = Form(default="karaoke"),
     banner_style: str = Form(default="enabled"),
+    banner_visibility: str = Form(default="hook"),
+    custom_banner_text: str = Form(default=""),
     framing_pref: str = Form(default="auto"),
     note: str = Form(default=""),
     file: UploadFile | None = File(default=None),
@@ -303,6 +355,8 @@ async def api_run(
             caption_style,
             banner_style,
             framing_pref,
+            custom_banner_text,
+            banner_visibility,
         ),
         daemon=True,
     )
