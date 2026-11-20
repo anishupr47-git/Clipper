@@ -51,7 +51,7 @@
   .clips-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:48px}
   .clip-card{background:#111;border:1px solid #1e1e1e;display:flex;flex-direction:column}
   .clip-thumb{aspect-ratio:9/16;background:#0d0d0d;position:relative;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #1e1e1e;overflow:hidden}
-  .clip-thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+  .clip-thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none}
   .clip-thumb.has-video video{display:block}
   .clip-thumb-inner{display:flex;flex-direction:column;align-items:center;gap:10px}
   .clip-num{font-size:10px;font-weight:700;letter-spacing:3px;color:#2a2a2a;text-transform:uppercase}
@@ -146,6 +146,15 @@
       </div>
     </div>
     <div class="field">
+      <div class="field-label">Aspect Ratio & Platform Preset</div>
+      <select id="aspect-ratio">
+        <option value="9:16" selected>9:16 Vertical (Shorts, Reels, TikTok - 1080x1920)</option>
+        <option value="16:9">16:9 Widescreen (YouTube Video, X Landscape - 1920x1080)</option>
+        <option value="1:1">1:1 Square (Instagram Feed, Facebook, X Post - 1080x1080)</option>
+        <option value="4:5">4:5 Portrait (Instagram Posts - 1080x1350)</option>
+      </select>
+    </div>
+    <div class="field">
       <div class="field-label">Captions (Subtitles on Video)</div>
       <select id="caption-style">
         <option value="karaoke" selected>Word-by-Word Highlight (Karaoke Subtitles)</option>
@@ -176,14 +185,21 @@
       <input id="cta-text" type="text" placeholder="e.g. FOLLOW FOR PART 2 | LINK IN BIO">
     </div>
     <div class="field">
-      <div class="field-label">CTA Media (.MP4 Outro Video or Logo Image)</div>
+      <div class="field-label">CTA Media (.MP4 Video or Logo Image)</div>
       <input id="cta-media" type="file" accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp">
     </div>
     <div class="field">
-      <div class="field-label">CTA Video Outro Mode</div>
+      <div class="field-label">CTA Video Placement (.MP4)</div>
       <select id="cta-video-mode">
-        <option value="append" selected>Append as Outro Video (End Bumper Screen)</option>
-        <option value="overlay">Overlay on Video (Lower Third)</option>
+        <option value="stacked_below" selected>Stack Below Video (Split-Screen / Plays Beneath)</option>
+        <option value="append">Append as Outro Video (End Bumper Screen)</option>
+      </select>
+    </div>
+    <div class="field">
+      <div class="field-label">CTA Video Audio</div>
+      <select id="cta-audio-mode">
+        <option value="mute" selected>Mute CTA Audio (Streamer Voice Only)</option>
+        <option value="mix">Mix CTA Audio (-18dB)</option>
       </select>
     </div>
     <div class="field">
@@ -486,6 +502,7 @@ async function startPipeline() {
   form.append('channel_id', chanId);
   form.append('top_n', topN);
   form.append('note', note);
+  form.append('aspect_ratio', document.getElementById('aspect-ratio').value);
   form.append('min_dur', parseFloat(document.getElementById('min-dur').value) || 25.0);
   form.append('max_dur', parseFloat(document.getElementById('max-dur').value) || 40.0);
   form.append('caption_style', document.getElementById('caption-style').value);
@@ -495,6 +512,7 @@ async function startPipeline() {
   form.append('cta_text', document.getElementById('cta-text').value);
   form.append('cta_visibility', document.getElementById('cta-visibility').value);
   form.append('cta_video_mode', document.getElementById('cta-video-mode').value);
+  form.append('cta_audio_mode', document.getElementById('cta-audio-mode').value);
   const ctaMediaEl = document.getElementById('cta-media');
   if (ctaMediaEl && ctaMediaEl.files && ctaMediaEl.files[0]) {
     form.append('cta_media', ctaMediaEl.files[0]);
