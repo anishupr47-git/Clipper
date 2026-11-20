@@ -227,8 +227,8 @@ def _run_pipeline(
                         words,
                         t0=max(0.0, cand.start - 0.15),
                         out_path=work_dir / f"captions_{idx}.ass",
-                        font_name=cfg.caption_font,
-                        font_size=cfg.caption_size,
+                        font_name=getattr(cfg, "caption_font", "Montserrat ExtraBold"),
+                        font_size=getattr(cfg, "caption_size", None),
                         aspect_ratio=aspect_ratio,
                         is_stacked=is_stacked,
                     )
