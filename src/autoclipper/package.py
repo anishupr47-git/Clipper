@@ -106,11 +106,12 @@ def generate_report_markdown(video_id: str, clips: list[Clip], credit_line: str 
         lines.extend([
             f"### `{c.id}`: {c.meta.title}",
             f"- **Hook:** {c.meta.hook}",
+            f"- **Caption:** {c.meta.caption or c.meta.title}",
             f"- **Pinned Comment:** {c.meta.pinned_comment}",
             f"- **Hashtags:** `{' '.join(c.meta.hashtags)}`",
             "",
             "```text",
-            f"{c.meta.title}",
+            f"{c.meta.caption or c.meta.title}",
             "",
             f"{credit_line}",
             "",
@@ -193,6 +194,7 @@ def package_clips(
         metadata_list.append({
             "clip_id": f"clip_{i}",
             "title": clip.meta.title,
+            "caption": clip.meta.caption or description_text,
             "description": description_text,
             "hook": clip.meta.hook,
             "pinned_comment": clip.meta.pinned_comment,
