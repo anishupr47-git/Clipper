@@ -98,6 +98,11 @@ def _run_pipeline(
     top_n: int,
     note: str,
     local_path: Path | None,
+    min_dur: float = 25.0,
+    max_dur: float = 40.0,
+    caption_style: str = "karaoke",
+    banner_style: str = "enabled",
+    framing_pref: str = "auto",
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
@@ -118,6 +123,9 @@ def _run_pipeline(
         from autoclipper.models import Clip, Meta, FramePlan
 
         cfg = load_config()
+        cfg.min_dur = max(5.0, float(min_dur))
+        cfg.max_dur = max(cfg.min_dur + 5.0, float(max_dur))
+        burn_captions = caption_style != "none"
 
         # -- Step 0: sweep
         _job_log(job_id, "Sweep: checking disk headroom...")
@@ -172,7 +180,11 @@ def _run_pipeline(
             _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
             cut_file = cut_segment(ingested.source_path, work_dir, cand, idx, ingested.duration)
             frame_plan = plan(cut_file, cfg)
-            ass_file = generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
+            ass_file = (
+                generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
+                if burn_captions
+                else None
+            )
             out_path = work_dir / f"clip_{idx}.mp4"
             meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
                 hook=cand.reason[:60],
@@ -244,6 +256,11 @@ async def api_run(
     source: str = Form(default=""),
     channel_id: str = Form(default=""),
     top_n: int = Form(default=3),
+    min_dur: float = Form(default=25.0),
+    max_dur: float = Form(default=40.0),
+    caption_style: str = Form(default="karaoke"),
+    banner_style: str = Form(default="enabled"),
+    framing_pref: str = Form(default="auto"),
     note: str = Form(default=""),
     file: UploadFile | None = File(default=None),
 ) -> JSONResponse:
@@ -274,7 +291,19 @@ async def api_run(
     # Run pipeline in a thread (not async — it uses blocking subprocess calls)
     t = threading.Thread(
         target=_run_pipeline,
-        args=(job_id, effective_source, channel_id, top_n, note, local_path),
+        args=(
+            job_id,
+            effective_source,
+            channel_id,
+            top_n,
+            note,
+            local_path,
+            min_dur,
+            max_dur,
+            caption_style,
+            banner_style,
+            framing_pref,
+        ),
         daemon=True,
     )
     t.start()
