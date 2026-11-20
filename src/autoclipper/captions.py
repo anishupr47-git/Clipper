@@ -14,14 +14,14 @@ logger = logging.getLogger(__name__)
 
 ASS_HEADER_TEMPLATE = """[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {play_res_x}
+PlayResY: {play_res_y}
 WrapStyle: 2
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
-Style: Cap,{font_name},{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,6,2,2,90,90,480,1
+Style: Cap,{font_name},{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,{outline},{shadow},2,{margin_l},{margin_r},{margin_v},1
 
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
@@ -43,13 +43,50 @@ def generate_ass(
     t0: float,
     out_path: Path | str,
     font_name: str = "Montserrat ExtraBold",
-    font_size: int = 78,
+    font_size: int | None = None,
+    aspect_ratio: str = "9:16",
+    is_stacked: bool = False,
 ) -> Path:
-    """Generate word-by-word highlighted .ass subtitle script."""
+    """Generate word-by-word highlighted .ass subtitle script adapted to platform aspect ratio."""
     target_path = Path(out_path).resolve()
     target_path.parent.mkdir(parents=True, exist_ok=True)
 
-    header = ASS_HEADER_TEMPLATE.format(font_name=font_name, font_size=font_size)
+    # Adaptive geometry per aspect ratio
+    if aspect_ratio == "16:9":
+        play_res_x, play_res_y = 1920, 1080
+        calc_font_size = font_size or 54
+        margin_l, margin_r, margin_v = 180, 180, 120
+        outline, shadow = 4, 2
+    elif aspect_ratio == "1:1":
+        play_res_x, play_res_y = 1080, 1080
+        calc_font_size = font_size or 60
+        margin_l, margin_r, margin_v = 90, 90, 140
+        outline, shadow = 5, 2
+    elif aspect_ratio == "4:5":
+        play_res_x, play_res_y = 1080, 1350
+        calc_font_size = font_size or 66
+        margin_l, margin_r = 90, 90
+        margin_v = 610 if is_stacked else 240
+        outline, shadow = 6, 2
+    else:
+        # Default 9:16 Vertical
+        play_res_x, play_res_y = 1080, 1920
+        calc_font_size = font_size or 76
+        margin_l, margin_r = 90, 90
+        margin_v = 920 if is_stacked else 480
+        outline, shadow = 6, 2
+
+    header = ASS_HEADER_TEMPLATE.format(
+        play_res_x=play_res_x,
+        play_res_y=play_res_y,
+        font_name=font_name,
+        font_size=calc_font_size,
+        outline=outline,
+        shadow=shadow,
+        margin_l=margin_l,
+        margin_r=margin_r,
+        margin_v=margin_v,
+    )
 
     # Shift words relative to cut start t0
     rel_words: list[Word] = []
