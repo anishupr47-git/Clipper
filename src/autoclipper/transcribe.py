@@ -83,6 +83,10 @@ def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
     except ImportError:
         pass
 
+    import autoclipper
+    if hasattr(autoclipper, "_register_cuda_dlls"):
+        autoclipper._register_cuda_dlls()
+
     import ctranslate2
     from faster_whisper import WhisperModel
 
@@ -96,19 +100,26 @@ def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
 
     try:
         model = WhisperModel(model_name, device=device, compute_type=compute_type)
+        segments, _ = model.transcribe(
+            str(source_path),
+            language=language,
+            word_timestamps=True,
+            vad_filter=True,
+        )
+        # Force generator evaluation inside try block
+        segments = list(segments)
     except Exception as exc:
-        # Fallback to cpu int8 if Blackwell kernel image fails
         if device == "cuda":
+            logger.warning("CUDA transcription failed (%s), falling back to CPU int8", exc)
             model = WhisperModel(model_name, device="cpu", compute_type="int8")
+            segments, _ = model.transcribe(
+                str(source_path),
+                language=language,
+                word_timestamps=True,
+                vad_filter=True,
+            )
         else:
             raise exc
-
-    segments, _ = model.transcribe(
-        str(source_path),
-        language=language,
-        word_timestamps=True,
-        vad_filter=True,
-    )
 
     extracted_words: list[dict[str, Any]] = []
     for seg in segments:
