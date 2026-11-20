@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import threading
 import uuid
 from pathlib import Path
@@ -539,3 +540,50 @@ async def api_mark_posted(video_id: str) -> JSONResponse:
     cfg = load_config()
     housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
     return JSONResponse({"ok": True, "video_id": video_id})
+
+
+@app.post("/api/clear")
+async def api_clear() -> JSONResponse:
+    """Free GPU VRAM (PyTorch + Ollama) and purge temporary work and upload files."""
+    cfg = load_config()
+    freed_bytes = 0
+
+    # 1. Clear GPU VRAM in-process
+    housekeeping.release_in_process()
+
+    # 2. Unload Ollama model from VRAM immediately
+    try:
+        from autoclipper.llm import OllamaLLM
+        llm = OllamaLLM(model=cfg.model)
+        llm.unload()
+    except Exception as e:
+        logger.debug("Ollama unload during clear call: %s", e)
+
+    # 3. Clean temporary files in work_dir
+    work_dir = cfg.resolved_work_dir
+    if work_dir.is_dir():
+        for item in work_dir.iterdir():
+            try:
+                if item.is_dir():
+                    for root_dir, _, files in os.walk(item):
+                        for f in files:
+                            try:
+                                freed_bytes += (Path(root_dir) / f).stat().st_size
+                            except OSError:
+                                pass
+                    shutil.rmtree(item, ignore_errors=True)
+                elif item.is_file():
+                    freed_bytes += item.stat().st_size
+                    item.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    current_vram = housekeeping.vram_used_mb()
+    freed_mb = round(freed_bytes / (1024 * 1024), 1)
+
+    return JSONResponse({
+        "ok": True,
+        "vram_mb": current_vram,
+        "freed_mb": freed_mb,
+        "message": f"VRAM released. {freed_mb} MB temporary files cleared.",
+    })
