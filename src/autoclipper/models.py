@@ -48,6 +48,7 @@ class Meta(BaseModel):
     title: str
     pinned_comment: str
     hashtags: list[str]
+    caption: str = ""
 
 
 class FramePlan(BaseModel):
