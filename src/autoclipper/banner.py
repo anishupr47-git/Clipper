@@ -70,22 +70,42 @@ def _resolve_font(size: int, font_path: Optional[Path] = None) -> ImageFont.Imag
 def render_banner_pill(
     text: str,
     frame_w: int = 1080,
-    top_y: int = 240,
+    top_y: Optional[int] = None,
     font_path: Optional[Path] = None,
     max_lines: int = 2,
-    max_w: int = 940,
+    max_w: Optional[int] = None,
+    aspect_ratio: str = "9:16",
 ) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
     """Render an RGBA pill banner with auto-shrinking text in the top safe zone.
 
+    Adapts coordinates and width to the chosen aspect ratio.
     Returns (pill_rgba, (x, y, w, h)).
     """
     clean_text = _strip_emojis(text).strip().upper()
     if not clean_text:
         clean_text = "WATCH THIS"
 
+    # Adapt geometry to aspect ratio if not explicitly specified
+    if aspect_ratio == "16:9":
+        effective_w = frame_w if frame_w != 1080 else 1920
+        effective_top = top_y if top_y is not None else 60
+        effective_max_w = max_w if max_w is not None else 1400
+    elif aspect_ratio == "1:1":
+        effective_w = frame_w
+        effective_top = top_y if top_y is not None else 80
+        effective_max_w = max_w if max_w is not None else 900
+    elif aspect_ratio == "4:5":
+        effective_w = frame_w
+        effective_top = top_y if top_y is not None else 120
+        effective_max_w = max_w if max_w is not None else 900
+    else:
+        effective_w = frame_w
+        effective_top = top_y if top_y is not None else 240
+        effective_max_w = max_w if max_w is not None else 940
+
     padding_x = 40
     padding_y = 24
-    content_max_w = max_w - (2 * padding_x)
+    content_max_w = effective_max_w - (2 * padding_x)
 
     # Auto-shrink font until text fits into <= max_lines lines within content_max_w
     font_size = 54
@@ -95,13 +115,10 @@ def render_banner_pill(
 
     while font_size >= min_font_size:
         font = _resolve_font(font_size, font_path)
-        # Estimate wrap width in characters
-        # Avg char width approx font_size * 0.6
         chars_per_line = max(10, int(content_max_w / (font_size * 0.58)))
         lines = textwrap.wrap(clean_text, width=chars_per_line)
 
         if len(lines) <= max_lines:
-            # Check pixel widths of all lines
             dummy_img = Image.new("RGBA", (1, 1))
             draw = ImageDraw.Draw(dummy_img)
             widths = []
@@ -120,7 +137,6 @@ def render_banner_pill(
         best_font = _resolve_font(min_font_size, font_path)
         best_lines = textwrap.wrap(clean_text, width=max(12, int(content_max_w / (min_font_size * 0.6))))[:max_lines]
 
-    # Measure exact text block
     dummy_img = Image.new("RGBA", (1, 1))
     draw = ImageDraw.Draw(dummy_img)
     line_bboxes = [draw.textbbox((0, 0), l, font=best_font) for l in best_lines]
@@ -131,14 +147,12 @@ def render_banner_pill(
     line_spacing = 8
     total_text_h = sum(line_heights) + line_spacing * (len(best_lines) - 1)
 
-    pill_w = min(max_w, max_line_w + (2 * padding_x))
+    pill_w = min(effective_max_w, max_line_w + (2 * padding_x))
     pill_h = total_text_h + (2 * padding_y)
 
-    # Create RGBA pill image
     pill_img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
     pdraw = ImageDraw.Draw(pill_img)
 
-    # Semi-transparent dark charcoal background
     bg_color = (20, 20, 20, 225)
     radius = min(pill_h // 2, 28)
     pdraw.rounded_rectangle(
@@ -147,7 +161,6 @@ def render_banner_pill(
         fill=bg_color,
     )
 
-    # Draw centered text
     cur_y = padding_y
     for l_idx, l in enumerate(best_lines):
         lw = line_widths[l_idx]
@@ -158,9 +171,8 @@ def render_banner_pill(
 
     pill_rgba = np.array(pill_img, dtype=np.uint8)
 
-    # Bounding box placement: safe top zone (y >= 220) and horizontally centered
-    safe_y = max(220, top_y)
-    x = max(0, (frame_w - pill_w) // 2)
+    safe_y = max(20, effective_top)
+    x = max(0, (effective_w - pill_w) // 2)
 
     return pill_rgba, (x, safe_y, pill_w, pill_h)
 
@@ -216,18 +228,36 @@ def render_cta_overlay(
     text: str = "",
     image_path: Optional[Path | str] = None,
     frame_w: int = 1080,
-    bottom_y: int = 1580,
+    bottom_y: Optional[int] = None,
     font_path: Optional[Path] = None,
-    max_w: int = 940,
+    max_w: Optional[int] = None,
+    aspect_ratio: str = "9:16",
 ) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
     """Render a lower-third CTA pill or branded badge overlay in the bottom safe zone.
 
-    Supports custom Call to Action text (e.g. 'FOLLOW FOR PART 2'), uploaded brand/creator
-    logo images, or a composite of both.
+    Supports custom Call to Action text, uploaded brand logo images, or a composite of both.
+    Adapts coordinates to aspect ratio.
     Returns (rgba_image, (x, y, w, h)).
     """
     clean_text = _strip_emojis(text).strip().upper() if text else ""
     logo_img: Optional[Image.Image] = None
+
+    if aspect_ratio == "16:9":
+        effective_w = frame_w if frame_w != 1080 else 1920
+        effective_bottom = bottom_y if bottom_y is not None else 860
+        effective_max_w = max_w if max_w is not None else 1400
+    elif aspect_ratio == "1:1":
+        effective_w = frame_w
+        effective_bottom = bottom_y if bottom_y is not None else 880
+        effective_max_w = max_w if max_w is not None else 900
+    elif aspect_ratio == "4:5":
+        effective_w = frame_w
+        effective_bottom = bottom_y if bottom_y is not None else 1100
+        effective_max_w = max_w if max_w is not None else 900
+    else:
+        effective_w = frame_w
+        effective_bottom = bottom_y if bottom_y is not None else 1580
+        effective_max_w = max_w if max_w is not None else 940
 
     if image_path:
         p = Path(image_path).resolve()
@@ -254,10 +284,9 @@ def render_cta_overlay(
         pdraw.rounded_rectangle([(0, 0), (pill_w - 1, pill_h - 1)], radius=16, fill=(15, 15, 15, 220))
         pill_img.paste(logo_img, (15, 10), mask=logo_img)
         pill_rgba = np.array(pill_img, dtype=np.uint8)
-        x = max(0, (frame_w - pill_w) // 2)
-        return pill_rgba, (x, bottom_y, pill_w, pill_h)
+        x = max(0, (effective_w - pill_w) // 2)
+        return pill_rgba, (x, effective_bottom, pill_w, pill_h)
 
-    # Standard CTA text (with optional logo)
     font_size = 42
     font = _resolve_font(font_size, font_path)
     dummy_img = Image.new("RGBA", (1, 1))
@@ -266,7 +295,7 @@ def render_cta_overlay(
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
 
-    avail_w = max_w - (logo_img.width + 30 if logo_img else 0) - 80
+    avail_w = effective_max_w - (logo_img.width + 30 if logo_img else 0) - 80
     while text_w > avail_w and font_size > 22:
         font_size -= 4
         font = _resolve_font(font_size, font_path)
@@ -277,7 +306,7 @@ def render_cta_overlay(
     padding_x = 36
     padding_y = 20
     content_w = text_w + (logo_img.width + 20 if logo_img else 0)
-    pill_w = min(max_w, content_w + (2 * padding_x))
+    pill_w = min(effective_max_w, content_w + (2 * padding_x))
     pill_h = max(68, text_h + (2 * padding_y), (logo_img.height + 20 if logo_img else 0))
 
     pill_img = Image.new("RGBA", (pill_w, pill_h), (0, 0, 0, 0))
@@ -302,6 +331,6 @@ def render_cta_overlay(
     pdraw.text((cur_x, text_y), clean_text, font=font, fill=(255, 255, 255, 255))
 
     pill_rgba = np.array(pill_img, dtype=np.uint8)
-    x = max(0, (frame_w - pill_w) // 2)
-    return pill_rgba, (x, bottom_y, pill_w, pill_h)
+    x = max(0, (effective_w - pill_w) // 2)
+    return pill_rgba, (x, effective_bottom, pill_w, pill_h)
 
