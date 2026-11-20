@@ -108,6 +108,8 @@ def _run_pipeline(
     cta_text: str = "",
     cta_visibility: str = "end",
     cta_image_path: Path | None = None,
+    cta_video_path: Path | None = None,
+    cta_video_mode: str = "append",
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
@@ -265,6 +267,8 @@ def _run_pipeline(
                 cta_rgba=cta_png_path,
                 cta_visibility=cta_visibility,
                 clip_duration=clip_dur,
+                cta_video_path=cta_video_path,
+                cta_video_mode=cta_video_mode,
             )
             rendered_clips.append(out_path)
             final_clips.append(Clip(
@@ -301,6 +305,8 @@ def _run_pipeline(
                 "pinned_comment": clip.meta.pinned_comment,
                 "cta_text": cta_text.strip() if cta_text else "",
                 "has_cta_image": bool(cta_image_path and cta_image_path.is_file()),
+                "has_cta_video": bool(cta_video_path and cta_video_path.is_file()),
+                "cta_video_mode": cta_video_mode,
                 "job_id": job_id,
             })
 
@@ -340,7 +346,9 @@ async def api_run(
     custom_banner_text: str = Form(default=""),
     cta_text: str = Form(default=""),
     cta_visibility: str = Form(default="end"),
+    cta_video_mode: str = Form(default="append"),
     cta_image: UploadFile | None = File(default=None),
+    cta_media: UploadFile | None = File(default=None),
     framing_pref: str = Form(default="auto"),
     note: str = Form(default=""),
     file: UploadFile | None = File(default=None),
@@ -369,15 +377,24 @@ async def api_run(
     preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
     job_id = _new_job(preliminary_id)
 
-    # Save uploaded brand/logo CTA image if provided
+    # Save uploaded brand/logo CTA image or CTA outro MP4 video if provided
     cta_image_path: Path | None = None
-    if cta_image and cta_image.filename:
-        ext = Path(cta_image.filename).suffix or ".png"
-        cta_dest = upload_dir / f"cta_{job_id}{ext}"
-        async with aiofiles.open(cta_dest, "wb") as f_out:
-            while chunk := await cta_image.read(1 << 20):
-                await f_out.write(chunk)
-        cta_image_path = cta_dest
+    cta_video_path: Path | None = None
+    target_upload = cta_media or cta_image
+    if target_upload and target_upload.filename:
+        ext = Path(target_upload.filename).suffix.lower() or ".png"
+        if ext in (".mp4", ".mov", ".webm", ".mkv", ".m4v"):
+            cta_dest = upload_dir / f"cta_video_{job_id}{ext}"
+            async with aiofiles.open(cta_dest, "wb") as f_out:
+                while chunk := await target_upload.read(1 << 20):
+                    await f_out.write(chunk)
+            cta_video_path = cta_dest
+        else:
+            cta_dest = upload_dir / f"cta_{job_id}{ext}"
+            async with aiofiles.open(cta_dest, "wb") as f_out:
+                while chunk := await target_upload.read(1 << 20):
+                    await f_out.write(chunk)
+            cta_image_path = cta_dest
 
     # Run pipeline in a thread (not async — it uses blocking subprocess calls)
     t = threading.Thread(
@@ -399,6 +416,8 @@ async def api_run(
             cta_text,
             cta_visibility,
             cta_image_path,
+            cta_video_path,
+            cta_video_mode,
         ),
         daemon=True,
     )
@@ -416,6 +435,17 @@ async def api_cta_image(job_id: str) -> FileResponse:
     if not matches or not matches[0].is_file():
         raise HTTPException(404, "CTA image not found")
     return FileResponse(str(matches[0]))
+
+
+@app.get("/api/cta-video/{job_id}")
+async def api_cta_video(job_id: str) -> FileResponse:
+    """Serve uploaded CTA outro MP4 video for preview beneath the video card."""
+    cfg = load_config()
+    upload_dir = cfg.resolved_work_dir / "_uploads"
+    matches = list(upload_dir.glob(f"cta_video_{job_id}.*"))
+    if not matches or not matches[0].is_file():
+        raise HTTPException(404, "CTA video not found")
+    return FileResponse(str(matches[0]), media_type="video/mp4")
 
 
 @app.get("/api/status/{job_id}")
