@@ -18,6 +18,7 @@ import yt_dlp
 
 from autoclipper.config import Config
 from autoclipper.housekeeping import ensure_free
+from autoclipper.subtitles import fetch_subtitles_from_info
 from autoclipper.safety import (
     CircuitBreaker,
     TokenBucket,
@@ -45,6 +46,9 @@ class Ingested(BaseModel):
     duration: float
     channel_id: str | None = None
     channel_title: str | None = None
+    source_url: str | None = None
+    is_remote: bool = False
+    subtitles: list[Any] | None = None
 
 
 def get_duration(video_path: Path | str) -> float:
@@ -121,6 +125,9 @@ def ingest(
                     duration=float(cached_info.get("duration") or get_duration(valid_sources[0])),
                     channel_id=cached_info.get("channel_id"),
                     channel_title=cached_info.get("uploader"),
+                    source_url=clean_url,
+                    is_remote=False,
+                    subtitles=fetch_subtitles_from_info(cached_info),
                 )
             except Exception:
                 pass
@@ -159,14 +166,71 @@ def ingest(
         #             f"Channel {channel_id} ({channel_title}) is not listed in sources.yaml. "
         #             "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
         #         )
-        logger.info("Proceeding with channel: %s (%s)", channel_id, channel_title)
+        duration = float(info.get("duration") or 0.0)
+        channel_id = str(info.get("channel_id") or "")
+        channel_title = str(info.get("uploader") or info.get("channel") or "")
+        logger.info("Proceeding with channel: %s (%s), duration: %.1fs", channel_id, channel_title, duration)
 
-        # Enforce disk space: 3x estimated file size
+        # Check subtitles
+        subs = fetch_subtitles_from_info(info)
+
+        # Lightning Stream Mode: duration > 600s (10 minutes)
+        if duration > 600.0:
+            logger.info("Long stream detected (%.1fs). Using Lightning Stream Mode.", duration)
+            if subs:
+                placeholder_source = work_dir / "remote_source.placeholder"
+                placeholder_source.write_text(clean_url, encoding="utf-8")
+                with open(info_file, "w", encoding="utf-8") as f:
+                    json.dump(info, f, indent=2, default=str)
+                return Ingested(
+                    video_id=video_id,
+                    source_path=placeholder_source,
+                    info=info,
+                    heatmap=info.get("heatmap"),
+                    duration=duration,
+                    channel_id=channel_id,
+                    channel_title=channel_title,
+                    source_url=clean_url,
+                    is_remote=True,
+                    subtitles=subs,
+                )
+            else:
+                logger.info("Subtitles unavailable. Downloading audio-only for Whisper.")
+                ensure_free(work_dir, cfg.min_free_gb)
+                audio_opts: dict[str, Any] = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "format": "bestaudio[ext=m4a]/bestaudio/best",
+                    "outtmpl": str(work_dir / "source.%(ext)s"),
+                }
+                if cookies_path and cookies_path.is_file():
+                    audio_opts["cookiefile"] = str(cookies_path)
+                with yt_dlp.YoutubeDL(audio_opts) as ydl:
+                    ydl.download([clean_url])
+                downloaded_sources = [s for s in work_dir.glob("source.*") if s.stat().st_size > 0]
+                if not downloaded_sources:
+                    raise FileNotFoundError(f"Failed to locate downloaded audio in {work_dir}")
+                source_path = downloaded_sources[0]
+                with open(info_file, "w", encoding="utf-8") as f:
+                    json.dump(info, f, indent=2, default=str)
+                return Ingested(
+                    video_id=video_id,
+                    source_path=source_path,
+                    info=info,
+                    heatmap=info.get("heatmap"),
+                    duration=duration,
+                    channel_id=channel_id,
+                    channel_title=channel_title,
+                    source_url=clean_url,
+                    is_remote=True,
+                    subtitles=None,
+                )
+
+        # Normal download up to 1440p for short clips
         filesize_approx = int(info.get("filesize_approx") or info.get("filesize") or (500 * 1024 * 1024))
         needed_gb = max(cfg.min_free_gb, (filesize_approx * 3) / (1024 ** 3))
         ensure_free(work_dir, needed_gb)
 
-        # Download up to 1440p
         download_opts: dict[str, Any] = {
             "quiet": True,
             "no_warnings": True,
@@ -199,6 +263,9 @@ def ingest(
             duration=duration,
             channel_id=channel_id,
             channel_title=channel_title,
+            source_url=clean_url,
+            is_remote=False,
+            subtitles=subs,
         )
 
     else:
