@@ -1,5 +1,5 @@
 # STATUS
-PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 3 COMPLETE | Gates: G0-G4 PASSED | Doctor: 9/9 PASS
+PLAN version: v2.3 | Last updated: 2026-11-20 | Phase: 4 IN PROGRESS | Gates: G0-G4 PASSED | Doctor: 9/9 PASS
 
 ## Autonomous Manager Mandate
 - **Standing Approval:** Granted by Anish. Manager operates autonomously without pausing for back-and-forth approvals for routine sandbox implementation steps.
@@ -61,6 +61,14 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 3 COMPLETE | Gates: G0-G4
 - `eval`: DONE
 - `review`: DONE
 - `stats`: DONE
+- `webapp (UI)`: DONE — FastAPI + Netflix-style HTML on http://localhost:8000
+  - `GET /`                     → serves the UI
+  - `POST /api/run`             → starts pipeline (background thread)
+  - `GET  /api/status/{job}`    → poll job state + log + clip list
+  - `GET  /api/clip/{vid}/{n}`  → streams rendered MP4
+  - `GET  /api/meta/{vid}`      → upload_metadata.json
+  - `POST /api/mark-posted/{vid}` → starts 48h cleanup timer
+  - `autoclipper serve [--port 8000]` → CLI entry point
 
 ## Gate Results
 - **G0 (Docs Reconciled):** PASSED.
@@ -68,3 +76,4 @@ PLAN version: v2.3 | Last updated: 2026-11-19 | Phase: 3 COMPLETE | Gates: G0-G4
 - **G2 (Phase 1 MVP):** PASSED (End-to-end pipeline wired: ingest -> transcribe -> index -> candidates -> cut -> captions -> render -> package -> cleanup; 135 unit tests green).
 - **G3 (Phase 2 Polish):** PASSED (YuNet tracking, mode hysteresis, smooth_cx, ASS subtitles, Pillow hook banner pill complete; 147 unit tests green).
 - **G4 (Phase 3 Quality Loop):** PASSED (Multi-modal signal fusion, listwise LLM judge, 8-style hooks, adversarial fact-checking, golden set eval hit@3 >= 60%, Gradio review UI, telemetry stats; 167 unit tests green).
+- **G5 (Phase 4 Web UI):** IN PROGRESS — FastAPI webapp + wired Netflix-style HTML UI. `autoclipper serve` command added.
