@@ -176,8 +176,15 @@
       <input id="cta-text" type="text" placeholder="e.g. FOLLOW FOR PART 2 | LINK IN BIO">
     </div>
     <div class="field">
-      <div class="field-label">CTA Brand Logo / Image (Upload beneath video)</div>
-      <input id="cta-image" type="file" accept="image/png,image/jpeg,image/webp">
+      <div class="field-label">CTA Media (.MP4 Outro Video or Logo Image)</div>
+      <input id="cta-media" type="file" accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp">
+    </div>
+    <div class="field">
+      <div class="field-label">CTA Video Outro Mode</div>
+      <select id="cta-video-mode">
+        <option value="append" selected>Append as Outro Video (End Bumper Screen)</option>
+        <option value="overlay">Overlay on Video (Lower Third)</option>
+      </select>
     </div>
     <div class="field">
       <div class="field-label">CTA Display Timing</div>
@@ -346,17 +353,22 @@ function renderClipCard(clip, vid) {
   // CTA & brand badge beneath the video
   const ctaBox = document.getElementById(`cta-box-${i}`);
   if (ctaBox) {
-    if (clip.cta_text || clip.has_cta_image) {
+    if (clip.cta_text || clip.has_cta_image || clip.has_cta_video) {
       ctaBox.style.display = 'flex';
       const ctaTxtEl = document.getElementById(`cta-text-${i}`);
       const ctaImgEl = document.getElementById(`cta-img-${i}`);
-      if (ctaTxtEl) ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text}` : 'Brand Badge Attached';
-      if (ctaImgEl) {
-        if (clip.has_cta_image && clip.job_id) {
-          ctaImgEl.src = `/api/cta-image/${clip.job_id}`;
-          ctaImgEl.style.display = 'inline-block';
-        } else {
-          ctaImgEl.style.display = 'none';
+      if (clip.has_cta_video) {
+        ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text} | Outro Video (.MP4) Attached` : 'Outro Video (.MP4) Attached';
+        if (ctaImgEl) ctaImgEl.style.display = 'none';
+      } else {
+        if (ctaTxtEl) ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text}` : 'Brand Badge Attached';
+        if (ctaImgEl) {
+          if (clip.has_cta_image && clip.job_id) {
+            ctaImgEl.src = `/api/cta-image/${clip.job_id}`;
+            ctaImgEl.style.display = 'inline-block';
+          } else {
+            ctaImgEl.style.display = 'none';
+          }
         }
       }
     } else {
@@ -482,9 +494,10 @@ async function startPipeline() {
   form.append('custom_banner_text', document.getElementById('custom-banner-text').value);
   form.append('cta_text', document.getElementById('cta-text').value);
   form.append('cta_visibility', document.getElementById('cta-visibility').value);
-  const ctaImgEl = document.getElementById('cta-image');
-  if (ctaImgEl && ctaImgEl.files && ctaImgEl.files[0]) {
-    form.append('cta_image', ctaImgEl.files[0]);
+  form.append('cta_video_mode', document.getElementById('cta-video-mode').value);
+  const ctaMediaEl = document.getElementById('cta-media');
+  if (ctaMediaEl && ctaMediaEl.files && ctaMediaEl.files[0]) {
+    form.append('cta_media', ctaMediaEl.files[0]);
   }
   form.append('framing_pref', document.getElementById('framing-pref').value);
   if (hasFile) form.append('file', fileEl.files[0]);
