@@ -203,83 +203,91 @@ def _run_pipeline(
         final_clips: list[Clip] = []
 
         for idx, cand in enumerate(selected):
-            _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
-            cut_file = cut_segment(
-                ingested.source_path,
-                work_dir,
-                cand,
-                idx,
-                ingested.duration,
-                source_url=ingested.source_url if ingested.is_remote else None,
-            )
-            frame_plan = plan(cut_file, cfg)
-            ass_file = (
-                generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
-                if burn_captions
-                else None
-            )
-            out_path = work_dir / f"clip_{idx}.mp4"
-            meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
-                hook=cand.reason[:60],
-                title=f"Clip {idx + 1}",
-                pinned_comment="Drop your thoughts below!",
-                hashtags=["#shorts", "#viral"],
-            )
+            try:
+                _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
+                cut_file = cut_segment(
+                    ingested.source_path,
+                    work_dir,
+                    cand,
+                    idx,
+                    ingested.duration,
+                    source_url=ingested.source_url if ingested.is_remote else None,
+                )
+                frame_plan = plan(cut_file, cfg)
+                ass_file = (
+                    generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
+                    if burn_captions
+                    else None
+                )
+                out_path = work_dir / f"clip_{idx}.mp4"
+                meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
+                    hook=cand.reason[:60],
+                    title=f"Clip {idx + 1}",
+                    pinned_comment="Drop your thoughts below!",
+                    hashtags=["#shorts", "#viral"],
+                )
 
-            # Generate banner pill if enabled
-            banner_png_path: Path | None = None
-            if banner_style != "none" and banner_visibility != "none":
-                try:
-                    from autoclipper.banner import render_banner_pill
-                    from PIL import Image
-                    banner_txt = custom_banner_text.strip() if custom_banner_text.strip() else (meta.hook or cand.reason[:60])
-                    pill_rgba, _ = render_banner_pill(banner_txt, frame_w=1080)
-                    banner_png_path = work_dir / f"banner_{idx}.png"
-                    Image.fromarray(pill_rgba).save(banner_png_path)
-                except Exception as b_err:
-                    logger.warning("Failed to render banner pill: %s", b_err)
+                # Generate banner pill if enabled
+                banner_png_path: Path | None = None
+                if banner_style != "none" and banner_visibility != "none":
+                    try:
+                        from autoclipper.banner import render_banner_pill
+                        from PIL import Image
+                        banner_txt = custom_banner_text.strip() if custom_banner_text.strip() else (meta.hook or cand.reason[:60])
+                        pill_rgba, _ = render_banner_pill(banner_txt, frame_w=1080)
+                        banner_png_path = work_dir / f"banner_{idx}.png"
+                        Image.fromarray(pill_rgba).save(banner_png_path)
+                    except Exception as b_err:
+                        logger.warning("Failed to render banner pill: %s", b_err)
 
-            # Generate CTA pill / brand overlay if enabled
-            cta_png_path: Path | None = None
-            if cta_visibility != "none" and (cta_text.strip() or cta_image_path):
-                try:
-                    from autoclipper.banner import render_cta_overlay
-                    from PIL import Image
-                    cta_rgba, _ = render_cta_overlay(
-                        text=cta_text.strip(),
-                        image_path=cta_image_path,
-                        bottom_y=1580,
-                    )
-                    cta_png_path = work_dir / f"cta_{idx}.png"
-                    Image.fromarray(cta_rgba).save(cta_png_path)
-                except Exception as c_err:
-                    logger.warning("Failed to render CTA overlay: %s", c_err)
+                # Generate CTA pill / brand overlay if enabled
+                cta_png_path: Path | None = None
+                if cta_visibility != "none" and (cta_text.strip() or cta_image_path):
+                    try:
+                        from autoclipper.banner import render_cta_overlay
+                        from PIL import Image
+                        cta_rgba, _ = render_cta_overlay(
+                            text=cta_text.strip(),
+                            image_path=cta_image_path,
+                            bottom_y=1580,
+                        )
+                        cta_png_path = work_dir / f"cta_{idx}.png"
+                        Image.fromarray(cta_rgba).save(cta_png_path)
+                    except Exception as c_err:
+                        logger.warning("Failed to render CTA overlay: %s", c_err)
 
-            clip_dur = round(cand.end - cand.start, 1)
-            render_clip(
-                cut_file,
-                ass_file,
-                out_path,
-                cfg,
-                plan=frame_plan,
-                banner_rgba=banner_png_path,
-                banner_visibility=banner_visibility if banner_style != "none" else "none",
-                cta_rgba=cta_png_path,
-                cta_visibility=cta_visibility,
-                clip_duration=clip_dur,
-                cta_video_path=cta_video_path,
-                cta_video_mode=cta_video_mode,
-            )
-            rendered_clips.append(out_path)
-            final_clips.append(Clip(
-                id=f"clip_{idx}",
-                source_id=video_id,
-                start=cand.start,
-                end=cand.end,
-                meta=meta,
-                framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
-                path=str(out_path),
-            ))
+                clip_dur = round(cand.end - cand.start, 1)
+                render_clip(
+                    cut_file,
+                    ass_file,
+                    out_path,
+                    cfg,
+                    plan=frame_plan,
+                    banner_rgba=banner_png_path,
+                    banner_visibility=banner_visibility if banner_style != "none" else "none",
+                    cta_rgba=cta_png_path,
+                    cta_visibility=cta_visibility,
+                    clip_duration=clip_dur,
+                    cta_video_path=cta_video_path,
+                    cta_video_mode=cta_video_mode,
+                )
+                rendered_clips.append(out_path)
+                final_clips.append(Clip(
+                    id=f"clip_{idx}",
+                    source_id=video_id,
+                    start=cand.start,
+                    end=cand.end,
+                    meta=meta,
+                    framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
+                    path=str(out_path),
+                ))
+            except Exception as clip_err:
+                logger.exception("Failed to render clip %d: %s", idx + 1, clip_err)
+                _job_log(job_id, f"Warning: Clip {idx + 1} skipped due to render issue: {clip_err}")
+
+        if not final_clips:
+            _job_error(job_id, "All candidate clips failed to render.")
+            return
 
         # -- Step 9: package
         _job_log(job_id, "Package: writing output directory...")
