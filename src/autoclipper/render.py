@@ -151,8 +151,11 @@ def render_clip(
     plan: FramePlan | None = None,
     banner_rgba: Path | str | None = None,
     banner_visibility: str = "hook",
+    cta_rgba: Path | str | None = None,
+    cta_visibility: str = "end",
+    clip_duration: float | None = None,
 ) -> Path:
-    """Render cut segment into finalized vertical clip with loudnorm, subtitles, and hook banner."""
+    """Render cut segment into finalized vertical clip with loudnorm, subtitles, banner, and CTA."""
     cut_p = Path(cut_path).resolve()
     out_p = Path(out_path).resolve()
     work_dir = cut_p.parent
@@ -170,28 +173,45 @@ def render_clip(
     stats = analyze_loudness(cut_p)
     loud_filter = build_loudnorm_filter(stats)
 
-    # 2. Video Filter setup (Banner + ASS Subtitles)
+    # 2. Video Filter setup (Banner + CTA + ASS Subtitles)
     crop_scale = "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920:flags=lanczos"
     banner_p = Path(banner_rgba).resolve() if banner_rgba and Path(banner_rgba).is_file() else None
+    cta_p = Path(cta_rgba).resolve() if cta_rgba and Path(cta_rgba).is_file() else None
 
-    # Choose encoder: NVENC if available, fallback to libx264
-    vcodec = "h264_nvenc"
+    # Track inputs and filter chain
+    overlay_inputs: list[str] = []
+    fc_parts: list[str] = [f"[0:v]{crop_scale}[curr]"]
+    curr_label = "curr"
+    next_idx = 1
 
     if banner_p and banner_visibility != "none":
+        overlay_inputs.extend(["-i", str(banner_p)])
         enable_clause = ":enable='lte(t,4)'" if banner_visibility == "hook" else ""
+        next_label = f"v{next_idx}"
+        fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:240{enable_clause}[{next_label}]")
+        curr_label = next_label
+        next_idx += 1
+
+    if cta_p and cta_visibility != "none":
+        overlay_inputs.extend(["-i", str(cta_p)])
+        if cta_visibility == "end":
+            start_cta = max(0.0, (clip_duration or 30.0) - 5.0)
+            enable_cta = f":enable='gte(t,{start_cta:.2f})'"
+        else:
+            enable_cta = ""
+        next_label = f"v{next_idx}"
+        fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:1580{enable_cta}[{next_label}]")
+        curr_label = next_label
+        next_idx += 1
+
+    if overlay_inputs:
         if ass_path and Path(ass_path).is_file():
             ass_name = Path(ass_path).name
-            fc = (
-                f"[0:v]{crop_scale}[base]; "
-                f"[base][1:v]overlay=(main_w-overlay_w)/2:240{enable_clause}[v1]; "
-                f"[v1]ass={ass_name}:fontsdir=fonts[vout]"
-            )
+            fc_parts.append(f"[{curr_label}]ass={ass_name}:fontsdir=fonts[vout]")
         else:
-            fc = (
-                f"[0:v]{crop_scale}[base]; "
-                f"[base][1:v]overlay=(main_w-overlay_w)/2:240{enable_clause}[vout]"
-            )
-        video_filter_args = ["-i", str(banner_p), "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
+            fc_parts[-1] = fc_parts[-1].rsplit(f"[{curr_label}]", 1)[0] + "[vout]"
+        fc = "; ".join(fc_parts)
+        video_filter_args = [*overlay_inputs, "-filter_complex", fc, "-map", "[vout]", "-map", "0:a?"]
     else:
         if ass_path and Path(ass_path).is_file():
             ass_name = Path(ass_path).name
@@ -199,6 +219,9 @@ def render_clip(
         else:
             vf_filter = crop_scale
         video_filter_args = ["-vf", vf_filter]
+
+    # Choose encoder: NVENC if available, fallback to libx264
+    vcodec = "h264_nvenc"
 
     cmd = [
         "ffmpeg",
