@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoClipper</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#0a0a0a;color:#e5e5e5;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+
+  /* HEADER */
+  header{background:#0a0a0a;border-bottom:2px solid #e50914;padding:18px 48px;display:flex;align-items:center;justify-content:space-between}
+  .logo{font-size:26px;font-weight:900;letter-spacing:3px;color:#e50914;text-transform:uppercase}
+  .logo span{color:#fff}
+  #status-pill{font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#666;border:1px solid #333;padding:5px 14px;transition:color .2s,border-color .2s}
+  #status-pill.running{color:#e50914;border-color:#e50914}
+  #status-pill.done{color:#22c55e;border-color:#22c55e}
+  #status-pill.error{color:#ef4444;border-color:#ef4444}
+
+  /* MAIN */
+  main{flex:1;padding:56px 48px 48px;max-width:1100px;width:100%;margin:0 auto}
+
+  /* SECTION LABEL */
+  .label{font-size:10px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#e50914;margin-bottom:12px}
+
+  /* UPLOAD ZONE */
+  #upload-zone{border:2px dashed #333;background:#111;padding:48px;text-align:center;cursor:pointer;transition:border-color .15s;margin-bottom:32px;position:relative}
+  #upload-zone:hover,#upload-zone.drag{border-color:#e50914}
+  #upload-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+  .up-icon{width:48px;height:48px;margin:0 auto 20px;border:2px solid #e50914;display:flex;align-items:center;justify-content:center}
+  .up-icon svg{width:22px;height:22px;stroke:#e50914;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #upload-title{font-size:15px;font-weight:700;letter-spacing:1px;color:#fff;margin-bottom:6px}
+  .upload-sub{font-size:12px;color:#555;letter-spacing:.5px}
+
+  /* PARAMS */
+  .params{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:48px}
+  .field{display:flex;flex-direction:column;gap:8px}
+  .field-label{font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#666}
+  .field input,.field textarea,.field select{background:#111;border:1px solid #2a2a2a;color:#e5e5e5;font-size:13px;padding:12px 16px;outline:none;font-family:inherit;transition:border-color .15s;resize:none}
+  .field input:focus,.field textarea:focus,.field select:focus{border-color:#e50914}
+  .field input::placeholder,.field textarea::placeholder{color:#3a3a3a}
+  .span-full{grid-column:1/-1}
+
+  /* LOG */
+  #log-box{display:none;background:#0d0d0d;border:1px solid #1e1e1e;padding:16px;margin-bottom:32px;max-height:140px;overflow-y:auto;font-size:11px;color:#555;letter-spacing:.5px;font-family:monospace}
+  #log-box.visible{display:block}
+
+  /* CLIPS */
+  .clips-header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:20px}
+  #clips-count{font-size:12px;color:#444;letter-spacing:1px}
+  .clips-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:48px}
+  .clip-card{background:#111;border:1px solid #1e1e1e;display:flex;flex-direction:column}
+  .clip-thumb{aspect-ratio:9/16;background:#0d0d0d;position:relative;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #1e1e1e;overflow:hidden}
+  .clip-thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+  .clip-thumb.has-video video{display:block}
+  .clip-thumb-inner{display:flex;flex-direction:column;align-items:center;gap:10px}
+  .clip-num{font-size:10px;font-weight:700;letter-spacing:3px;color:#2a2a2a;text-transform:uppercase}
+  .clip-play-btn{width:36px;height:36px;border:1px solid #2a2a2a;display:flex;align-items:center;justify-content:center;background:none;cursor:pointer;transition:border-color .15s}
+  .clip-play-btn:hover{border-color:#e50914}
+  .clip-play-btn svg{width:14px;height:14px;fill:#2a2a2a;transition:fill .15s}
+  .clip-play-btn:hover svg{fill:#e50914}
+  .clip-dur{position:absolute;bottom:10px;right:10px;font-size:10px;font-weight:700;letter-spacing:1px;color:#333;background:#0a0a0a;padding:2px 7px;border:1px solid #1e1e1e}
+  .clip-index{position:absolute;top:10px;left:10px;font-size:10px;font-weight:900;letter-spacing:2px;color:#e50914}
+  .clip-meta{padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+  .clip-title-text{font-size:11px;font-weight:700;letter-spacing:.5px;color:#555;text-transform:uppercase}
+  .clip-hook{font-size:11px;color:#333;line-height:1.4;display:none}
+  .clip-card.ready .clip-hook{display:block}
+  .clip-card.ready .clip-title-text{color:#e5e5e5}
+  .clip-actions{display:none;gap:8px;margin-top:4px}
+  .clip-card.ready .clip-actions{display:flex}
+  .btn-sm{font-size:9px;font-weight:700;letter-spacing:2px;text-transform:uppercase;padding:6px 12px;border:1px solid #2a2a2a;background:none;color:#555;cursor:pointer;font-family:inherit;transition:all .15s}
+  .btn-sm:hover{border-color:#e50914;color:#e50914}
+  .btn-sm.red{background:#e50914;border-color:#e50914;color:#fff}
+  .btn-sm.red:hover{background:#c1070f}
+
+  /* DIVIDER + START */
+  .divider{height:1px;background:#1a1a1a;margin:0 0 36px}
+  .cta-row{display:flex;align-items:center;justify-content:center;gap:24px;margin-bottom:16px}
+  #btn-start{background:#e50914;color:#fff;border:none;font-family:inherit;font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;padding:18px 64px;cursor:pointer;transition:background .15s}
+  #btn-start:hover:not(:disabled){background:#c1070f}
+  #btn-start:disabled{background:#3a0a0d;color:#666;cursor:not-allowed}
+  .cta-hint{font-size:10px;color:#333;letter-spacing:2px;text-transform:uppercase}
+
+  /* ERROR BANNER */
+  #error-banner{display:none;background:#1a0000;border:1px solid #e50914;color:#ef4444;font-size:12px;padding:12px 18px;margin-bottom:24px;letter-spacing:.5px}
+  #error-banner.visible{display:block}
+
+  /* FOOTER */
+  footer{border-top:1px solid #1a1a1a;padding:18px 48px;display:flex;justify-content:space-between;align-items:center}
+  .footer-txt{font-size:10px;color:#2a2a2a;letter-spacing:2px;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Auto<span>Clipper</span></div>
+  <div id="status-pill">Ready</div>
+</header>
+
+<main>
+
+  <!-- ERROR BANNER -->
+  <div id="error-banner"></div>
+
+  <!-- UPLOAD -->
+  <div class="label">Source Video</div>
+  <div id="upload-zone">
+    <input type="file" id="file-input" accept="video/*,.mp4,.mkv,.webm,.mov">
+    <div class="up-icon">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    </div>
+    <div id="upload-title">Drop MP4 or paste YouTube URL below</div>
+    <div class="upload-sub">MP4 / MKV / WEBM &nbsp;&middot;&nbsp; Max 10 GB &nbsp;&middot;&nbsp; Local only, never uploaded</div>
+  </div>
+
+  <!-- PARAMS -->
+  <div class="label">Clip Parameters</div>
+  <div class="params">
+    <div class="field">
+      <div class="field-label">YouTube URL or leave blank if uploading file</div>
+      <input id="source-url" type="text" placeholder="https://www.youtube.com/watch?v=...">
+    </div>
+    <div class="field">
+      <div class="field-label">Source Channel ID</div>
+      <input id="channel-id" type="text" placeholder="UCxxxxxxxxxxxxxxxxxxxx">
+    </div>
+    <div class="field">
+      <div class="field-label">Clips to Generate</div>
+      <input id="top-n" type="number" value="3" min="1" max="10">
+    </div>
+    <div class="field">
+      <div class="field-label">Context Note (optional)</div>
+      <input id="note" type="text" placeholder="Focus on key moments after 15 min...">
+    </div>
+  </div>
+
+  <!-- LOG -->
+  <div id="log-box"></div>
+
+  <!-- CLIPS -->
+  <div class="clips-header">
+    <div class="label" style="margin-bottom:0">Generated Clips</div>
+    <div id="clips-count">0 / 3 Ready</div>
+  </div>
+
+  <div class="clips-grid" id="clips-grid">
+    <!-- Clip cards injected by JS; initial placeholders below -->
+    <div class="clip-card" id="card-0">
+      <div class="clip-thumb"><div class="clip-index">01</div><video controls preload="none"></video><div class="clip-thumb-inner"><div class="clip-num">Waiting</div><button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button></div><div class="clip-dur">— : —</div></div>
+      <div class="clip-meta"><div class="clip-title-text">Clip 1 — Pending</div><div class="clip-hook"></div><div class="clip-actions"><button class="btn-sm" onclick="copyMeta(0)">Copy Meta</button><a class="btn-sm red" id="dl-0" style="display:none;text-decoration:none" download>Download</a></div></div>
+    </div>
+    <div class="clip-card" id="card-1">
+      <div class="clip-thumb"><div class="clip-index">02</div><video controls preload="none"></video><div class="clip-thumb-inner"><div class="clip-num">Waiting</div><button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button></div><div class="clip-dur">— : —</div></div>
+      <div class="clip-meta"><div class="clip-title-text">Clip 2 — Pending</div><div class="clip-hook"></div><div class="clip-actions"><button class="btn-sm" onclick="copyMeta(1)">Copy Meta</button><a class="btn-sm red" id="dl-1" style="display:none;text-decoration:none" download>Download</a></div></div>
+    </div>
+    <div class="clip-card" id="card-2">
+      <div class="clip-thumb"><div class="clip-index">03</div><video controls preload="none"></video><div class="clip-thumb-inner"><div class="clip-num">Waiting</div><button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button></div><div class="clip-dur">— : —</div></div>
+      <div class="clip-meta"><div class="clip-title-text">Clip 3 — Pending</div><div class="clip-hook"></div><div class="clip-actions"><button class="btn-sm" onclick="copyMeta(2)">Copy Meta</button><a class="btn-sm red" id="dl-2" style="display:none;text-decoration:none" download>Download</a></div></div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="cta-row">
+    <button id="btn-start" onclick="startPipeline()">Start</button>
+    <div class="cta-hint">100% Local &nbsp;&middot;&nbsp; No Cloud &nbsp;&middot;&nbsp; $0</div>
+  </div>
+
+</main>
+
+<footer>
+  <div class="footer-txt">AutoClipper v0.1</div>
+  <div class="footer-txt">Local &middot; Private &middot; Free</div>
+</footer>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let currentJobId = null;
+let pollTimer    = null;
+let clipsData    = [];
+let videoId      = null;
+
+// ── Upload zone drag styling ───────────────────────────────────────────────
+const zone = document.getElementById('upload-zone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('drag');
+  if (e.dataTransfer.files[0]) {
+    document.getElementById('file-input').files = e.dataTransfer.files;
+    document.getElementById('upload-title').textContent = e.dataTransfer.files[0].name;
+  }
+});
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) document.getElementById('upload-title').textContent = e.target.files[0].name;
+});
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function setPill(text, cls) {
+  const p = document.getElementById('status-pill');
+  p.textContent = text;
+  p.className = cls || '';
+}
+
+function showError(msg) {
+  const b = document.getElementById('error-banner');
+  b.textContent = msg;
+  b.classList.add('visible');
+}
+
+function clearError() {
+  document.getElementById('error-banner').classList.remove('visible');
+}
+
+function appendLog(msg) {
+  const box = document.getElementById('log-box');
+  box.classList.add('visible');
+  box.textContent += msg + '\n';
+  box.scrollTop = box.scrollHeight;
+}
+
+function fmtDur(secs) {
+  const m = Math.floor(secs / 60), s = Math.round(secs % 60);
+  return `${m}:${s.toString().padStart(2,'0')}`;
+}
+
+// ── Render a finished clip into its card ───────────────────────────────────
+function renderClipCard(clip, vid) {
+  const i   = clip.idx;
+  const card = document.getElementById(`card-${i}`);
+  if (!card) return;
+
+  const thumb = card.querySelector('.clip-thumb');
+  const video = thumb.querySelector('video');
+  const inner = thumb.querySelector('.clip-thumb-inner');
+  const dur   = thumb.querySelector('.clip-dur');
+  const title = card.querySelector('.clip-title-text');
+  const hook  = card.querySelector('.clip-hook');
+  const dl    = document.getElementById(`dl-${i}`);
+
+  const src = `/api/clip/${vid}/${i}`;
+  video.src = src;
+  thumb.classList.add('has-video');
+  inner.style.display = 'none';
+  dur.textContent = fmtDur(clip.duration);
+  title.textContent = clip.title || `Clip ${i + 1}`;
+  hook.textContent  = clip.hook  || '';
+  if (dl) { dl.href = src; dl.style.display = 'inline-block'; }
+
+  card.classList.add('ready');
+}
+
+function updateClipsCount(ready, total) {
+  document.getElementById('clips-count').textContent = `${ready} / ${total} Ready`;
+}
+
+// ── Poll loop ──────────────────────────────────────────────────────────────
+async function poll(jobId) {
+  try {
+    const res  = await fetch(`/api/status/${jobId}`);
+    const data = await res.json();
+
+    // Show new log lines
+    const logBox = document.getElementById('log-box');
+    const existing = logBox.textContent.split('\n').filter(Boolean).length;
+    if (data.log && data.log.length > existing) {
+      data.log.slice(existing).forEach(appendLog);
+    }
+
+    if (data.state === 'done') {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      setPill('Done', 'done');
+      document.getElementById('btn-start').disabled = false;
+      clipsData = data.clips || [];
+      videoId   = data.video_id;
+      clipsData.forEach(c => renderClipCard(c, videoId));
+      updateClipsCount(clipsData.length, clipsData.length);
+    } else if (data.state === 'error') {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      setPill('Error', 'error');
+      document.getElementById('btn-start').disabled = false;
+      showError(data.error || 'Pipeline error — check the log above.');
+    }
+  } catch(e) {
+    console.warn('Poll error:', e);
+  }
+}
+
+// ── Start pipeline ─────────────────────────────────────────────────────────
+async function startPipeline() {
+  clearError();
+  const url     = document.getElementById('source-url').value.trim();
+  const chanId  = document.getElementById('channel-id').value.trim();
+  const topN    = parseInt(document.getElementById('top-n').value) || 3;
+  const note    = document.getElementById('note').value.trim();
+  const fileEl  = document.getElementById('file-input');
+  const hasFile = fileEl.files && fileEl.files[0];
+
+  if (!url && !hasFile) {
+    showError('Provide a YouTube URL or upload a video file.');
+    return;
+  }
+
+  // Reset cards
+  for (let i = 0; i < 3; i++) {
+    const card = document.getElementById(`card-${i}`);
+    if (!card) continue;
+    card.classList.remove('ready');
+    const thumb = card.querySelector('.clip-thumb');
+    const video = thumb.querySelector('video');
+    video.src = '';
+    thumb.classList.remove('has-video');
+    thumb.querySelector('.clip-thumb-inner').style.display = '';
+    thumb.querySelector('.clip-num').textContent = 'Waiting';
+    thumb.querySelector('.clip-dur').textContent = '— : —';
+    card.querySelector('.clip-title-text').textContent = `Clip ${i + 1} — Pending`;
+    card.querySelector('.clip-hook').textContent = '';
+    const dl = document.getElementById(`dl-${i}`);
+    if (dl) dl.style.display = 'none';
+  }
+  document.getElementById('log-box').textContent = '';
+  document.getElementById('log-box').classList.remove('visible');
+  updateClipsCount(0, topN);
+
+  document.getElementById('btn-start').disabled = true;
+  setPill('Running', 'running');
+
+  const form = new FormData();
+  form.append('source', url);
+  form.append('channel_id', chanId);
+  form.append('top_n', topN);
+  form.append('note', note);
+  if (hasFile) form.append('file', fileEl.files[0]);
+
+  const res  = await fetch('/api/run', { method: 'POST', body: form });
+  const data = await res.json();
+
+  if (!res.ok) {
+    setPill('Error', 'error');
+    document.getElementById('btn-start').disabled = false;
+    showError(data.detail || 'Failed to start pipeline.');
+    return;
+  }
+
+  currentJobId = data.job_id;
+  appendLog(`Job ${currentJobId} started...`);
+  pollTimer = setInterval(() => poll(currentJobId), 2000);
+}
+
+// ── Copy upload metadata for a clip ───────────────────────────────────────
+async function copyMeta(idx) {
+  if (!videoId) return;
+  try {
+    const res  = await fetch(`/api/meta/${videoId}`);
+    const data = await res.json();
+    const clip = data[idx];
+    if (!clip) return;
+    const text = `Title: ${clip.title}\n\nDescription:\n${clip.description}\n\nPinned Comment:\n${clip.pinned_comment}`;
+    await navigator.clipboard.writeText(text);
+    // Brief visual feedback
+    const btn = document.querySelectorAll('.clip-actions .btn-sm')[idx * 2];
+    if (btn) { btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy Meta', 1500); }
+  } catch(e) { console.warn('copyMeta error', e); }
+}
+</script>
+
+</body>
+</html>
