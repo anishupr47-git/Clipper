@@ -172,6 +172,22 @@
       </select>
     </div>
     <div class="field">
+      <div class="field-label">Call to Action (CTA Text)</div>
+      <input id="cta-text" type="text" placeholder="e.g. FOLLOW FOR PART 2 | LINK IN BIO">
+    </div>
+    <div class="field">
+      <div class="field-label">CTA Brand Logo / Image (Upload beneath video)</div>
+      <input id="cta-image" type="file" accept="image/png,image/jpeg,image/webp">
+    </div>
+    <div class="field">
+      <div class="field-label">CTA Display Timing</div>
+      <select id="cta-visibility">
+        <option value="end" selected>End of Video (Last 5s)</option>
+        <option value="always">Throughout Entire Video</option>
+        <option value="none">No CTA</option>
+      </select>
+    </div>
+    <div class="field">
       <div class="field-label">Framing & Face Tracking</div>
       <select id="framing-pref">
         <option value="auto" selected>Auto (Face Track / Dual Stack / Blur)</option>
@@ -194,15 +210,48 @@
     <!-- Clip cards injected by JS; initial placeholders below -->
     <div class="clip-card" id="card-0">
       <div class="clip-thumb"><div class="clip-index">01</div><video controls preload="none"></video><div class="clip-thumb-inner"><div class="clip-num">Waiting</div><button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button></div><div class="clip-dur">— : —</div></div>
-      <div class="clip-meta"><div class="clip-title-text">Clip 1 — Pending</div><div class="clip-hook"></div><div class="clip-actions"><button class="btn-sm" onclick="copyMeta(0)">Copy Meta</button><a class="btn-sm red" id="dl-0" style="display:none;text-decoration:none" download>Download</a></div></div>
+      <div class="clip-meta">
+        <div class="clip-title-text">Clip 1 — Pending</div>
+        <div class="clip-hook"></div>
+        <div class="clip-cta-box" id="cta-box-0" style="display:none;margin-top:8px;padding:6px 10px;background:#151515;border:1px solid #333;border-radius:4px;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
+            <img id="cta-img-0" src="" style="display:none;height:22px;width:auto;border-radius:2px;object-fit:contain;">
+            <span id="cta-text-0" style="font-size:11px;color:#aaa;font-weight:700;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
+          </div>
+          <button class="btn-sm" id="copy-cta-btn-0" style="padding:4px 8px;font-size:10px;" onclick="copyCTA(0)">Copy CTA</button>
+        </div>
+        <div class="clip-actions"><button class="btn-sm" onclick="copyMeta(0)">Copy Meta</button><a class="btn-sm red" id="dl-0" style="display:none;text-decoration:none" download>Download</a></div>
+      </div>
     </div>
     <div class="clip-card" id="card-1">
       <div class="clip-thumb"><div class="clip-index">02</div><video controls preload="none"></video><div class="clip-thumb-inner"><div class="clip-num">Waiting</div><button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button></div><div class="clip-dur">— : —</div></div>
-      <div class="clip-meta"><div class="clip-title-text">Clip 2 — Pending</div><div class="clip-hook"></div><div class="clip-actions"><button class="btn-sm" onclick="copyMeta(1)">Copy Meta</button><a class="btn-sm red" id="dl-1" style="display:none;text-decoration:none" download>Download</a></div></div>
+      <div class="clip-meta">
+        <div class="clip-title-text">Clip 2 — Pending</div>
+        <div class="clip-hook"></div>
+        <div class="clip-cta-box" id="cta-box-1" style="display:none;margin-top:8px;padding:6px 10px;background:#151515;border:1px solid #333;border-radius:4px;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
+            <img id="cta-img-1" src="" style="display:none;height:22px;width:auto;border-radius:2px;object-fit:contain;">
+            <span id="cta-text-1" style="font-size:11px;color:#aaa;font-weight:700;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
+          </div>
+          <button class="btn-sm" id="copy-cta-btn-1" style="padding:4px 8px;font-size:10px;" onclick="copyCTA(1)">Copy CTA</button>
+        </div>
+        <div class="clip-actions"><button class="btn-sm" onclick="copyMeta(1)">Copy Meta</button><a class="btn-sm red" id="dl-1" style="display:none;text-decoration:none" download>Download</a></div>
+      </div>
     </div>
     <div class="clip-card" id="card-2">
       <div class="clip-thumb"><div class="clip-index">03</div><video controls preload="none"></video><div class="clip-thumb-inner"><div class="clip-num">Waiting</div><button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button></div><div class="clip-dur">— : —</div></div>
-      <div class="clip-meta"><div class="clip-title-text">Clip 3 — Pending</div><div class="clip-hook"></div><div class="clip-actions"><button class="btn-sm" onclick="copyMeta(2)">Copy Meta</button><a class="btn-sm red" id="dl-2" style="display:none;text-decoration:none" download>Download</a></div></div>
+      <div class="clip-meta">
+        <div class="clip-title-text">Clip 3 — Pending</div>
+        <div class="clip-hook"></div>
+        <div class="clip-cta-box" id="cta-box-2" style="display:none;margin-top:8px;padding:6px 10px;background:#151515;border:1px solid #333;border-radius:4px;align-items:center;justify-content:space-between;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
+            <img id="cta-img-2" src="" style="display:none;height:22px;width:auto;border-radius:2px;object-fit:contain;">
+            <span id="cta-text-2" style="font-size:11px;color:#aaa;font-weight:700;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
+          </div>
+          <button class="btn-sm" id="copy-cta-btn-2" style="padding:4px 8px;font-size:10px;" onclick="copyCTA(2)">Copy CTA</button>
+        </div>
+        <div class="clip-actions"><button class="btn-sm" onclick="copyMeta(2)">Copy Meta</button><a class="btn-sm red" id="dl-2" style="display:none;text-decoration:none" download>Download</a></div>
+      </div>
     </div>
   </div>
 
@@ -293,6 +342,27 @@ function renderClipCard(clip, vid) {
   title.textContent = clip.title || `Clip ${i + 1}`;
   hook.textContent  = clip.hook  || '';
   if (dl) { dl.href = src; dl.style.display = 'inline-block'; }
+
+  // CTA & brand badge beneath the video
+  const ctaBox = document.getElementById(`cta-box-${i}`);
+  if (ctaBox) {
+    if (clip.cta_text || clip.has_cta_image) {
+      ctaBox.style.display = 'flex';
+      const ctaTxtEl = document.getElementById(`cta-text-${i}`);
+      const ctaImgEl = document.getElementById(`cta-img-${i}`);
+      if (ctaTxtEl) ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text}` : 'Brand Badge Attached';
+      if (ctaImgEl) {
+        if (clip.has_cta_image && clip.job_id) {
+          ctaImgEl.src = `/api/cta-image/${clip.job_id}`;
+          ctaImgEl.style.display = 'inline-block';
+        } else {
+          ctaImgEl.style.display = 'none';
+        }
+      }
+    } else {
+      ctaBox.style.display = 'none';
+    }
+  }
 
   card.classList.add('ready');
 }
@@ -386,6 +456,8 @@ async function startPipeline() {
     thumb.querySelector('.clip-dur').textContent = '— : —';
     card.querySelector('.clip-title-text').textContent = `Clip ${i + 1} — Pending`;
     card.querySelector('.clip-hook').textContent = '';
+    const ctaBox = document.getElementById(`cta-box-${i}`);
+    if (ctaBox) ctaBox.style.display = 'none';
     const dl = document.getElementById(`dl-${i}`);
     if (dl) dl.style.display = 'none';
   }
@@ -408,6 +480,12 @@ async function startPipeline() {
   form.append('banner_style', document.getElementById('banner-style').value);
   form.append('banner_visibility', document.getElementById('banner-visibility').value);
   form.append('custom_banner_text', document.getElementById('custom-banner-text').value);
+  form.append('cta_text', document.getElementById('cta-text').value);
+  form.append('cta_visibility', document.getElementById('cta-visibility').value);
+  const ctaImgEl = document.getElementById('cta-image');
+  if (ctaImgEl && ctaImgEl.files && ctaImgEl.files[0]) {
+    form.append('cta_image', ctaImgEl.files[0]);
+  }
   form.append('framing_pref', document.getElementById('framing-pref').value);
   if (hasFile) form.append('file', fileEl.files[0]);
 
@@ -424,6 +502,17 @@ async function startPipeline() {
   currentJobId = data.job_id;
   appendLog(`Job ${currentJobId} started...`);
   pollTimer = setInterval(() => poll(currentJobId), 2000);
+}
+
+// ── Copy CTA text ────────────────────────────────────────────────────────
+async function copyCTA(idx) {
+  const clip = clipsData[idx];
+  if (!clip || !clip.cta_text) return;
+  try {
+    await navigator.clipboard.writeText(clip.cta_text);
+    const btn = document.getElementById(`copy-cta-btn-${idx}`);
+    if (btn) { btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = 'Copy CTA', 1500); }
+  } catch(e) { console.warn('copyCTA error', e); }
 }
 
 // ── Copy upload metadata for a clip ───────────────────────────────────────
