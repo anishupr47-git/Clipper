@@ -1,0 +1,332 @@
+"""FastAPI web UI for AutoClipper.
+
+Serves the Netflix-style black/red UI on http://localhost:8000.
+API surface:
+  POST /api/run          → kick off the full pipeline (SSE progress)
+  GET  /api/status/{job} → job state + clip list
+  GET  /api/clip/{video_id}/{idx} → stream the rendered MP4
+  GET  /api/thumb/{video_id}/{idx} → 240x426 JPEG contact frame
+  GET  /api/meta/{video_id}        → upload_metadata.json contents
+  POST /api/mark-posted/{video_id} → housekeeping.mark_posted()
+
+Governed by PLAN.md §6.17 (Phase 4 UI).
+"""
+
+import asyncio
+import json
+import logging
+import os
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+import aiofiles
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, BackgroundTasks
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    StreamingResponse,
+    JSONResponse,
+)
+from fastapi.staticfiles import StaticFiles
+
+from autoclipper.config import load_config
+from autoclipper import housekeeping
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# App bootstrap
+# ---------------------------------------------------------------------------
+app = FastAPI(title="AutoClipper UI", docs_url=None, redoc_url=None)
+
+# Directory where the HTML template lives
+_TEMPLATE_DIR = Path(__file__).parent / "templates"
+_TEMPLATE_FILE = _TEMPLATE_DIR / "index.html"
+
+# ---------------------------------------------------------------------------
+# In-process job registry (single-user tool, no persistence needed)
+# ---------------------------------------------------------------------------
+# job_id → {"state": "running"|"done"|"error", "video_id": str, "log": [str], "clips": [...]}
+_JOBS: dict[str, dict[str, Any]] = {}
+_JOBS_LOCK = threading.Lock()
+
+
+def _new_job(video_id: str) -> str:
+    job_id = str(uuid.uuid4())[:8]
+    with _JOBS_LOCK:
+        _JOBS[job_id] = {
+            "state": "running",
+            "video_id": video_id,
+            "log": [],
+            "clips": [],
+            "error": None,
+        }
+    return job_id
+
+
+def _job_log(job_id: str, msg: str) -> None:
+    with _JOBS_LOCK:
+        if job_id in _JOBS:
+            _JOBS[job_id]["log"].append(msg)
+            logger.info("[job %s] %s", job_id, msg)
+
+
+def _job_done(job_id: str, clips: list[dict], video_id: str) -> None:
+    with _JOBS_LOCK:
+        if job_id in _JOBS:
+            _JOBS[job_id]["state"] = "done"
+            _JOBS[job_id]["clips"] = clips
+            _JOBS[job_id]["video_id"] = video_id
+
+
+def _job_error(job_id: str, err: str) -> None:
+    with _JOBS_LOCK:
+        if job_id in _JOBS:
+            _JOBS[job_id]["state"] = "error"
+            _JOBS[job_id]["error"] = err
+
+
+# ---------------------------------------------------------------------------
+# Pipeline runner (blocking — runs in a thread so we don't block event loop)
+# ---------------------------------------------------------------------------
+def _run_pipeline(
+    job_id: str,
+    source: str,
+    channel_id: str,
+    top_n: int,
+    note: str,
+    local_path: Path | None,
+) -> None:
+    """Full autoclipper pipeline. Runs in a background thread."""
+    try:
+        from autoclipper.ingest import ingest
+        from autoclipper.heatmap import peaks
+        from autoclipper.transcribe import transcribe
+        from autoclipper.textindex import build_sentences
+        from autoclipper.llm import OllamaLLM
+        from autoclipper.candidates import extract_candidates
+        from autoclipper.features import add_features
+        from autoclipper.rerank import rerank
+        from autoclipper.hooks import make_meta
+        from autoclipper.track import plan
+        from autoclipper.cut import cut_segment
+        from autoclipper.captions import generate_ass
+        from autoclipper.render import render_clip
+        from autoclipper.package import package_clips
+        from autoclipper.models import Clip, Meta, FramePlan
+
+        cfg = load_config()
+
+        # -- Step 0: sweep
+        _job_log(job_id, "Sweep: checking disk headroom...")
+        housekeeping.sweep(
+            work_root=cfg.resolved_work_dir,
+            output_dir=cfg.resolved_output_dir,
+            min_free_gb=cfg.min_free_gb,
+            grace_hours=cfg.posted_grace_hours,
+        )
+
+        # -- Step 1: ingest
+        _job_log(job_id, f"Ingest: loading source {'(local file)' if local_path else source}...")
+        effective_source = str(local_path) if local_path else source
+        ingested = ingest(effective_source, cfg, source_name=channel_id or None)
+        video_id = ingested.video_id
+        work_dir = cfg.resolved_work_dir / video_id
+        work_dir.mkdir(parents=True, exist_ok=True)
+
+        # -- Step 2: heatmap
+        _job_log(job_id, "Heatmap: loading engagement signal...")
+        heatmap_peaks = peaks(ingested.heatmap, duration=ingested.duration) if ingested.heatmap else None
+
+        # -- Step 3: transcribe
+        _job_log(job_id, "Transcribe: running Faster-Whisper (GPU)...")
+        words = transcribe(ingested.source_path, work_dir, cfg)
+
+        # -- Step 4: index
+        _job_log(job_id, "Index: segmenting sentences...")
+        sentences = build_sentences(words)
+
+        # -- Step 5: LLM moment selection + fusion + rerank
+        _job_log(job_id, f"LLM: extracting moments via {cfg.model}...")
+        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+        try:
+            candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
+            enriched = add_features(candidates, words=words, audio_path=ingested.source_path, heat=heatmap_peaks)
+            selected = rerank(enriched, llm, top_n=top_n)
+            clip_metas = [make_meta(c, llm) for c in selected]
+        finally:
+            llm.unload()
+            _job_log(job_id, "LLM: VRAM unloaded.")
+
+        if not selected:
+            _job_error(job_id, "No candidate moments met retention criteria.")
+            return
+
+        # -- Step 6-8: cut / caption / render
+        rendered_clips: list[Path] = []
+        final_clips: list[Clip] = []
+
+        for idx, cand in enumerate(selected):
+            _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
+            cut_file = cut_segment(ingested.source_path, work_dir, cand, idx, ingested.duration)
+            frame_plan = plan(cut_file, cfg)
+            ass_file = generate_ass(words, t0=max(0.0, cand.start - 0.15), out_path=work_dir / f"captions_{idx}.ass")
+            out_path = work_dir / f"clip_{idx}.mp4"
+            meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
+                hook=cand.reason[:60],
+                title=f"Clip {idx + 1}",
+                pinned_comment="Drop your thoughts below!",
+                hashtags=["#shorts", "#viral"],
+            )
+            render_clip(cut_file, ass_file, out_path, cfg, plan=frame_plan)
+            rendered_clips.append(out_path)
+            final_clips.append(Clip(
+                id=f"clip_{idx}",
+                source_id=video_id,
+                start=cand.start,
+                end=cand.end,
+                meta=meta,
+                framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
+                path=str(out_path),
+            ))
+
+        # -- Step 9: package
+        _job_log(job_id, "Package: writing output directory...")
+        credit_line = f"Source: {ingested.channel_title or video_id}"
+        out_dir = package_clips(video_id, final_clips, rendered_clips, cfg, credit_line=credit_line)
+
+        # -- Step 10: cleanup
+        housekeeping.cleanup_after_render(work_dir=work_dir, roots=[cfg.resolved_work_dir], keep_source=cfg.keep_source)
+
+        clips_payload = []
+        for i, clip in enumerate(final_clips):
+            duration = round(clip.end - clip.start, 1)
+            clips_payload.append({
+                "idx": i,
+                "id": clip.id,
+                "title": clip.meta.title,
+                "hook": clip.meta.hook,
+                "start": clip.start,
+                "end": clip.end,
+                "duration": duration,
+                "framing": clip.framing,
+                "hashtags": clip.meta.hashtags,
+                "pinned_comment": clip.meta.pinned_comment,
+            })
+
+        _job_log(job_id, f"Done. {len(final_clips)} clips ready in {out_dir}")
+        _job_done(job_id, clips_payload, video_id)
+
+    except Exception as exc:
+        logger.exception("Pipeline error in job %s", job_id)
+        _job_error(job_id, str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@app.get("/", response_class=HTMLResponse)
+async def index() -> HTMLResponse:
+    """Serve the main UI."""
+    if not _TEMPLATE_FILE.is_file():
+        raise HTTPException(500, "UI template not found")
+    async with aiofiles.open(_TEMPLATE_FILE, encoding="utf-8") as f:
+        html = await f.read()
+    return HTMLResponse(html)
+
+
+@app.post("/api/run")
+async def api_run(
+    background_tasks: BackgroundTasks,
+    source: str = Form(default=""),
+    channel_id: str = Form(default=""),
+    top_n: int = Form(default=3),
+    note: str = Form(default=""),
+    file: UploadFile | None = File(default=None),
+) -> JSONResponse:
+    """Accept upload or URL and kick off the pipeline in a background thread."""
+    cfg = load_config()
+    local_path: Path | None = None
+
+    if file and file.filename:
+        # Save uploaded file to work root
+        upload_dir = cfg.resolved_work_dir / "_uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        dest = upload_dir / file.filename
+        async with aiofiles.open(dest, "wb") as f_out:
+            while chunk := await file.read(1 << 20):  # 1 MB chunks
+                await f_out.write(chunk)
+        local_path = dest
+        effective_source = str(dest)
+    else:
+        effective_source = source.strip()
+
+    if not effective_source:
+        raise HTTPException(400, "Provide a YouTube URL or upload a video file.")
+
+    # Derive a preliminary video_id for job tracking (real id set during ingest)
+    preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
+    job_id = _new_job(preliminary_id)
+
+    # Run pipeline in a thread (not async — it uses blocking subprocess calls)
+    t = threading.Thread(
+        target=_run_pipeline,
+        args=(job_id, effective_source, channel_id, top_n, note, local_path),
+        daemon=True,
+    )
+    t.start()
+
+    return JSONResponse({"job_id": job_id, "status": "running"})
+
+
+@app.get("/api/status/{job_id}")
+async def api_status(job_id: str) -> JSONResponse:
+    """Poll job state, log lines, and clip metadata when done."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, f"Job {job_id} not found")
+    return JSONResponse(dict(job))
+
+
+@app.get("/api/clip/{video_id}/{idx}")
+async def api_clip(video_id: str, idx: int) -> FileResponse:
+    """Stream the rendered clip MP4."""
+    cfg = load_config()
+    p = cfg.resolved_output_dir / video_id / f"clip_{idx}.mp4"
+    if not p.is_file():
+        raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
+    return FileResponse(str(p), media_type="video/mp4")
+
+
+@app.get("/api/thumb/{video_id}/{idx}")
+async def api_thumb(video_id: str, idx: int) -> FileResponse:
+    """Return a contact-sheet JPEG or a placeholder."""
+    cfg = load_config()
+    sheet = cfg.resolved_output_dir / video_id / "contact_sheet.jpg"
+    if sheet.is_file():
+        return FileResponse(str(sheet), media_type="image/jpeg")
+    raise HTTPException(404, "thumbnail not ready")
+
+
+@app.get("/api/meta/{video_id}")
+async def api_meta(video_id: str) -> JSONResponse:
+    """Return upload_metadata.json for copy-paste."""
+    cfg = load_config()
+    p = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    if not p.is_file():
+        raise HTTPException(404, "metadata not ready")
+    async with aiofiles.open(p, encoding="utf-8") as f:
+        data = json.loads(await f.read())
+    return JSONResponse(data)
+
+
+@app.post("/api/mark-posted/{video_id}")
+async def api_mark_posted(video_id: str) -> JSONResponse:
+    """Start the 48-hour cleanup grace buffer."""
+    cfg = load_config()
+    housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
+    return JSONResponse({"ok": True, "video_id": video_id})
