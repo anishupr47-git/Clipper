@@ -58,21 +58,40 @@ def cut_segment(
 
         raw_template = work_path / f"raw_section_{clip_idx}.%(ext)s"
         logger.info("Executing surgical section download for %.1fs - %.1fs...", start_t, end_t)
+        # Prioritize AVC1 (H.264) streams over AV1 to prevent libdav1d pipe decode crashes
+        format_spec = (
+            "bestvideo[vcodec^=avc1][height<=1440]+bestaudio[acodec^=mp4a]/"
+            "bestvideo[vcodec^=avc1]+bestaudio/"
+            "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/"
+            "best"
+        )
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
-            "format": "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best",
+            "format": format_spec,
             "outtmpl": str(raw_template),
             "download_ranges": yt_dlp.utils.download_range_func(None, [(start_t, end_t)]),
             "force_keyframes_at_cuts": True,
             "merge_output_format": "mp4",
         }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            ydl.download([remote_url])
+        
+        last_err = None
+        for attempt in range(2):
+            try:
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    ydl.download([remote_url])
+                found = list(work_path.glob(f"raw_section_{clip_idx}.*"))
+                if found and found[0].stat().st_size > 0:
+                    break
+            except Exception as exc:
+                last_err = exc
+                logger.warning("Surgical download attempt %d failed: %s", attempt + 1, exc)
+                import time
+                time.sleep(1.0)
 
         found_raws = list(work_path.glob(f"raw_section_{clip_idx}.*"))
         if not found_raws or found_raws[0].stat().st_size == 0:
-            raise FileNotFoundError(f"Surgical cut failed to download section for clip {clip_idx}")
+            raise FileNotFoundError(f"Surgical cut failed to download section for clip {clip_idx}: {last_err}")
         input_file = found_raws[0]
         temp_raw = input_file
         cut_args = []
