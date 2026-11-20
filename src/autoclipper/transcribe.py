@@ -15,6 +15,20 @@ from autoclipper.models import Word
 
 logger = logging.getLogger(__name__)
 
+# PyAV >= 14 compatibility shim for faster-whisper (removes metadata_errors kwarg)
+try:
+    import av
+    if hasattr(av, "open"):
+        _orig_av_open = av.open
+
+        def _safe_av_open(*a: Any, **kw: Any) -> Any:
+            kw.pop("metadata_errors", None)
+            return _orig_av_open(*a, **kw)
+
+        av.open = _safe_av_open
+except ImportError:
+    pass
+
 
 def merge_ranges(ranges: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Merge overlapping or adjacent time ranges."""
@@ -56,6 +70,19 @@ def clean_words(raw_words: list[dict[str, Any]], offset_s: float = 0.0) -> list[
 
 def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
     """Top-level picklable worker function executed inside spawned child process."""
+    try:
+        import av
+        if hasattr(av, "open"):
+            _orig = av.open
+
+            def _patched_open(*a: Any, **kw: Any) -> Any:
+                kw.pop("metadata_errors", None)
+                return _orig(*a, **kw)
+
+            av.open = _patched_open
+    except ImportError:
+        pass
+
     import ctranslate2
     from faster_whisper import WhisperModel
 
