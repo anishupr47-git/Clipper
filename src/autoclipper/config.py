@@ -35,6 +35,8 @@ class Config(BaseSettings):
     min_free_gb: float = 15.0
     posted_grace_hours: float = 48.0
     keep_source: bool = True
+    caption_font: str = "Montserrat ExtraBold"
+    caption_size: int | None = None
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
