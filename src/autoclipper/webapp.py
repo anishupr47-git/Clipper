@@ -323,6 +323,7 @@ def _run_pipeline(
                 "id": clip.id,
                 "title": clip.meta.title,
                 "hook": clip.meta.hook,
+                "caption": clip.meta.caption or clip.meta.title,
                 "start": clip.start,
                 "end": clip.end,
                 "duration": duration,
