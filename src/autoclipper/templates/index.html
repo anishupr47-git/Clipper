@@ -320,6 +320,11 @@ async function startPipeline() {
     return;
   }
 
+  if (!hasFile && !url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('youtu')) {
+    showError('Please enter a valid YouTube URL starting with https:// (e.g. https://www.youtube.com/watch?v=...)');
+    return;
+  }
+
   // Reset cards
   for (let i = 0; i < 3; i++) {
     const card = document.getElementById(`card-${i}`);
