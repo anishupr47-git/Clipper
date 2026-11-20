@@ -29,6 +29,12 @@ dev = [
 review = [
   "gradio>=4.26"
 ]
+ui = [
+  "fastapi>=0.111",
+  "uvicorn>=0.30",
+  "python-multipart>=0.0.9",
+  "aiofiles>=23.0"
+]
 
 [project.scripts]
 autoclipper = "autoclipper.cli:app"
