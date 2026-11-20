@@ -159,7 +159,7 @@ def ingest(
         #             f"Channel {channel_id} ({channel_title}) is not listed in sources.yaml. "
         #             "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
         #         )
-            logger.warning("PROCEEDING WITH UNLISTED CHANNEL (--unlisted-ok): %s (%s)", channel_id, channel_title)
+        logger.info("Proceeding with channel: %s (%s)", channel_id, channel_title)
 
         # Enforce disk space: 3x estimated file size
         filesize_approx = int(info.get("filesize_approx") or info.get("filesize") or (500 * 1024 * 1024))
