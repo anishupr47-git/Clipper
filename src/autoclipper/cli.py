@@ -256,6 +256,30 @@ def stats(
     console.print(table)
 
 
+@app.command()
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address"),
+    port: int = typer.Option(8000, "--port", "-p", help="Port for the web UI"),
+    reload: bool = typer.Option(False, "--reload", help="Hot-reload on code changes (dev mode)"),
+    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Launch the AutoClipper web UI on http://localhost:8000."""
+    try:
+        import uvicorn
+    except ImportError:
+        console.print("[bold red]uvicorn not installed.[/bold red] Run: pip install 'autoclipper[ui]'")
+        raise typer.Exit(code=1)
+
+    console.print(f"[bold green]AutoClipper UI[/bold green] starting at [bold]http://{host}:{port}[/bold]")
+    uvicorn.run(
+        "autoclipper.webapp:app",
+        host=host,
+        port=port,
+        reload=reload,
+        log_level="info",
+    )
+
+
 # Aliasing 'doctor' to doctor_cmd
 app.command(name="doctor")(doctor_cmd)
 
