@@ -5,13 +5,23 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 0 (Audit & Foundation) Complete!
-- **Active Task:** Gate 0 Approval (`docs/GATE_REPORT_0.md`)
-- **Next Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
+- **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
+- **Active Task:** Task 1.2 (Requirements Rules & Review/Verdict Engine)
+- **Gate Status:** Gate 0 Passed -> Proceeding to Gate 1A
 
 ---
 
 ## Task Log
+
+### Phase 1A: Flagship System Check, Review & Guided Setup
+- [x] **Task 1.1: Profiler Engine & Standalone `check_system.py`**
+  - **Date:** 2026-11-21
+  - **Commits:** `23c3e6c`, `02b425f`, `efc1e82`, `f24a92c`
+  - **What changed:** Created standalone, zero-dependency `check_system.py` probing OS, Python/venv, CPU/AVX2, RAM, GPUs (NVIDIA/AMD/Intel/Apple), hybrid laptops, FFmpeg encoders (`h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264`), Ollama running models, disk headroom, and network. Created `autoclipper.hardware.profiler` with strongly-typed `SystemProfile` and `GPUInfo`.
+  - **How verified:** Standalone execution verified directly (`check_system.py`, `check_system.py --json`), 6 unit tests in `tests/unit/test_hardware_profiler.py` passing.
+
+- [ ] **Task 1.2: Requirements Rules & Review/Verdict Engine**
+  - **What's left:** Create `data/requirements.json` and review engine producing Ready / Works with limits / Blocking / Unknown verdicts with actionable remediation steps.
 
 ### Phase 0: Audit & Foundation
 - [x] **Task 0.1: Codebase Audit (`docs/AUDIT.md`)**
