@@ -17,6 +17,7 @@ from rich.console import Console
 from rich.table import Table
 
 from autoclipper.config import Config, load_config
+from autoclipper.encoders import Libx264Encoder, get_encoder, list_available_encoders
 from autoclipper.housekeeping import free_gb, vram_used_mb
 
 logger = logging.getLogger(__name__)
@@ -37,19 +38,12 @@ def check_python_version() -> tuple[bool, str]:
     return False, f"Python {version_str} (Requires Python 3.11 or 3.12)"
 
 
-def check_ffmpeg() -> tuple[bool, str]:
-    """Verify FFmpeg >= 7 with NVENC and libass support."""
+def check_ffmpeg(smoke_test: bool = True) -> tuple[bool, str]:
+    """Verify FFmpeg with libass support and at least one working H.264 video encoder."""
     if not shutil.which("ffmpeg"):
         return False, "FFmpeg binary not found on PATH"
 
     try:
-        encoders = subprocess.run(
-            ["ffmpeg", "-nostdin", "-encoders"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        ).stdout
         filters = subprocess.run(
             ["ffmpeg", "-nostdin", "-filters"],
             capture_output=True,
@@ -58,15 +52,35 @@ def check_ffmpeg() -> tuple[bool, str]:
             timeout=5,
         ).stdout
 
-        has_nvenc = "h264_nvenc" in encoders
         has_ass = " ass " in filters or "\nass " in filters or " ass\n" in filters
-
-        if has_nvenc and has_ass:
-            return True, "FFmpeg operational with h264_nvenc and libass"
-        elif not has_nvenc:
-            return False, "FFmpeg found, but missing h264_nvenc hardware encoder"
-        else:
+        if not has_ass:
             return False, "FFmpeg found, but missing libass filter"
+
+        available = list_available_encoders()
+        if not available:
+            return False, "FFmpeg found, but no supported H.264 encoder (NVENC, AMF, QSV, VideoToolbox, or libx264) detected"
+
+        if smoke_test:
+            primary = get_encoder()
+            ok, msg, fps = primary.smoke_test(timeout=10)
+            if not ok:
+                if primary.is_hardware:
+                    x264 = Libx264Encoder()
+                    x264_ok, x264_msg, x264_fps = x264.smoke_test(timeout=10)
+                    if x264_ok:
+                        return True, f"FFmpeg operational with CPU libx264 fallback ({x264_fps:.1f} fps; {primary.display_name} failed: {msg}) and libass"
+                    return False, f"FFmpeg encoder test failed for {primary.display_name} and libx264 fallback: {x264_msg}"
+                return False, f"FFmpeg encoder test failed: {msg}"
+
+            hw_names = [e.display_name for e in available if e.is_hardware]
+            if hw_names:
+                return True, f"FFmpeg operational with {', '.join(hw_names)} ({primary.display_name} verified at {fps:.1f} fps) and libass"
+            return True, f"FFmpeg operational with CPU libx264 ({fps:.1f} fps) and libass"
+
+        hw_names = [e.display_name for e in available if e.is_hardware]
+        if hw_names:
+            return True, f"FFmpeg operational with {', '.join(hw_names)} and libass"
+        return True, "FFmpeg operational with CPU libx264 and libass"
     except Exception as exc:
         return False, f"FFmpeg execution failed: {exc}"
 
