@@ -9,7 +9,7 @@ import json
 import logging
 import re
 from typing import Any
-import urllib.request
+import httpx
 
 from autoclipper.models import Word
 
@@ -140,12 +140,14 @@ def fetch_subtitles_from_info(info: dict[str, Any]) -> list[Word] | None:
     json3_entry = next((s for s in en_candidates if s.get("ext") == "json3"), None)
     if json3_entry and json3_entry.get("url"):
         try:
-            req = urllib.request.Request(
+            resp = httpx.get(
                 json3_entry["url"],
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                timeout=15.0,
+                follow_redirects=True,
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            if resp.status_code == 200:
+                data = resp.json()
                 words = parse_json3_timedtext(data)
                 if words:
                     logger.info("Successfully parsed %d words from YouTube json3 subtitles", len(words))
@@ -157,13 +159,14 @@ def fetch_subtitles_from_info(info: dict[str, Any]) -> list[Word] | None:
     vtt_entry = next((s for s in en_candidates if s.get("ext") == "vtt"), None)
     if vtt_entry and vtt_entry.get("url"):
         try:
-            req = urllib.request.Request(
+            resp = httpx.get(
                 vtt_entry["url"],
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                timeout=15.0,
+                follow_redirects=True,
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                vtt_text = resp.read().decode("utf-8", errors="replace")
-                words = parse_vtt_timestamps(vtt_text)
+            if resp.status_code == 200:
+                words = parse_vtt_timestamps(resp.text)
                 if words:
                     logger.info("Successfully parsed %d words from YouTube WebVTT subtitles", len(words))
                     return words
