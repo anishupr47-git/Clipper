@@ -7,7 +7,8 @@ Governed by PLAN.md §6.6 and MODULES.md §2.10.
 
 import bisect
 import re
-from autoclipper.models import Word, Sentence
+
+from autoclipper.models import Sentence, Word
 
 # Known abbreviations that do not terminate sentences
 ABBREVIATIONS = frozenset({
