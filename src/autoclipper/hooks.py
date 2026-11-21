@@ -3,10 +3,10 @@
 Governed by PLAN.md §6.8, §7.4, and PROMPTS_GUIDE.md §6 & §7.
 """
 
-from pathlib import Path
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any
 
 from autoclipper.models import Candidate, Meta
 from autoclipper.safety import strip_emojis
