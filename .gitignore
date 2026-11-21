@@ -16,6 +16,7 @@ output/
 
 # Diagnostics and local state
 docs/diagnostics_*.json
+logs/
 setup_state.json
 system_profile.json
 system_report.md
