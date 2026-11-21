@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 1B (Portability & Zero-Friction Core)
-- **Active Task:** Gate 1B (Phase 1B Verification & Approval)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Ready for Approval
+- **Current Phase:** Phase 2 (Clip Quality)
+- **Active Task:** Task 2.2 (Audio Signals & Scene-Change Signal)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Advancing Phase 2 Tasks (2.1 → 2.5)
 
 ---
 
 ## Task Log
+
+### Phase 2: Clip Quality
+- [x] **Task 2.1: Candidate Generation + Boundary Snapping**
+  - **Date:** 2026-11-21
+  - **Commits:** `8f2f717`, `42a9cf5`, `bc564ae`, `5a1d841`
+  - **What changed:** Built `src/autoclipper/snapping.py` providing `is_mid_word`, `snap_to_word_boundaries`, and `generate_candidate_windows`. Guarantees that neither start nor end timestamps cut through spoken words. Enforces strict length bounds (`min_dur <= duration <= max_dur`) by expanding or shrinking whole word groups. Integrated word boundary snapping into `extract_candidates` in `src/autoclipper/candidates.py` and `calculate_cut_bounds` / `cut_segment` in `src/autoclipper/cut.py`.
+  - **How verified:** 5 unit tests in `tests/unit/test_snapping.py` passing in 0.22s, verifying mid-word rejection across 18 arbitrary cut points, duration expansion for short clips, duration trimming for long clips, and candidate window generation. Total 276 unit tests passing.
 
 ### Phase 1B: Portability & Zero-Friction Core
 - [x] **Task 1.10: Cross-Platform Fixes**
