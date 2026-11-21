@@ -98,11 +98,12 @@ def build_review_blocks(video_id: str, output_dir: Path, cfg: Config) -> Optiona
         posted_status = gr.Markdown("")
 
         def _on_mark_posted() -> str:
-            posts_csv = cfg.resolved_output_dir / "posts.csv"
-            res = housekeeping.mark_posted(video_id, cfg.resolved_output_dir, posts_csv)
-            if res:
-                return f"Successfully marked as posted. Posted at: {res.posted_at}"
-            return "Failed to mark as posted."
+            try:
+                housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
+                return f"Successfully marked {video_id} as posted. 48h cleanup buffer active."
+            except Exception as e:
+                logger.error("Failed to mark %s as posted: %s", video_id, e)
+                return f"Failed to mark as posted: {e}"
 
         mark_posted_btn.click(fn=_on_mark_posted, outputs=[posted_status])
 
