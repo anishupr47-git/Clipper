@@ -63,6 +63,16 @@ class Config(BaseSettings):
     audio_trim_silence: bool = False
     audio_remove_fillers: bool = False
 
+    # Overlay & Visual Branding settings (PLAN Phase 3 Task 3.5)
+    watermark_path: Path | None = None
+    watermark_position: str = "top-right"
+    watermark_opacity: float = 0.85
+    watermark_scale: float = 0.15
+    progress_bar: bool = False
+    progress_bar_color: str = "#e50914"
+    progress_bar_height: int = 8
+    auto_thumbnail: bool = True
+
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
