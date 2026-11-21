@@ -744,6 +744,153 @@ async def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> J
         raise HTTPException(500, f"Caption style switch failed: {exc}")
 
 
+class ManualClipRequest(BaseModel):
+    source: str
+    start: float
+    end: float
+    title: str = "Manual Clip"
+    style: str = "karaoke"
+    aspect_ratio: str = "9:16"
+
+
+@app.get("/api/clip/{video_id}/{idx}/subtitles")
+async def api_clip_subtitles(video_id: str, idx: int, format: str = "srt") -> FileResponse:
+    """Download subtitle track in .srt, .vtt, or .ass format."""
+    from autoclipper.editor import get_clip_words
+    from autoclipper.subtitles import export_srt, export_vtt
+
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    work_dir = cfg.resolved_work_dir / video_id
+
+    fmt = format.lower().strip()
+    if fmt == "ass":
+        ass_p = out_dir / f"clip_{idx}.ass"
+        if not ass_p.is_file():
+            ass_p = work_dir / f"captions_{idx}.ass"
+        if not ass_p.is_file():
+            raise HTTPException(404, "ASS subtitle track not found")
+        return FileResponse(str(ass_p), media_type="text/plain", filename=f"{video_id}_clip_{idx}.ass")
+
+    target_file = out_dir / f"clip_{idx}.{fmt}"
+    if not target_file.is_file():
+        words, _ = get_clip_words(video_id, idx, cfg=cfg)
+        if not words:
+            raise HTTPException(404, f"No transcript available to generate {fmt.upper()} subtitles")
+
+        t0 = words[0].s
+        meta_json = out_dir / "upload_metadata.json"
+        if meta_json.is_file():
+            try:
+                mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+                if idx < len(mdata):
+                    t0 = float(mdata[idx].get("start", words[0].s))
+            except Exception:
+                pass
+
+        if fmt == "vtt":
+            export_vtt(words, out_path=target_file, t0=t0)
+        else:
+            export_srt(words, out_path=target_file, t0=t0)
+
+    media_type = "text/vtt" if fmt == "vtt" else "text/plain"
+    return FileResponse(str(target_file), media_type=media_type, filename=f"{video_id}_clip_{idx}.{fmt}")
+
+
+@app.post("/api/manual-clip")
+async def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
+    """Execute surgical manual clipping via web API."""
+    from autoclipper.captions import generate_ass
+    from autoclipper.cut import cut_segment
+    from autoclipper.ingest import ingest
+    from autoclipper.models import Candidate, Clip, Meta
+    from autoclipper.package import package_clips
+    from autoclipper.render import render_clip
+    from autoclipper.subtitles import export_srt, export_vtt
+    from autoclipper.track import plan
+    from autoclipper.transcribe import transcribe
+
+    if req.end <= req.start:
+        raise HTTPException(400, "End timestamp must be greater than start timestamp")
+
+    cfg = _get_config()
+    try:
+        ingested = ingest(req.source, cfg, unlisted_ok=True)
+        video_id = ingested.video_id
+        work_dir = cfg.resolved_work_dir / video_id
+        out_dir = cfg.resolved_output_dir / video_id
+        work_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        words = ingested.subtitles or transcribe(ingested.source_path, work_dir, cfg)
+
+        cand = Candidate(start=req.start, end=req.end, text=req.title, reason="Manual clip", llm=1.0)
+        cut_file = cut_segment(
+            source_path=ingested.source_path,
+            work_dir=work_dir,
+            candidate=cand,
+            clip_idx=0,
+            source_duration=ingested.duration,
+            words=words if words else None,
+        )
+
+        frame_plan = plan(cut_file, cfg)
+        ass_file = generate_ass(
+            words=words,
+            t0=max(0.0, req.start - 0.15),
+            out_path=work_dir / "captions_0.ass",
+            aspect_ratio=req.aspect_ratio,
+            style=req.style,
+        )
+
+        clip_out = out_dir / "clip_0.mp4"
+        render_clip(
+            cut_path=cut_file,
+            ass_path=ass_file,
+            out_path=clip_out,
+            cfg=cfg,
+            plan=frame_plan,
+            clip_duration=round(req.end - req.start, 1),
+            aspect_ratio=req.aspect_ratio,
+        )
+
+        if words:
+            export_srt(words, out_path=out_dir / "clip_0.srt", t0=max(0.0, req.start - 0.15))
+            export_vtt(words, out_path=out_dir / "clip_0.vtt", t0=max(0.0, req.start - 0.15))
+
+        meta = Meta(
+            hook=req.title[:60],
+            title=req.title,
+            pinned_comment="Created with AutoClipper",
+            hashtags=["#clip", "#viral"],
+        )
+        clip_obj = Clip(
+            id="clip_0",
+            source_id=video_id,
+            start=req.start,
+            end=req.end,
+            meta=meta,
+            framing="TRACK",
+            score=1.0,
+            reason="Manual selection",
+        )
+        package_clips(video_id, [clip_obj], [clip_out], cfg)
+
+        return JSONResponse({
+            "ok": True,
+            "video_id": video_id,
+            "idx": 0,
+            "clip_url": f"/api/clip/{video_id}/0",
+            "start": req.start,
+            "end": req.end,
+            "duration": round(req.end - req.start, 1),
+            "title": req.title,
+        })
+    except Exception as exc:
+        logger.exception("Manual clip execution failed: %s", exc)
+        raise HTTPException(500, f"Manual clipping failed: {exc}")
+
+
 @app.post("/api/cancel/{job_id}")
 async def api_cancel(job_id: str) -> JSONResponse:
     """Cancel a running pipeline job."""
