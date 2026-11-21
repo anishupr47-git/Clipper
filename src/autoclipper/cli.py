@@ -4,6 +4,7 @@ Governed by PLAN.md §6.15 and EXECUTION.md Phase 1.
 """
 
 from pathlib import Path
+
 import typer
 from rich.console import Console
 
@@ -17,7 +18,7 @@ from autoclipper.heatmap import peaks
 from autoclipper.hooks import make_meta
 from autoclipper.ingest import ingest
 from autoclipper.llm import OllamaLLM
-from autoclipper.models import Clip, FramePlan, Meta
+from autoclipper.models import Clip, Meta
 from autoclipper.package import package_clips
 from autoclipper.render import render_clip
 from autoclipper.rerank import rerank
