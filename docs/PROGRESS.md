@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
-- **Active Task:** Task 1.2 (Requirements Rules & Review/Verdict Engine)
+- **Active Task:** Task 1.3 (Recommendation Engine & Model Tier Table)
 - **Gate Status:** Gate 0 Passed -> Proceeding to Gate 1A
 
 ---
@@ -20,8 +20,14 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
   - **What changed:** Created standalone, zero-dependency `check_system.py` probing OS, Python/venv, CPU/AVX2, RAM, GPUs (NVIDIA/AMD/Intel/Apple), hybrid laptops, FFmpeg encoders (`h264_nvenc`, `h264_amf`, `h264_qsv`, `libx264`), Ollama running models, disk headroom, and network. Created `autoclipper.hardware.profiler` with strongly-typed `SystemProfile` and `GPUInfo`.
   - **How verified:** Standalone execution verified directly (`check_system.py`, `check_system.py --json`), 6 unit tests in `tests/unit/test_hardware_profiler.py` passing.
 
-- [ ] **Task 1.2: Requirements Rules & Review/Verdict Engine**
-  - **What's left:** Create `data/requirements.json` and review engine producing Ready / Works with limits / Blocking / Unknown verdicts with actionable remediation steps.
+- [x] **Task 1.2: Requirements Rules & Review/Verdict Engine**
+  - **Date:** 2026-11-21
+  - **Commits:** `fafd331`, `3a691f3`, `4f48072`–`ca22d2f`, `d2dee15`
+  - **What changed:** Created `data/requirements.json` specifying minimum and recommended thresholds for OS, Python, CPU, RAM, GPU, FFmpeg, Ollama, disk, and network. Built `src/autoclipper/hardware/review.py` with `review()` returning `ReviewReport` and `ComponentVerdict`. Enforced hard contract: every `LIMITS` or `BLOCKING` verdict includes non-empty `reason` and concrete `fix`. Created 15 realistic fixture profiles in `tests/fixtures/profiles/*.json`.
+  - **How verified:** 19 unit tests in `tests/unit/test_hardware_review.py` passing in 0.04s. Full test suite passing (199 passed, 2 skipped).
+
+- [ ] **Task 1.3: Recommendation Engine (`hardware/recommend.py` & `data/tiers.json`)**
+  - **What's left:** Create `data/tiers.json` with hardware tiers (T0–T4), implement `recommend_mode(profile, tier_table)` offering Fast, Balanced (default), and Best profiles, with estimated VRAM/RAM, time estimates (labeled "estimate"), and total download sizes.
 
 ### Phase 0: Audit & Foundation
 - [x] **Task 0.1: Codebase Audit (`docs/AUDIT.md`)**
