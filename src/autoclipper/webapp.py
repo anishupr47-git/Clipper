@@ -1317,3 +1317,28 @@ async def api_setup_diag() -> JSONResponse:
     sanitized = re.sub(r"[A-Za-z]:[\\/]Users[\\/][^\"\\/,]+", "<USER_DIR>", raw_json)
     sanitized = re.sub(r"/(?:home|Users)/[^\"/,]+", "<USER_DIR>", sanitized)
     return JSONResponse(json.loads(sanitized))
+
+
+@app.post("/api/commands/parse")
+async def api_commands_parse(payload: dict[str, Any]) -> JSONResponse:
+    """Parse natural language video editing instruction into validated action list."""
+    from autoclipper.commands import parse_command
+    from autoclipper.llm import OllamaLLM
+
+    prompt = str(payload.get("prompt", "")).strip()
+    if not prompt:
+        raise HTTPException(400, "Empty prompt")
+
+    cfg = _get_config()
+    llm = None
+    try:
+        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+    except Exception:
+        pass
+
+    success, actions, summary = parse_command(prompt, llm=llm)
+    return JSONResponse({
+        "success": success,
+        "actions": actions,
+        "summary": summary,
+    })
