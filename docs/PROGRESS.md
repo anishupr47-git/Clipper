@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
-- **Active Task:** Gate 1A (Phase 1A Verification & Approval)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Ready for Approval
+- **Current Phase:** Phase 1B (Portability & Zero-Friction Core)
+- **Active Task:** Task 1.9 (CPU-Only Paths)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Advancing Phase 1B Tasks (1.8 → 1.13)
 
 ---
 
 ## Task Log
+
+### Phase 1B: Portability & Zero-Friction Core
+- [x] **Task 1.8: Encoder Abstraction + Fallback**
+  - **Date:** 2026-11-21
+  - **Commits:** `76d6d36`, `ac1b7fb`, `92308b1`, `e386677`, `f610b86`, `3910b2b`
+  - **What changed:** Built unified `BaseVideoEncoder` hierarchy in `src/autoclipper/encoders.py` supporting `NvencEncoder` (NVIDIA), `AmfEncoder` (AMD), `QsvEncoder` (Intel), `VideoToolboxEncoder` (Apple Silicon), and `Libx264Encoder` (universal CPU fallback) with `fast`, `balanced`, and `best` presets. Added `video_encoder` and `encoder_preset` fields to `Config`. Integrated encoder resolution and automatic fallback retry (`_run_encode_with_fallback` and `_append_outro_cta`) in `src/autoclipper/render.py` that strips vendor flags and seamlessly retries with CPU libx264 if hardware encoding fails. Updated `src/autoclipper/doctor.py` to auto-detect and smoke-test available encoders.
+  - **How verified:** 14 unit tests in `tests/unit/test_encoders.py` passing in 1.28s, including full synthetic renders across all four aspect ratios (`9:16`, `16:9`, `1:1`, `4:5`). All 9 existing render tests passing. Total 253 unit tests passing.
 
 ### Phase 1A: Flagship System Check, Review & Guided Setup
 - [x] **Task 1.1: Profiler Engine & Standalone `check_system.py`**
