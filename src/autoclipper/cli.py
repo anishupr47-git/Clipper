@@ -378,6 +378,14 @@ def setup(
     if json_output:
         typer.echo(json.dumps({"results": [r.to_dict() for r in results]}, indent=2))
     else:
+        # Write system_profile.json and human-readable system_report.md
+        if not dry_run:
+            try:
+                Path("system_profile.json").write_text(json.dumps(sys_prof.to_dict(), indent=2), encoding="utf-8")
+                md_content = f"# AutoClipper System Report\n\n```text\n{rep.format_console()}\n\n{rec.format_console()}\n```\n"
+                Path("system_report.md").write_text(md_content, encoding="utf-8")
+            except Exception:
+                pass
         console.print("\n[bold green]Setup execution finished.[/bold green]")
 
 
