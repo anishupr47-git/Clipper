@@ -344,3 +344,13 @@ def run(
         stdout=stdout,
         stderr=stderr,
     )
+
+
+def strip_emojis(text: str) -> str:
+    """Remove emoji characters from text."""
+    emoji_pattern = re.compile(
+        r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe00-\ufe0f]",
+        flags=re.UNICODE,
+    )
+    return emoji_pattern.sub("", text)
+
