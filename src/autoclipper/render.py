@@ -223,6 +223,8 @@ def _build_filter_complex(
     progress_bar_color: str = "#e50914",
     progress_bar_height: int = 8,
     crop_center_x: float | None = None,
+    zoom_intensity: str = "off",
+    zoom_cues: Any = None,
 ) -> tuple[list[str], str]:
     """Assemble FFmpeg filter_complex graph adapting to aspect ratio and overlay layers."""
     extra_inputs: list[str] = []
@@ -262,7 +264,19 @@ def _build_filter_complex(
                 f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
             )
     else:
-        if aspect_ratio == "16:9":
+        # Check if auto punch-in / zoom is active (Task 3.7)
+        z_cues = []
+        if zoom_intensity and zoom_intensity != "off":
+            from autoclipper.zoom import build_zoom_crop_filter, detect_zoom_cues
+
+            z_cues = zoom_cues if zoom_cues is not None else detect_zoom_cues(None, clip_duration, intensity=zoom_intensity)
+
+        if z_cues:
+            from autoclipper.zoom import build_zoom_crop_filter
+
+            z_filter = build_zoom_crop_filter(z_cues, aspect_ratio=aspect_ratio, crop_center_x=crop_center_x)
+            crop_scale = f"{z_filter},scale={target_w}:{target_h}:flags=lanczos"
+        elif aspect_ratio == "16:9":
             crop_scale = f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black"
         elif aspect_ratio == "1:1":
             crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale={target_w}:{target_h}:flags=lanczos"
@@ -528,6 +542,7 @@ def render_clip(
         progress_bar_color=getattr(cfg, "progress_bar_color", "#e50914"),
         progress_bar_height=getattr(cfg, "progress_bar_height", 8),
         crop_center_x=active_crop_cx,
+        zoom_intensity=getattr(cfg, "zoom_intensity", "off"),
     )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
