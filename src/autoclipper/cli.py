@@ -179,6 +179,8 @@ def run(
                 meta=meta,
                 framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
                 path=str(out_clip_path),
+                score=cand.final,
+                reason=cand.reason,
             )
         )
 
