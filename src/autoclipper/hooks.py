@@ -9,6 +9,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from autoclipper.models import Candidate, Meta
+from autoclipper.safety import strip_emojis
 
 logger = logging.getLogger(__name__)
 
@@ -70,18 +71,9 @@ CLIP>>>
 """
 
 
-def _strip_emojis(text: str) -> str:
-    """Remove emoji characters from text."""
-    emoji_pattern = re.compile(
-        r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe00-\ufe0f]",
-        flags=re.UNICODE,
-    )
-    return emoji_pattern.sub("", text)
-
-
 def sanitize_hook_text(text: str) -> str:
     """Format hook into strict 3-5 word uppercase banner text without emojis or special characters."""
-    clean = _strip_emojis(text)
+    clean = strip_emojis(text)
     # Strip quotes, punctuation symbols except alphanumerics, percentages, apostrophes
     clean = re.sub(r"[^\w\s%']", " ", clean)
     words = clean.strip().split()
