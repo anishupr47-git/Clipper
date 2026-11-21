@@ -166,6 +166,67 @@ def generate_contact_sheet(
     cv2.imwrite(str(target), sheet)
 
 
+def generate_platform_metadata_variants(
+    title: str,
+    hook: str,
+    caption: str,
+    hashtags: list[str],
+    credit_line: str = "",
+) -> dict[str, Any]:
+    """Generate platform-optimized metadata variants for Shorts, TikTok, and Reels.
+
+    Governed by PLAN.md §7 Task 4.4:
+    - Shorts: title <= 100 chars, top 3-5 tags
+    - TikTok: single combined caption with hook and viral FYP tags
+    - Reels: aesthetic title, spaced caption, explore tags
+    """
+    clean_title = (title or "").strip()
+    clean_hook = (hook or "").strip()
+    clean_caption = (caption or clean_title).strip()
+
+    # YouTube Shorts variant
+    shorts_tags = list(dict.fromkeys(["#shorts", "#viral"] + [t for t in hashtags if t not in ("#shorts", "#viral")]))[:5]
+    shorts_title = clean_title[:90] if len(clean_title) <= 90 else clean_title[:87] + "..."
+    if not shorts_title.endswith("#shorts") and len(shorts_title) <= 90:
+        shorts_title = f"{shorts_title} #shorts"
+    shorts_desc = f"{clean_caption}\n\n{credit_line}\n\n{' '.join(shorts_tags)}".strip()
+
+    # TikTok variant
+    tiktok_tags = list(dict.fromkeys(["#fyp", "#viral", "#trending"] + [t for t in hashtags if t not in ("#fyp", "#viral", "#trending")]))[:6]
+    tiktok_caption = f"{clean_hook or clean_title}\n\n{clean_caption}\n\n{' '.join(tiktok_tags)}".strip()[:2200]
+
+    # Instagram Reels variant
+    reels_tags = list(dict.fromkeys(["#reels", "#explore", "#trending"] + [t for t in hashtags if t not in ("#reels", "#explore", "#trending")]))[:7]
+    reels_title = clean_title[:75]
+    reels_caption = (
+        f"{clean_hook or clean_title}\n\n"
+        f"{clean_caption}\n\n"
+        f"•\n•\n"
+        f"{credit_line}\n\n"
+        f"{' '.join(reels_tags)}"
+    ).strip()[:2200]
+
+    return {
+        "shorts": {
+            "title": shorts_title[:100],
+            "description": shorts_desc,
+            "hashtags": shorts_tags,
+            "max_title_length": 100,
+        },
+        "tiktok": {
+            "caption": tiktok_caption,
+            "hashtags": tiktok_tags,
+            "max_caption_length": 2200,
+        },
+        "reels": {
+            "title": reels_title,
+            "caption": reels_caption,
+            "hashtags": reels_tags,
+            "max_caption_length": 2200,
+        },
+    }
+
+
 def package_clips(
     video_id: str,
     clips: list[Clip],
@@ -192,6 +253,14 @@ def package_clips(
             f"{' '.join(clip.meta.hashtags)}"
         ).strip()
 
+        platform_variants = generate_platform_metadata_variants(
+            title=clip.meta.title,
+            hook=clip.meta.hook,
+            caption=clip.meta.caption or "",
+            hashtags=clip.meta.hashtags,
+            credit_line=credit_line,
+        )
+
         metadata_list.append({
             "clip_id": f"clip_{i}",
             "title": clip.meta.title,
@@ -205,6 +274,7 @@ def package_clips(
             "framing": clip.framing,
             "score": round(clip.score, 4),
             "reason": clip.reason,
+            "platforms": platform_variants,
         })
 
     # 1. upload_metadata.json
