@@ -73,6 +73,10 @@ class Config(BaseSettings):
     progress_bar_height: int = 8
     auto_thumbnail: bool = True
 
+    # Auto punch-in / zoom settings (PLAN Phase 3 Task 3.7)
+    zoom_intensity: str = "off"  # "off" | "low" | "med" | "high"
+    zoom_min_gap: float = 5.0
+
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
