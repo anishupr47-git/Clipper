@@ -45,6 +45,7 @@ def fuse_and_nms(
     candidates: list[Candidate],
     top_k: int = 8,
     min_gap_s: float = 45.0,
+    llm_only: bool = False,
 ) -> list[Candidate]:
     """Calculate multi-modal fusion score and apply Non-Maximum Suppression (NMS)."""
     if not candidates:
@@ -52,13 +53,16 @@ def fuse_and_nms(
 
     # 1. Calculate fusion final score
     for c in candidates:
-        final_score = (
-            WEIGHTS["llm"] * c.llm
-            + WEIGHTS["heat"] * c.heat
-            + WEIGHTS["energy"] * c.energy
-            + WEIGHTS["heur"] * c.heur
-            + WEIGHTS["agree"] * c.agree
-        )
+        if llm_only:
+            final_score = c.llm
+        else:
+            final_score = (
+                WEIGHTS["llm"] * c.llm
+                + WEIGHTS["heat"] * c.heat
+                + WEIGHTS["energy"] * c.energy
+                + WEIGHTS["heur"] * c.heur
+                + WEIGHTS["agree"] * c.agree
+            )
         c.final = round(final_score, 4)
 
     # 2. Sort descending by final score
@@ -83,6 +87,7 @@ def extract_candidates(
     cfg: Config,
     heatmap_peaks: list[tuple[float, float, float]] | None = None,
     energy_scores: list[float] | None = None,
+    llm_only: bool | None = None,
 ) -> list[Candidate]:
     """Prompt local LLM with sentence IDs and extract candidate moments."""
     if not sentences:
@@ -158,4 +163,5 @@ def extract_candidates(
         )
         candidates.append(candidate)
 
-    return fuse_and_nms(candidates, top_k=8, min_gap_s=cfg.min_gap_s)
+    use_llm_only = llm_only if llm_only is not None else getattr(cfg, "llm_only_scoring", False)
+    return fuse_and_nms(candidates, top_k=8, min_gap_s=cfg.min_gap_s, llm_only=use_llm_only)
