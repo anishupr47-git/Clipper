@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
-- **Active Task:** Task 1.3 (Recommendation Engine & Model Tier Table)
+- **Active Task:** Task 1.4 (Action Plan Generator)
 - **Gate Status:** Gate 0 Passed -> Proceeding to Gate 1A
 
 ---
@@ -26,8 +26,14 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
   - **What changed:** Created `data/requirements.json` specifying minimum and recommended thresholds for OS, Python, CPU, RAM, GPU, FFmpeg, Ollama, disk, and network. Built `src/autoclipper/hardware/review.py` with `review()` returning `ReviewReport` and `ComponentVerdict`. Enforced hard contract: every `LIMITS` or `BLOCKING` verdict includes non-empty `reason` and concrete `fix`. Created 15 realistic fixture profiles in `tests/fixtures/profiles/*.json`.
   - **How verified:** 19 unit tests in `tests/unit/test_hardware_review.py` passing in 0.04s. Full test suite passing (199 passed, 2 skipped).
 
-- [ ] **Task 1.3: Recommendation Engine (`hardware/recommend.py` & `data/tiers.json`)**
-  - **What's left:** Create `data/tiers.json` with hardware tiers (T0–T4), implement `recommend_mode(profile, tier_table)` offering Fast, Balanced (default), and Best profiles, with estimated VRAM/RAM, time estimates (labeled "estimate"), and total download sizes.
+- [x] **Task 1.3: Recommendation Engine (`hardware/recommend.py` & `data/tiers.json`)**
+  - **Date:** 2026-11-21
+  - **Commits:** `93f4263`, `5d9e45f`, `8e25753`
+  - **What changed:** Created `data/tiers.json` defining hardware tiers T0-T4 across CPU, 4-6GB, 8GB, 12GB, and 16GB+ VRAM. Implemented `src/autoclipper/hardware/recommend.py` generating Fast, Balanced (default), and Best profiles. Enforced VRAM headroom guarantee (never recommend >85% physical VRAM) and labeled all time estimates clearly as "(estimate)".
+  - **How verified:** 14 unit tests in `tests/unit/test_hardware_recommend.py` passing in 0.05s.
+
+- [ ] **Task 1.4: Action Plan Generator (`setup/plan.py`)**
+  - **What's left:** Create `src/autoclipper/setup/plan.py` producing dependency-aware checklist (id, title, why, status, blocking, size, source URL, exact command) highlighting "Do this first".
 
 ### Phase 0: Audit & Foundation
 - [x] **Task 0.1: Codebase Audit (`docs/AUDIT.md`)**
