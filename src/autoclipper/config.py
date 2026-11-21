@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ConfigValidationError(ValueError):
+    """Raised when configuration values are invalid with actionable human-readable explanations."""
+    pass
 
 
 class Config(BaseSettings):
@@ -20,6 +26,7 @@ class Config(BaseSettings):
         case_sensitive=False,
     )
 
+    config_version: int = 2
     model: str = "qwen2.5:14b"
     num_ctx: int = 8192
     llm_timeout_s: float = 300.0
@@ -100,6 +107,24 @@ class Config(BaseSettings):
     output_dir: Path = Path("output")
     assets_dir: Path = Path("assets")
 
+    @model_validator(mode="after")
+    def validate_bounds(self) -> "Config":
+        if self.min_dur > self.max_dur:
+            raise ConfigValidationError(
+                f"Invalid duration bounds: min_dur ({self.min_dur}s) cannot be greater than max_dur ({self.max_dur}s)."
+            )
+        valid_aspects = {"9:16", "16:9", "1:1", "4:5"}
+        if self.aspect_ratio not in valid_aspects:
+            raise ConfigValidationError(
+                f"Invalid aspect_ratio '{self.aspect_ratio}'. Must be one of: {sorted(valid_aspects)}."
+            )
+        valid_zooms = {"off", "low", "med", "high"}
+        if self.zoom_intensity not in valid_zooms:
+            raise ConfigValidationError(
+                f"Invalid zoom_intensity '{self.zoom_intensity}'. Must be one of: {sorted(valid_zooms)}."
+            )
+        return self
+
     @property
     def resolved_work_dir(self) -> Path:
         """Resolve work directory against app_home if relative."""
@@ -120,6 +145,35 @@ class Config(BaseSettings):
         if self.assets_dir.is_absolute():
             return self.assets_dir
         return (self.app_home / self.assets_dir).resolve()
+
+
+def migrate_config_dict(data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Migrate legacy configuration dictionaries to the current config_version schema.
+
+    Returns:
+        (migrated_dict, list_of_migration_notices)
+    """
+    migrated = dict(data)
+    notices: list[str] = []
+    version = migrated.get("config_version", 1)
+
+    if version == 1:
+        # Legacy v1 migrations
+        if "ollama_model" in migrated:
+            migrated["model"] = migrated.pop("ollama_model")
+            notices.append("Migrated legacy field 'ollama_model' -> 'model'.")
+        if "fast_mode" in migrated:
+            fast = migrated.pop("fast_mode")
+            if fast:
+                migrated["model"] = "qwen2.5:0.5b"
+            notices.append(f"Migrated legacy field 'fast_mode={fast}' -> model selection.")
+        if migrated.get("caption_style") == "karaoke_yellow":
+            migrated["caption_style"] = "karaoke"
+            notices.append("Migrated 'karaoke_yellow' caption style to 'karaoke'.")
+        migrated["config_version"] = 2
+        notices.append("Upgraded config_version 1 -> 2.")
+
+    return migrated, notices
 
 
 def load_config(config_path: Path | str | None = None) -> Config:
@@ -151,4 +205,14 @@ def load_config(config_path: Path | str | None = None) -> Config:
         if env_key in os.environ:
             yaml_data.pop(k)
 
-    return Config(**yaml_data)
+    migrated_data, notices = migrate_config_dict(yaml_data)
+    try:
+        return Config(**migrated_data)
+    except ValidationError as err:
+        error_msgs = []
+        for e in err.errors():
+            loc = ".".join(str(p) for p in e.get("loc", []))
+            msg = e.get("msg", "invalid value")
+            error_msgs.append(f"Field '{loc}': {msg}")
+        joined = "; ".join(error_msgs)
+        raise ConfigValidationError(f"Invalid AutoClipper configuration: {joined}") from err
