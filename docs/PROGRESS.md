@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 2 (Clip Quality)
-- **Active Task:** Task 2.4 (Audio Polish: Loudness Normalization, Denoise, Silence Trimming)
+- **Active Task:** Task 2.5 (Evaluation Harness & Gate 2 Benchmark Report)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Advancing Phase 2 Tasks (2.1 → 2.5)
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 2: Clip Quality
+- [x] **Task 2.4: Audio Polish (Loudness Normalization, Denoise, Silence Trimming, Filler Removal)**
+  - **Date:** 2026-11-21
+  - **Commits:** `4ebcd50`, `fa80f7b`, `512df0c`, `0a0b601`, `aa6cfc3`
+  - **What changed:** Created `src/autoclipper/audio_polish.py` implementing EBU R128 loudness normalization (`LoudnessStats`, `measure_loudness`, `parse_loudness_output`), optional audio spectral denoising via FFmpeg `afftdn`, silence trimming from word timestamps (`trim_silence_from_words`), and boundary filler-word removal (`remove_filler_words_from_boundaries`). Added audio polish options to `Config` (`audio_loudnorm`, `audio_target_lufs`, `audio_target_tp`, `audio_target_lra`, `audio_denoise`, `audio_trim_silence`, `audio_remove_fillers`). Integrated audio filter chain assembly and before/after loudness logging into `src/autoclipper/render.py`. Wired silence trimming and filler word removal into `calculate_cut_bounds` in `src/autoclipper/cut.py`. Enforced strict `is_mid_word` verification on all trimmed boundaries.
+  - **How verified:** 7 unit tests in `tests/unit/test_audio_polish.py` passing in 0.26s, verifying before/after loudness measurement, multi-filter assembly (denoise + loudnorm), silence trimming without mid-word cuts across multi-second gaps, boundary filler word excision without mid-word cuts, and cut calculation option toggles. All 9 render tests and 6 cut tests passing. Total 292 unit tests passing.
+
 - [x] **Task 2.3: Scoring Engine with Configurable Weights & Metadata Scoring**
   - **Date:** 2026-11-21
   - **Commits:** `51eb05c`, `94a6ecb`, `e875215`, `6682c88`, `5698ced`, `016eb41`, `33617c9`, `0bed8ec`
