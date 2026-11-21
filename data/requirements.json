@@ -1,0 +1,72 @@
+{
+  "version": "1.0",
+  "components": {
+    "python": {
+      "name": "Python Environment",
+      "min_version": "3.11",
+      "max_version": "3.12",
+      "require_venv": false,
+      "recommend_venv": true,
+      "remediation": "Install Python 3.11 or 3.12 from python.org and create a venv: python -m venv .venv"
+    },
+    "cpu": {
+      "name": "Processor (CPU)",
+      "min_logical_cores": 2,
+      "recommended_logical_cores": 8,
+      "require_avx2": false,
+      "recommend_avx2": true,
+      "remediation": "A CPU with at least 4 cores and AVX2 instruction support is recommended for local AI inference."
+    },
+    "ram": {
+      "name": "System Memory (RAM)",
+      "min_total_gb": 8.0,
+      "recommended_total_gb": 16.0,
+      "min_available_gb": 4.0,
+      "recommended_available_gb": 8.0,
+      "remediation_min": "AutoClipper requires at least 8.0 GB RAM to run local speech recognition and transcription.",
+      "remediation_avail": "Close memory-heavy applications (browsers, IDEs, background tasks) to free up RAM."
+    },
+    "disk": {
+      "name": "Storage Headroom",
+      "min_free_gb": 15.0,
+      "recommended_free_gb": 40.0,
+      "remediation": "Free up at least 15.0 GB of disk space on the target drive to download models and store video clips."
+    },
+    "ffmpeg": {
+      "name": "FFmpeg Video Engine",
+      "require_present": true,
+      "require_libass": true,
+      "hardware_encoders": [
+        "h264_nvenc",
+        "h264_amf",
+        "h264_qsv",
+        "h264_videotoolbox"
+      ],
+      "fallback_encoder": "libx264",
+      "remediation_missing": "Install FFmpeg 7+ (Windows: winget install Gyan.FFmpeg; Ubuntu: sudo apt install ffmpeg; macOS: brew install ffmpeg).",
+      "remediation_libass": "Your FFmpeg build lacks libass support required for subtitle rendering. Please install a full build (e.g. Gyan.FFmpeg)."
+    },
+    "ollama": {
+      "name": "Ollama LLM Service",
+      "require_installed": true,
+      "require_running": true,
+      "default_host": "http://127.0.0.1:11434",
+      "remediation_install": "Install Ollama from https://ollama.com/download to run local AI reasoning models.",
+      "remediation_start": "Ollama is installed but not running. Start it by launching the Ollama app or running 'ollama serve'."
+    },
+    "gpu": {
+      "name": "Graphics Processor (GPU)",
+      "min_vram_gb": 0.0,
+      "recommended_vram_gb": 6.0,
+      "ideal_vram_gb": 12.0,
+      "remediation_low_vram": "With low or shared VRAM, smaller models (qwen2.5:3b or 7b) and CPU transcription will be used.",
+      "remediation_hybrid": "Hybrid laptop detected. Ensure AutoClipper runs on the dedicated GPU for hardware-accelerated rendering."
+    },
+    "assets": {
+      "name": "Bundled Assets",
+      "face_model_rel_path": "assets/models/face_detection_yunet_2023mar.onnx",
+      "font_rel_path": "assets/fonts/Montserrat-ExtraBold.ttf",
+      "remediation": "Verify assets/models/face_detection_yunet_2023mar.onnx and assets/fonts/Montserrat-ExtraBold.ttf exist."
+    }
+  }
+}
