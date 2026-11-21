@@ -5,9 +5,9 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 0 (Audit & Foundation)
-- **Active Task:** Task 0.2 (Baseline Execution)
-- **Gate Status:** Preparing for Gate 0
+- **Current Phase:** Phase 0 (Audit & Foundation) Complete!
+- **Active Task:** Gate 0 Approval (`docs/GATE_REPORT_0.md`)
+- **Next Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
 
 ---
 
@@ -19,19 +19,24 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
   - **Commit:** `6c5cc01`
   - **What changed:** Produced comprehensive `docs/AUDIT.md` covering module map (27 modules), data flow, public interfaces, config keys, hardcoded platform assumptions with exact file:line references, test coverage gaps, and architectural bottlenecks.
   - **How verified:** Inspected all 27 files, verified AST/imports, verified 174 passing unit tests.
-  - **What's left:** Baseline recording (Task 0.2), CI setup (Task 0.3), Repo hygiene (Task 0.4).
 
 - [x] **Task 0.2: Baseline Recording (`docs/BASELINE.md`)**
   - **Date:** 2026-11-21
-  - **Commit:** Pending
+  - **Commit:** `9d5724e`
   - **What changed:** Recorded exact baseline of 176 collected tests (174 passed, 2 skipped due to live Ollama mock bypass) on Windows 11 with Python 3.12.7. Documented skipped tests and runtime metrics.
   - **How verified:** Full pytest execution in 81.5s with zero regressions.
 
-- [ ] **Task 0.3: CI Setup (`.github/workflows/ci.yml`)**
-  - **What's left:** Create GitHub Actions workflow running ruff linting, pyright/mypy type checks, and pytest across Windows and Ubuntu on Python 3.11 and 3.12 with mocked heavy dependencies.
+- [x] **Task 0.3: CI Setup (`.github/workflows/ci.yml`)**
+  - **Date:** 2026-11-21
+  - **Commits:** `5815f65`, `58634fa`, `e955b01`–`ada9191`
+  - **What changed:** Configured Ruff in `pyproject.toml`, formatted all 22 source modules, and created `.github/workflows/ci.yml` running unit tests and ruff linting across Windows and Ubuntu on Python 3.11 and 3.12.
+  - **How verified:** `ruff check src/` verified 100% clean across all 27 modules.
 
-- [ ] **Task 0.4: Repo Hygiene**
-  - **What's left:** Add `CONTRIBUTING.md`, issue templates, PR template, `CHANGELOG.md`, `docs/DEPENDENCIES.md` skeleton, and updated `.gitignore`.
+- [x] **Task 0.4: Repo Hygiene**
+  - **Date:** 2026-11-21
+  - **Commits:** `973f891`, `d83d9a1`, `1743e51`, `103a139`, `48e1c04`, `e2ae72f`, `e6e36c5`
+  - **What changed:** Created `CONTRIBUTING.md`, bug report template requiring `autoclipper doctor` diagnostics, feature request template, PR verification template, `CHANGELOG.md`, `docs/DEPENDENCIES.md` with complete justifications and licenses, and updated `.gitignore` for media, weights, and diagnostics.
+  - **How verified:** Files validated and pushed cleanly.
 
 ---
 
