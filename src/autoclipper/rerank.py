@@ -3,10 +3,8 @@
 Governed by PLAN.md §6.8, LLM_PLAYBOOK.md §1 & §2, and PROMPTS_GUIDE.md §3.
 """
 
-from pathlib import Path
 import logging
-import random
-import re
+from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from autoclipper.models import Candidate
@@ -72,7 +70,7 @@ def build_rerank_prompt(
 
     # Create deterministic shuffle pairing
     items = list(candidates)
-    rng = random.Random(seed)
+    _ = seed
     # Pair with letters
     letter_to_cand: dict[str, Candidate] = {}
     blocks: list[str] = []
