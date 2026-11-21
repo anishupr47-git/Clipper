@@ -59,3 +59,47 @@ def test_directory_resolution(tmp_path: Path):
     cfg = Config(app_home=tmp_path, work_dir=Path("custom_work"))
     resolved_work = cfg.resolved_work_dir
     assert resolved_work == (tmp_path / "custom_work").resolve()
+
+
+def test_config_version_and_migration():
+    from autoclipper.config import migrate_config_dict
+
+    legacy_v1 = {
+        "ollama_model": "mistral:7b",
+        "fast_mode": True,
+        "caption_style": "karaoke_yellow",
+        "min_dur": 20.0,
+        "max_dur": 35.0,
+    }
+    migrated, notices = migrate_config_dict(legacy_v1)
+    assert migrated["config_version"] == 2
+    assert migrated["model"] == "qwen2.5:0.5b"
+    assert "ollama_model" not in migrated
+    assert migrated["caption_style"] == "karaoke"
+    assert len(notices) >= 3
+
+
+def test_config_validation_errors(tmp_path: Path):
+    from autoclipper.config import ConfigValidationError, load_config
+
+    # min_dur > max_dur
+    bad_dur = tmp_path / "bad_dur.yaml"
+    bad_dur.write_text("min_dur: 50.0\nmax_dur: 30.0\n", encoding="utf-8")
+    with pytest.raises(ConfigValidationError) as exc_info:
+        load_config(bad_dur)
+    assert "cannot be greater than max_dur" in str(exc_info.value)
+
+    # Invalid aspect ratio
+    bad_aspect = tmp_path / "bad_aspect.yaml"
+    bad_aspect.write_text("aspect_ratio: '21:9'\n", encoding="utf-8")
+    with pytest.raises(ConfigValidationError) as exc_info:
+        load_config(bad_aspect)
+    assert "Invalid aspect_ratio" in str(exc_info.value)
+
+    # Invalid zoom intensity
+    bad_zoom = tmp_path / "bad_zoom.yaml"
+    bad_zoom.write_text("zoom_intensity: 'extreme'\n", encoding="utf-8")
+    with pytest.raises(ConfigValidationError) as exc_info:
+        load_config(bad_zoom)
+    assert "Invalid zoom_intensity" in str(exc_info.value)
+
