@@ -61,4 +61,6 @@ Governed by `V3_PLAN.md` §1.1 ("Pin and justify dependencies. Every new depende
 |---|---|---|---|
 | **Montserrat ExtraBold** | `assets/fonts/Montserrat-ExtraBold.ttf` | SIL Open Font License 1.1 | High-retention, broadcast-quality font for subtitles and hook pills. |
 | **YuNet Face Detector** | `assets/models/face_detection_yunet_2023mar.onnx` | Apache-2.0 | Ultra-lightweight (300 KB) ONNX face detector from OpenCV Zoo. |
-| **Qwen 2.5 LLM** | Ollama (`qwen2.5:14b` / `qwen2.5:7b`) | Apache-2.0 | Local reasoning engine extracting viral candidate moments and synthesis of hooks. |
+| **Qwen 2.5 LLMs** | Ollama (`qwen2.5:3b`, `qwen2.5:7b`, `qwen2.5:14b`, `qwen2.5:32b`) | Apache-2.0 | High-quality open reasoning models for transcript indexing, candidate extraction, and viral hook generation. |
+| **Llama 3.2 LLMs** | Ollama (`llama3.2:1b`, `llama3.2:3b`) | Llama 3.2 Community License | Ultra-compact, low-memory LLMs tailored for CPU-only (T0) and low-VRAM (T1) hardware tiers. |
+| **Faster-Whisper Models** | Cache (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`) | MIT / Apache-2.0 | Local CTranslate2-optimized speech-to-text models offering word-level timestamp accuracy. |
