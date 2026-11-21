@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 2 (Clip Quality) - Complete
-- **Active Task:** Phase 2 Complete (Awaiting Gate 2 Approval)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Awaiting Human Approval (`docs/GATE_REPORT_2.md`)
+- **Current Phase:** Phase 3 (Editing Experience)
+- **Active Task:** Task 3.2 (Caption Editor: Inline Text & Word Timing Editing with Persistence & Undo)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
 
 ---
 
 ## Task Log
+
+### Phase 3: Editing Experience
+- [x] **Task 3.1: Trim Handles & Surgical Clip Re-Rendering Engine**
+  - **Date:** 2026-11-21
+  - **Commits:** `637768c`, `821d599`, `c4a3896`, `3722ad5`
+  - **What changed:** Created `src/autoclipper/editor.py` providing `trim_and_rerender_clip`, `compute_waveform_peaks`, and `load_transcribed_words`. Allows adjusting clip start/end timestamps and re-rendering strictly that clip using cached upstream artifacts without re-running ingest, transcribe, or LLM stages. Added `/api/clip/{video_id}/{idx}/waveform` and `/api/clip/{video_id}/{idx}/trim` endpoints to `src/autoclipper/webapp.py`. Enhanced `index.html` with an expandable trim editor panel displaying waveform canvas, start/end numerical inputs, live re-render trigger, and automatic in-browser player video refresh.
+  - **How verified:** 4 unit tests in `tests/unit/test_editor.py` passing in 0.57s, verifying cached transcript loading, waveform peak calculation, surgical re-render without upstream stages, metadata updating, and FastAPI trim endpoints. Total 301 unit tests passing.
 
 ### Phase 2: Clip Quality
 - [x] **Task 2.5: Evaluation Harness & Benchmark Suite**
