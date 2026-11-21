@@ -624,3 +624,98 @@ async def api_clear() -> JSONResponse:
         "freed_mb": freed_mb,
         "message": f"VRAM released. {freed_mb} MB temporary files cleared.",
     })
+
+
+@app.get("/api/setup/review")
+async def api_setup_review(mode: str = "balanced") -> JSONResponse:
+    """Return machine profile, review readiness, tier recommendations, and setup plan."""
+    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper.setup import plan as setup_plan
+
+    sys_prof = profiler.profile()
+    rep = review.review(sys_prof)
+    rec = recommend.recommend(sys_prof, report=rep)
+    if mode in ("fast", "balanced", "best"):
+        rec.selected_mode = mode
+    action_plan = setup_plan.generate_plan(sys_prof, report=rep, recommendation=rec, selected_mode=rec.selected_mode)
+
+    return JSONResponse({
+        "ok": True,
+        "profile": sys_prof.to_dict(),
+        "review": rep.to_dict(),
+        "recommendation": rec.to_dict(),
+        "plan": action_plan.to_dict(),
+    })
+
+
+@app.post("/api/setup/run")
+async def api_setup_run(
+    dry_run: bool = False,
+    mode: str = "balanced",
+    offline: bool = False,
+) -> JSONResponse:
+    """Execute guided setup plan automated steps."""
+    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper.setup import executor
+    from autoclipper.setup import plan as setup_plan
+
+    sys_prof = profiler.profile()
+    rep = review.review(sys_prof)
+    rec = recommend.recommend(sys_prof, report=rep)
+    if mode in ("fast", "balanced", "best"):
+        rec.selected_mode = mode
+    action_plan = setup_plan.generate_plan(sys_prof, report=rep, recommendation=rec, selected_mode=rec.selected_mode)
+
+    exec_runner = executor.SetupExecutor(dry_run=dry_run, auto_yes=True, offline=offline)
+    results = exec_runner.execute_plan(action_plan)
+
+    return JSONResponse({
+        "ok": True,
+        "results": [r.to_dict() for r in results],
+    })
+
+
+@app.post("/api/setup/verify")
+async def api_setup_verify(mode: str = "balanced", offline: bool = False) -> JSONResponse:
+    """Run rapid smoke verification and update calibration benchmarks."""
+    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper.setup import verify as setup_verify
+
+    sys_prof = profiler.profile()
+    rep = review.review(sys_prof)
+    rec = recommend.recommend(sys_prof, report=rep)
+    if mode in ("fast", "balanced", "best"):
+        rec.selected_mode = mode
+
+    ver_res = setup_verify.verify(sys_prof, recommendation=rec, offline=offline)
+    return JSONResponse({
+        "ok": ver_res.overall_ok,
+        "verification": ver_res.to_dict(),
+    })
+
+
+@app.get("/api/setup/diag")
+async def api_setup_diag() -> JSONResponse:
+    """Return sanitized system diagnostic report."""
+    import re
+    import time
+
+    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper.setup import plan as setup_plan
+
+    sys_prof = profiler.profile()
+    rep = review.review(sys_prof)
+    rec = recommend.recommend(sys_prof, report=rep)
+    action_plan = setup_plan.generate_plan(sys_prof, report=rep, recommendation=rec)
+
+    raw_data = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "profile": sys_prof.to_dict(),
+        "review": rep.to_dict(),
+        "recommendation": rec.to_dict(),
+        "plan": action_plan.to_dict(),
+    }
+    raw_json = json.dumps(raw_data)
+    sanitized = re.sub(r"[A-Za-z]:[\\/]Users[\\/][^\"\\/,]+", "<USER_DIR>", raw_json)
+    sanitized = re.sub(r"/(?:home|Users)/[^\"/,]+", "<USER_DIR>", sanitized)
+    return JSONResponse(json.loads(sanitized))
