@@ -1,0 +1,23 @@
+{
+  "name": "bold_neon",
+  "label": "Cyber Neon Glow (Gaming / Hype)",
+  "font_name": "Montserrat ExtraBold",
+  "font_size_scale": 1.1,
+  "primary_color": "&H00FFFF00",
+  "highlight_color": "&H00FF00FF",
+  "outline_color": "&H00000000",
+  "shadow_color": "&H40FF0080",
+  "outline_width": 3.5,
+  "shadow_depth": 3.0,
+  "alignment": 2,
+  "margin_v": 190,
+  "margin_h": 40,
+  "bold": true,
+  "uppercase": true,
+  "safe_zones": {
+    "9:16": {"margin_v": 210, "margin_h": 40, "font_size": 52},
+    "16:9": {"margin_v": 100, "margin_h": 60, "font_size": 40},
+    "1:1": {"margin_v": 120, "margin_h": 50, "font_size": 44},
+    "4:5": {"margin_v": 160, "margin_h": 45, "font_size": 48}
+  }
+}
