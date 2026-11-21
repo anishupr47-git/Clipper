@@ -3,11 +3,12 @@
 Governed by PLAN.md §6.1, MODULES.md §2.2, and FIX.md C14.
 """
 
-from pathlib import Path
 import os
+from pathlib import Path
 from typing import Any
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
 import yaml
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Config(BaseSettings):
