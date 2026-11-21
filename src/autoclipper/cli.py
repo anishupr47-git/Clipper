@@ -4,6 +4,7 @@ Governed by PLAN.md §6.15 and EXECUTION.md Phase 1.
 """
 
 from pathlib import Path
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -94,6 +95,20 @@ def run(
             if getattr(cfg, "top_n", None):
                 top = cfg.top_n
     console.print(f"[bold cyan]AutoClipper run initialized:[/bold cyan] {url_or_path} (top {top})")
+
+    from autoclipper.batch import is_batch_input
+
+    if is_batch_input(url_or_path):
+        console.print(f"[bold cyan]Batch/Playlist detected:[/bold cyan] {url_or_path}. Processing sequentially via queue...")
+        batch_cmd(
+            target=url_or_path,
+            preset=preset,
+            top=top,
+            aspect_ratio=aspect_ratio,
+            caption_style=caption_style,
+            config=config,
+        )
+        return
 
     # Step 0: Startup sweep
     housekeeping.sweep(
@@ -607,6 +622,54 @@ def instruct_cmd(
             return
 
     console.print("[bold green]Actions confirmed.[/bold green]")
+
+
+@app.command(name="batch")
+def batch_cmd(
+    target: str = typer.Argument(..., help="YouTube playlist URL, directory of videos, or .txt list of URLs"),
+    preset: str | None = typer.Option(None, "--preset", "-p", help="Brand kit preset name"),
+    top: int = typer.Option(3, "--top", "-n", help="Number of clips per video"),
+    aspect_ratio: str = typer.Option("9:16", "--aspect", "-a", help="Aspect ratio"),
+    caption_style: str = typer.Option("karaoke", "--captions", help="Caption style"),
+    max_items: int = typer.Option(50, "--max-items", help="Maximum items to process in batch"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Process a playlist or batch of videos sequentially via the SQLite queue."""
+    from autoclipper.batch import enqueue_batch, expand_batch_input, process_batch_sequential
+    from autoclipper.job_queue import JobQueue
+
+    cfg = load_config(config)
+    if preset:
+        from autoclipper.presets import apply_preset_to_config, get_preset
+
+        pr = get_preset(preset)
+        cfg = apply_preset_to_config(pr, cfg)
+
+    sources = expand_batch_input(target, max_items=max_items)
+    if not sources:
+        console.print(f"[bold red]No valid video sources discovered in:[/bold red] {target}")
+        raise typer.Exit(code=1)
+
+    console.print(f"[bold cyan]Discovered {len(sources)} video(s) for batch processing.[/bold cyan]")
+    q = JobQueue()
+    job_ids = enqueue_batch(sources, cfg=cfg, preset_name=preset, queue=q)
+
+    def _worker(jid: str, job_dict: dict[str, Any]) -> None:
+        src = job_dict["source"]
+        console.print(f"[bold green]Processing batch item [{jid}]:[/bold green] {src}")
+        run(
+            url_or_path=src,
+            top=top,
+            aspect_ratio=aspect_ratio,
+            caption_style=caption_style,
+            preset=preset,
+        )
+
+    summary = process_batch_sequential(job_ids, _worker, queue=q)
+    console.print(
+        f"[bold green]Batch complete:[/bold green] {summary['completed']}/{summary['total']} succeeded "
+        f"({summary['failed']} failed)"
+    )
 
 
 if __name__ == "__main__":
