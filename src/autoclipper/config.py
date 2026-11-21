@@ -38,6 +38,8 @@ class Config(BaseSettings):
     keep_source: bool = True
     caption_font: str = "Montserrat ExtraBold"
     caption_size: int | None = None
+    video_encoder: str = "auto"
+    encoder_preset: str = "balanced"
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
