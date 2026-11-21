@@ -327,7 +327,8 @@ def run(
             try:
                 if hasattr(os, "getpgid") and hasattr(os, "killpg"):
                     pgid = os.getpgid(proc.pid)
-                    os.killpg(pgid, signal.SIGKILL)
+                    sig = getattr(signal, "SIGKILL", signal.SIGTERM)
+                    os.killpg(pgid, sig)
                 else:
                     proc.kill()
             except (ProcessLookupError, OSError):
