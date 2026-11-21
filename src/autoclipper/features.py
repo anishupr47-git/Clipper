@@ -3,15 +3,15 @@
 Governed by PLAN.md §6.8, LLM_PLAYBOOK.md §4, and FINAL_VER.md §2.
 """
 
-from pathlib import Path
-from typing import Optional, List, Tuple, Dict
 import logging
 import re
 import subprocess
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
 import numpy as np
 
-from autoclipper.models import Candidate, Word, WEIGHTS
-from autoclipper.safety import run
+from autoclipper.models import WEIGHTS, Candidate, Word
 
 logger = logging.getLogger(__name__)
 
