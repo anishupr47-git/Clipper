@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 4 (Automation)
-- **Active Task:** Task 4.4 (Platform-Specific Metadata Variants)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Tasks 4.1 → 4.3 Complete -> Task 4.4 Next)
+- **Active Task:** Task 4.5 (Playlist and Batch Input Queue Processing)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Tasks 4.1 → 4.4 Complete -> Task 4.5 Next)
 
 ---
 
 ## Task Log
 
 ### Phase 4: Automation
+- [x] **Task 4.4: Platform-Specific Metadata Variants**
+  - **Date:** 2026-11-21
+  - **Commits:** `90bc618`, `5cbc607`
+  - **What changed:** Implemented `generate_platform_metadata_variants` in `src/autoclipper/package.py` producing tailored metadata packages for YouTube Shorts (title ≤ 100 characters with `#shorts` tag, credit attribution description, 3-5 tags), TikTok (unified viral caption combining hook and body with top FYP tags), and Instagram Reels (clean title ≤ 75 characters, formatted multi-line whitespace spacing, and explore hashtags). Integrated platform variants into `package_clips` under the `"platforms"` key in `upload_metadata.json` while strictly preserving all 12 existing top-level keys (`clip_id`, `title`, `caption`, `description`, `hook`, `pinned_comment`, `hashtags`, `start`, `end`, `framing`, `score`, `reason`).
+  - **How verified:** 3 unit tests in `tests/unit/test_platform_variants.py` passing in 0.34s, verifying platform variants schema, character caps, tag insertion, long title truncation ceiling, and non-destructive packaging preserving all existing `upload_metadata.json` keys. Total 357 unit tests passing.
+
 - [x] **Task 4.3: Natural-Language Commands Engine**
   - **Date:** 2026-11-21
   - **Commits:** `4ada181`, `5272bb1`, `760c612`, `57164ec`, `d3480dd`, `a7bec86`, `72bd826`, `23f7450`, `fe89e79`
