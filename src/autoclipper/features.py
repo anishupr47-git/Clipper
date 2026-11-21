@@ -12,6 +12,12 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 
 from autoclipper.models import WEIGHTS, Candidate, Word
+from autoclipper.signals import (
+    compute_audio_peaks,
+    compute_laughter_score,
+    compute_scene_change_density,
+    compute_silence_ratio,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +148,8 @@ def add_features(
     heat: Optional[List[Tuple[float, float]]] = None,
     agree_scores: Optional[Dict[int, float]] = None,
     llm_only: bool = False,
+    video_path: Optional[Path] = None,
+    weights: Optional[Dict[str, float]] = None,
 ) -> List[Candidate]:
     """Enrich candidate moments with multi-modal signals and calculate final fusion scores.
 
@@ -168,19 +176,25 @@ def add_features(
             for c in cands
         ]
 
-    # Pre-extract segment RMS if audio_path exists
+    # Pre-extract segment RMS and peaks if audio_path exists
     segment_rms_list: list[float] = []
+    segment_peaks_list: list[float] = []
     if audio_path and Path(audio_path).is_file():
         for c in cands:
-            rms = extract_audio_rms_segment(Path(audio_path), c.start, c.end)
+            rms, peak_rate = compute_audio_peaks(Path(audio_path), c.start, c.end)
             segment_rms_list.append(rms)
+            segment_peaks_list.append(peak_rate)
     else:
         # Default baseline neutral RMS
         segment_rms_list = [1000.0] * len(cands)
+        segment_peaks_list = [0.0] * len(cands)
 
     rms_arr = np.array(segment_rms_list, dtype=np.float64)
     rms_mean = float(np.mean(rms_arr)) if len(rms_arr) > 0 else 1000.0
     rms_std = float(np.std(rms_arr)) if len(rms_arr) > 0 else 0.0
+
+    active_weights = weights or WEIGHTS
+    has_extended_weights = any(k in active_weights for k in ("peaks", "laughter", "scene_changes", "silence_penalty"))
 
     enriched: list[Candidate] = []
     for idx, c in enumerate(cands):
@@ -194,22 +208,55 @@ def add_features(
         # 2. Heatmap overlap
         heat_score = compute_heatmap_overlap(c.start, c.end, heat) if heat else 0.0
 
-        # 3. Hook heuristics
-        # Slice words belonging to this candidate
+        # 3. Words in candidate window
         cand_words = [w for w in words if c.start - 0.2 <= w.s <= c.end + 0.2]
+
+        # 4. Hook heuristics
         heur_score = compute_heuristics(c.text, start=c.start, cand_words=cand_words)
 
-        # 4. Self-consistency agreement
+        # 5. Self-consistency agreement
         agree_score = agree_scores.get(idx, 0.0) if agree_scores else 0.0
 
-        # 5. Signal fusion
-        final_score = (
-            WEIGHTS["llm"] * c.llm
-            + WEIGHTS["heat"] * heat_score
-            + WEIGHTS["energy"] * energy_score
-            + WEIGHTS["heur"] * heur_score
-            + WEIGHTS["agree"] * agree_score
+        # 6. Audio peaks
+        peaks_score = segment_peaks_list[idx]
+
+        # 7. Laughter heuristic
+        laughter_score = compute_laughter_score(
+            c.text,
+            cand_words,
+            audio_path=Path(audio_path) if audio_path else None,
+            start=c.start,
+            end=c.end,
         )
+
+        # 8. Silence penalty
+        silence_score = compute_silence_ratio(cand_words, c.start, c.end)
+
+        # 9. Scene changes
+        scene_score = compute_scene_change_density(Path(video_path), c.start, c.end) if video_path else 0.0
+
+        # 10. Signal fusion
+        if has_extended_weights:
+            final_raw = (
+                active_weights.get("llm", 0.35) * c.llm
+                + active_weights.get("heat", 0.15) * heat_score
+                + active_weights.get("energy", 0.15) * energy_score
+                + active_weights.get("peaks", 0.10) * peaks_score
+                + active_weights.get("laughter", 0.10) * laughter_score
+                + active_weights.get("scene_changes", 0.05) * scene_score
+                + active_weights.get("heur", 0.05) * heur_score
+                + active_weights.get("agree", 0.05) * agree_score
+                - active_weights.get("silence_penalty", 0.10) * silence_score
+            )
+            final_score = float(np.clip(final_raw, 0.0, 1.0))
+        else:
+            final_score = (
+                active_weights["llm"] * c.llm
+                + active_weights["heat"] * heat_score
+                + active_weights["energy"] * energy_score
+                + active_weights["heur"] * heur_score
+                + active_weights["agree"] * agree_score
+            )
 
         updated_cand = Candidate(
             start=c.start,
@@ -221,6 +268,10 @@ def add_features(
             energy=float(round(energy_score, 4)),
             heur=float(round(heur_score, 4)),
             agree=float(round(agree_score, 4)),
+            peaks=float(round(peaks_score, 4)),
+            laughter=float(round(laughter_score, 4)),
+            scene_changes=float(round(scene_score, 4)),
+            silence_penalty=float(round(silence_score, 4)),
             final=float(round(final_score, 4)),
         )
         enriched.append(updated_cand)
