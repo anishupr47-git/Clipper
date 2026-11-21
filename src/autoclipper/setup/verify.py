@@ -42,6 +42,62 @@ class CalibrationData:
         }
 
 
+def load_calibration(calibration_file: Path | str = "data/calibration.json") -> CalibrationData | None:
+    """Load persisted calibration benchmark data if available."""
+    p = Path(calibration_file)
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return CalibrationData(
+            encoder_fps=float(data.get("encoder_fps", 0.0)),
+            asr_speedup=float(data.get("asr_speedup", 0.0)),
+            llm_tokens_per_sec=float(data.get("llm_tokens_per_sec", 0.0)),
+            face_detect_fps=float(data.get("face_detect_fps", 0.0)),
+            calibrated_at=str(data.get("calibrated_at", "")),
+        )
+    except Exception as exc:
+        logger.debug("Failed to read calibration data from %s: %s", calibration_file, exc)
+        return None
+
+
+def estimate_pipeline_time(
+    source_duration_s: float,
+    num_clips: int = 3,
+    clip_duration_s: float = 30.0,
+    calibration_file: Path | str = "data/calibration.json",
+    is_gpu: bool = True,
+) -> dict[str, float]:
+    """Estimate pipeline stage runtimes in seconds using calibration data or defaults.
+
+    Governed by PLAN.md §7 Task 1.9.
+    """
+    calib = load_calibration(calibration_file)
+
+    asr_speedup = calib.asr_speedup if calib and calib.asr_speedup > 0 else (6.0 if is_gpu else 1.2)
+    asr_s = source_duration_s / max(0.1, asr_speedup)
+
+    llm_tps = calib.llm_tokens_per_sec if calib and calib.llm_tokens_per_sec > 0 else (35.0 if is_gpu else 12.0)
+    llm_s = 800.0 / max(1.0, llm_tps)
+
+    face_fps = calib.face_detect_fps if calib and calib.face_detect_fps > 0 else (300.0 if is_gpu else 60.0)
+    total_clip_frames = num_clips * clip_duration_s * 30.0
+    tracking_s = total_clip_frames / max(1.0, face_fps)
+
+    enc_fps = calib.encoder_fps if calib and calib.encoder_fps > 0 else (180.0 if is_gpu else 45.0)
+    render_s = total_clip_frames / max(1.0, enc_fps)
+
+    total_s = asr_s + llm_s + tracking_s + render_s
+
+    return {
+        "asr_s": round(asr_s, 1),
+        "llm_s": round(llm_s, 1),
+        "tracking_s": round(tracking_s, 1),
+        "render_s": round(render_s, 1),
+        "total_s": round(total_s, 1),
+    }
+
+
 @dataclass
 class VerificationResult:
     encoder_ok: bool = False
