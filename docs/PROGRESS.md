@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 5 (Contributor Architecture & Streamer Precision Studio)
-- **Active Task:** Task 5.5 (Streamer Dual-Cam & Full-Canvas Framing Engine)
+- **Active Task:** Task 5.6 (In-Browser Precision Editing Drawer)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 5: Contributor Architecture & Streamer Precision Studio
+- [x] **Task 5.5: Streamer Dual-Cam & Full-Canvas Framing Engine**
+  - **Date:** 2026-11-21
+  - **Commits:** `afab6e0`, `a32bca5`
+  - **What changed:** Implemented `src/autoclipper/streamer_framing.py` solving the dual-focal point dilemma for streamer and gaming VODs. Added `detect_streamer_facecam_roi` using corner distance heuristics to automatically identify streamer webcam boxes from face tracking landmarks. Built `build_streamer_filtergraph` supporting three high-retention vertical layouts: `DUAL_STACK` (streamer facecam on top 35% + gameplay action on bottom 65% with zero black gaps), `FULL_FIT` ("Screen Record" mode scaling 100% of 16:9 canvas without any HUD/minimap cutoff over ambient animated blurred backdrop), and `PIP` (reaction box in corner). Added Zoom (0.7x-2.5x) and Pan X/Y anchoring.
+  - **How verified:** 5 unit tests in `tests/unit/test_streamer_framing.py` passing in 0.02s, verifying facecam corner detection, dual-stack filtergraph structure, full-fit ambient blur overlay, picture-in-picture, and bounding parameter clamping. Total 374 unit tests passing.
+
 - [x] **Task 5.4: Backlog & Good-First-Issues**
   - **Date:** 2026-11-21
   - **Commits:** `d22272c`
