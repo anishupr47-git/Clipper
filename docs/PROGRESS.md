@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 5 (Contributor Architecture & Streamer Precision Studio)
-- **Active Task:** Task 5.4 (Backlog & Good-First-Issues)
+- **Active Task:** Task 5.5 (Streamer Dual-Cam & Full-Canvas Framing Engine)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 5: Contributor Architecture & Streamer Precision Studio
+- [x] **Task 5.4: Backlog & Good-First-Issues**
+  - **Date:** 2026-11-21
+  - **Commits:** `d22272c`
+  - **What changed:** Created `docs/BACKLOG.md` cataloging roadmap items and labeling five beginner-friendly `[good-first-issue]` tasks for external contributors (Cyberpunk Neon Subtitle Style, Intel QuickSync QSV Encoder, Apple Silicon VideoToolbox Encoder, LM Studio / LocalAI OpenAI-compatible LLM Plugin, Discord Webhook Exporter). Each issue specifies difficulty rating, scope, starting file pointers, and acceptance criteria without creating external tracker issues.
+  - **How verified:** Verified file links, structure, and compliance with project non-cloud rules.
+
 - [x] **Task 5.3: Contributor Architecture Documentation**
   - **Date:** 2026-11-21
   - **Commits:** `fbf3a7d`
