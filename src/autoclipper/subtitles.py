@@ -5,10 +5,10 @@ enabling instant 0-second transcript ingestion for long streams.
 Governed by PLAN.md §6.4 and MODULES.md §2.8.
 """
 
-import json
 import logging
 import re
 from typing import Any
+
 import httpx
 
 from autoclipper.models import Word
