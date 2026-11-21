@@ -12,7 +12,6 @@ API surface:
 Governed by PLAN.md §6.17 (Phase 4 UI).
 """
 
-import asyncio
 import json
 import logging
 import os
@@ -23,17 +22,15 @@ from pathlib import Path
 from typing import Any
 
 import aiofiles
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, BackgroundTasks
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
-    StreamingResponse,
     JSONResponse,
 )
-from fastapi.staticfiles import StaticFiles
 
-from autoclipper.config import Config, load_config
 from autoclipper import housekeeping
+from autoclipper.config import Config, load_config
 
 logger = logging.getLogger(__name__)
 
@@ -134,21 +131,21 @@ def _run_pipeline(
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
-        from autoclipper.ingest import ingest
-        from autoclipper.heatmap import peaks
-        from autoclipper.transcribe import transcribe
-        from autoclipper.textindex import build_sentences
-        from autoclipper.llm import OllamaLLM
         from autoclipper.candidates import extract_candidates
-        from autoclipper.features import add_features
-        from autoclipper.rerank import rerank
-        from autoclipper.hooks import make_meta
-        from autoclipper.track import plan
-        from autoclipper.cut import cut_segment
         from autoclipper.captions import generate_ass
-        from autoclipper.render import render_clip
+        from autoclipper.cut import cut_segment
+        from autoclipper.features import add_features
+        from autoclipper.heatmap import peaks
+        from autoclipper.hooks import make_meta
+        from autoclipper.ingest import ingest
+        from autoclipper.llm import OllamaLLM
+        from autoclipper.models import Clip, Meta
         from autoclipper.package import package_clips
-        from autoclipper.models import Clip, Meta, FramePlan
+        from autoclipper.render import render_clip
+        from autoclipper.rerank import rerank
+        from autoclipper.textindex import build_sentences
+        from autoclipper.track import plan
+        from autoclipper.transcribe import transcribe
 
         cfg = load_config()
         cfg.min_dur = max(5.0, float(min_dur))
@@ -276,8 +273,9 @@ def _run_pipeline(
                 banner_png_path: Path | None = None
                 if banner_style != "none" and banner_visibility != "none":
                     try:
-                        from autoclipper.banner import render_banner_pill
                         from PIL import Image
+
+                        from autoclipper.banner import render_banner_pill
                         banner_txt = custom_banner_text.strip() if custom_banner_text.strip() else (meta.hook or cand.reason[:60])
                         pill_rgba, _ = render_banner_pill(banner_txt, aspect_ratio=aspect_ratio)
                         banner_png_path = work_dir / f"banner_{idx}.png"
@@ -289,8 +287,9 @@ def _run_pipeline(
                 cta_png_path: Path | None = None
                 if cta_visibility != "none" and (cta_text.strip() or cta_image_path):
                     try:
-                        from autoclipper.banner import render_cta_overlay
                         from PIL import Image
+
+                        from autoclipper.banner import render_cta_overlay
                         cta_rgba, _ = render_cta_overlay(
                             text=cta_text.strip(),
                             image_path=cta_image_path,
