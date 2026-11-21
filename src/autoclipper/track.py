@@ -3,9 +3,10 @@
 Governed by PLAN.md §6.10, TESTS.md §2.4, and DSA_REFERENCE.md §5.
 """
 
-from pathlib import Path
-from typing import Optional, List, Tuple
 import logging
+from pathlib import Path
+from typing import List, Optional
+
 import cv2
 import numpy as np
 
