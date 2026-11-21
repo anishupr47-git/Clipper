@@ -1,0 +1,81 @@
+{
+  "os": {
+    "system": "Darwin",
+    "release": "23.4.0",
+    "version": "Darwin Kernel Version 23.4.0",
+    "machine": "arm64",
+    "is_wsl": false,
+    "is_admin": false
+  },
+  "python": {
+    "version": "3.12.7",
+    "major": 3,
+    "minor": 12,
+    "is_venv": true,
+    "executable": "/opt/homebrew/bin/python3",
+    "has_pip": true,
+    "has_uv": false
+  },
+  "cpu": {
+    "model": "Apple M2 Pro",
+    "cores_logical": 10,
+    "has_avx2": true
+  },
+  "ram": {
+    "total_gb": 16.0,
+    "available_gb": 12.0
+  },
+  "gpus": {
+    "gpus": [
+      {
+        "vendor": "Apple",
+        "name": "Apple M2 Pro GPU",
+        "total_vram_mb": 16384,
+        "free_vram_mb": 12000,
+        "driver_version": "Metal 3",
+        "is_integrated": false
+      }
+    ],
+    "count": 1,
+    "is_hybrid": false
+  },
+  "ffmpeg": {
+    "present": true,
+    "version": "7.1",
+    "encoders": [
+      "libx264",
+      "h264_videotoolbox"
+    ],
+    "has_libass": true
+  },
+  "ollama": {
+    "installed": true,
+    "version": "0.5.4",
+    "running": true,
+    "host": "http://127.0.0.1:11434",
+    "installed_models": [
+      {
+        "name": "qwen2.5:7b-instruct-q4_K_M",
+        "size_gb": 4.7
+      }
+    ]
+  },
+  "assets": {
+    "has_face_model": true,
+    "has_font": true,
+    "face_model_path": "models/face_detection_yunet_2023mar.onnx",
+    "font_path": "assets/fonts/Montserrat-ExtraBold.ttf"
+  },
+  "disk": {
+    "target_path": ".",
+    "total_gb": 500.0,
+    "free_gb": 250.0,
+    "can_write": true,
+    "long_paths_enabled": true
+  },
+  "network": {
+    "online": true,
+    "can_reach_ollama": true,
+    "can_reach_github": true
+  }
+}
