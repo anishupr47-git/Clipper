@@ -147,6 +147,65 @@ def find_source_video_file(work_dir: Path) -> Path | None:
     return None
 
 
+def save_caption_edits(
+    video_id: str,
+    clip_idx: int,
+    words: list[Word],
+    cfg: Config | None = None,
+) -> Path:
+    """Save user-edited word tokens for a clip, persisting changes across restarts."""
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    edit_file = work_dir / f"caption_edits_{clip_idx}.json"
+    edit_file.write_text(json.dumps([w.model_dump() for w in words], indent=2), encoding="utf-8")
+    return edit_file
+
+
+def reset_caption_edits(
+    video_id: str,
+    clip_idx: int,
+    cfg: Config | None = None,
+) -> list[Word]:
+    """Delete edited caption store (undo/reset) and return original transcript words."""
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    edit_file = work_dir / f"caption_edits_{clip_idx}.json"
+    if edit_file.is_file():
+        try:
+            edit_file.unlink()
+        except OSError as e:
+            logger.debug("Failed deleting caption edits file: %s", e)
+
+    return load_transcribed_words(work_dir)
+
+
+def get_clip_words(
+    video_id: str,
+    clip_idx: int,
+    cfg: Config | None = None,
+    clip_start: float | None = None,
+    clip_end: float | None = None,
+) -> tuple[list[Word], bool]:
+    """Return words for clip and whether custom user edits are currently active."""
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    edit_file = work_dir / f"caption_edits_{clip_idx}.json"
+
+    if edit_file.is_file():
+        try:
+            data = json.loads(edit_file.read_text(encoding="utf-8"))
+            return [Word(**w) for w in data], True
+        except Exception as exc:
+            logger.warning("Could not parse caption edits: %s", exc)
+
+    all_words = load_transcribed_words(work_dir)
+    if clip_start is not None and clip_end is not None:
+        clip_words = [w for w in all_words if (w.s >= clip_start - 0.2 and w.e <= clip_end + 0.3)]
+        return clip_words, False
+    return all_words, False
+
+
 def trim_and_rerender_clip(
     video_id: str,
     clip_idx: int,
@@ -169,8 +228,19 @@ def trim_and_rerender_clip(
     if not work_dir.is_dir():
         raise FileNotFoundError(f"Work directory for video '{video_id}' not found: {work_dir}")
 
-    # 1. Load cached transcript
-    words = custom_words if custom_words is not None else load_transcribed_words(work_dir)
+    # 1. Load cached transcript or active user caption edits
+    if custom_words is not None:
+        words = custom_words
+    else:
+        edit_file = work_dir / f"caption_edits_{clip_idx}.json"
+        if edit_file.is_file():
+            try:
+                raw_edits = json.loads(edit_file.read_text(encoding="utf-8"))
+                words = [Word(**w) for w in raw_edits]
+            except Exception:
+                words = load_transcribed_words(work_dir)
+        else:
+            words = load_transcribed_words(work_dir)
 
     # 2. Snap boundaries to word timings to guarantee no mid-word cuts
     if words:
