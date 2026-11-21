@@ -10,8 +10,9 @@ from pathlib import Path
 
 import yt_dlp
 
-from autoclipper.models import Candidate
+from autoclipper.models import Candidate, Word
 from autoclipper.safety import run
+from autoclipper.snapping import snap_to_word_boundaries
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +22,18 @@ def calculate_cut_bounds(
     source_duration: float,
     pad_start: float = 0.15,
     pad_end: float = 0.40,
+    words: list[Word] | None = None,
 ) -> tuple[float, float]:
-    """Calculate padded cut bounds clamped to [0.0, source_duration]."""
+    """Calculate padded cut bounds clamped to [0.0, source_duration], snapped to words if provided."""
+    if words:
+        start, end = snap_to_word_boundaries(
+            candidate.start,
+            candidate.end,
+            words=words,
+            pad_start_s=pad_start,
+            pad_end_s=pad_end,
+        )
+        return (max(0.0, start), min(source_duration, end))
     start = max(0.0, candidate.start - pad_start)
     end = min(source_duration, candidate.end + pad_end)
     return (start, end)
@@ -36,6 +47,7 @@ def cut_segment(
     source_duration: float,
     crf: int = 12,
     source_url: str | None = None,
+    words: list[Word] | None = None,
 ) -> Path:
     """Re-encode candidate moment into intermediate cut_{clip_idx}.mp4 locked to 30 fps.
 
@@ -46,7 +58,7 @@ def cut_segment(
     work_path.mkdir(parents=True, exist_ok=True)
     target_file = work_path / f"cut_{clip_idx}.mp4"
 
-    start_t, end_t = calculate_cut_bounds(candidate, source_duration)
+    start_t, end_t = calculate_cut_bounds(candidate, source_duration, words=words)
     duration_t = max(0.1, end_t - start_t)
 
     # Check if this is a remote source stream (URL or placeholder)
