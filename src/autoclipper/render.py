@@ -17,6 +17,7 @@ import cv2
 from pydantic import BaseModel
 
 from autoclipper.config import Config
+from autoclipper.encoders import BaseVideoEncoder, get_encoder
 from autoclipper.models import FramePlan
 from autoclipper.safety import run
 
@@ -283,21 +284,64 @@ def _build_filter_complex(
     return extra_inputs, "; ".join(fc_parts)
 
 
-def _run_encode_with_fallback(cmd: list[str], work_dir: Path, vcodec: str = "h264_nvenc") -> Any:
-    """Execute FFmpeg render command with hardware NVENC, falling back gracefully to libx264 on failure."""
+def _make_libx264_fallback_cmd(cmd: list[str], hw_codec: str) -> list[str]:
+    """Convert a hardware FFmpeg encoding command into a portable libx264 software command."""
+    fallback_cmd = list(cmd)
+    if "-c:v" in fallback_cmd:
+        idx = fallback_cmd.index("-c:v")
+        if idx + 1 < len(fallback_cmd):
+            fallback_cmd[idx + 1] = "libx264"
+    elif hw_codec in fallback_cmd:
+        fallback_cmd[fallback_cmd.index(hw_codec)] = "libx264"
+
+    for flag in ["-tune", "-quality", "-b:v"]:
+        while flag in fallback_cmd:
+            f_idx = fallback_cmd.index(flag)
+            fallback_cmd.pop(f_idx)
+            if f_idx < len(fallback_cmd):
+                fallback_cmd.pop(f_idx)
+
+    if "-preset" in fallback_cmd:
+        p_idx = fallback_cmd.index("-preset")
+        if p_idx + 1 < len(fallback_cmd):
+            fallback_cmd[p_idx + 1] = "veryfast"
+    else:
+        fallback_cmd.insert(-1, "-preset")
+        fallback_cmd.insert(-1, "veryfast")
+
+    if "-crf" not in fallback_cmd:
+        fallback_cmd.insert(-1, "-crf")
+        fallback_cmd.insert(-1, "18")
+
+    if "-pix_fmt" in fallback_cmd:
+        pf_idx = fallback_cmd.index("-pix_fmt")
+        if pf_idx + 1 < len(fallback_cmd):
+            fallback_cmd[pf_idx + 1] = "yuv420p"
+    else:
+        fallback_cmd.insert(-1, "-pix_fmt")
+        fallback_cmd.insert(-1, "yuv420p")
+
+    return fallback_cmd
+
+
+def _run_encode_with_fallback(
+    cmd: list[str],
+    work_dir: Path,
+    encoder: BaseVideoEncoder | None = None,
+    vcodec: str = "h264_nvenc",
+) -> Any:
+    """Execute FFmpeg render command with hardware encoder, falling back gracefully to libx264 on failure."""
     res = run(cmd, timeout=300, cwd=work_dir)
-    if res.returncode != 0 and vcodec == "h264_nvenc":
-        logger.warning("NVENC encoding failed (exit %d), falling back to CPU libx264...", res.returncode)
-        fallback_cmd = list(cmd)
-        if vcodec in fallback_cmd:
-            fallback_cmd[fallback_cmd.index(vcodec)] = "libx264"
-        while "-tune" in fallback_cmd:
-            tune_idx = fallback_cmd.index("-tune")
-            fallback_cmd.pop(tune_idx)
-            fallback_cmd.pop(tune_idx)
+    is_hw = encoder.is_hardware if encoder is not None else (vcodec != "libx264")
+    enc_name = encoder.name if encoder is not None else vcodec
+    enc_display = encoder.display_name if encoder is not None else enc_name
+
+    if res.returncode != 0 and is_hw:
+        logger.warning("%s encoding failed (exit %d), falling back to CPU libx264...", enc_display, res.returncode)
+        fallback_cmd = _make_libx264_fallback_cmd(cmd, enc_name)
         res = run(fallback_cmd, timeout=300, cwd=work_dir)
         if res.returncode != 0:
-            raise RuntimeError(f"FFmpeg render failed (exit {res.returncode}): {res.stderr}")
+            raise RuntimeError(f"FFmpeg render failed with both {enc_display} and libx264 fallback (exit {res.returncode}): {res.stderr}")
     elif res.returncode != 0:
         raise RuntimeError(f"FFmpeg render failed (exit {res.returncode}): {res.stderr}")
     return res
@@ -308,11 +352,17 @@ def _append_outro_cta(
     cta_video_path: Path | str,
     work_dir: Path,
     aspect_ratio: str,
+    encoder: BaseVideoEncoder | None = None,
     vcodec: str = "h264_nvenc",
+    quality: str = "balanced",
 ) -> None:
     """Append normalized CTA outro video to the rendered clip."""
     norm_cta = normalize_cta_video(cta_video_path, work_dir, aspect_ratio=aspect_ratio)
     temp_combined = work_dir / f"temp_combined_{out_p.name}"
+
+    enc = encoder if encoder is not None else get_encoder(vcodec)
+    enc_args = enc.ffmpeg_args(quality=quality)
+
     concat_cmd = [
         "ffmpeg",
         "-y",
@@ -321,26 +371,18 @@ def _append_outro_cta(
         "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
         "-map", "[v]",
         "-map", "[a]",
-        "-c:v", vcodec,
-        "-preset", "p5",
-        "-tune", "hq",
+        *enc_args,
         "-c:a", "aac",
         "-b:a", "192k",
         "-movflags", "+faststart",
         str(temp_combined),
     ]
-    c_res = run(concat_cmd, timeout=180, cwd=work_dir)
-    if c_res.returncode != 0 and vcodec == "h264_nvenc":
-        fallback_concat = list(concat_cmd)
-        if vcodec in fallback_concat:
-            fallback_concat[fallback_concat.index(vcodec)] = "libx264"
-        while "-tune" in fallback_concat:
-            tune_idx = fallback_concat.index("-tune")
-            fallback_concat.pop(tune_idx)
-            fallback_concat.pop(tune_idx)
-        c_res = run(fallback_concat, timeout=180, cwd=work_dir)
-    if c_res.returncode == 0 and temp_combined.is_file():
-        shutil.move(str(temp_combined), str(out_p))
+    try:
+        c_res = _run_encode_with_fallback(concat_cmd, work_dir=work_dir, encoder=enc, vcodec=enc.name)
+        if c_res.returncode == 0 and temp_combined.is_file():
+            shutil.move(str(temp_combined), str(out_p))
+    except Exception as exc:
+        logger.warning("Failed to append outro CTA video: %s", exc)
 
 
 def render_clip(
@@ -358,6 +400,7 @@ def render_clip(
     cta_video_mode: str = "stacked_below",
     cta_audio_mode: str = "mute",
     aspect_ratio: str = "9:16",
+    encoder: str | BaseVideoEncoder | None = None,
 ) -> Path:
     """Render cut segment into finalized clip with loudness normalization, subtitles, banner, and stacked/outro CTA."""
     cut_p = Path(cut_path).resolve()
@@ -415,19 +458,24 @@ def render_clip(
     )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
-    # 3. Main Encode Pass (NVENC with libx264 fallback)
-    vcodec = "h264_nvenc"
+    # 3. Resolve active encoder and encode
+    quality = getattr(cfg, "encoder_preset", "balanced")
+    if isinstance(encoder, BaseVideoEncoder):
+        active_encoder = encoder
+    elif isinstance(encoder, str) and encoder != "auto":
+        active_encoder = get_encoder(encoder)
+    else:
+        configured_enc = getattr(cfg, "video_encoder", "auto")
+        active_encoder = get_encoder(None if configured_enc == "auto" else configured_enc)
+
+    enc_args = active_encoder.ffmpeg_args(quality=quality)
     cmd = [
         "ffmpeg",
         "-y",
         "-i", str(cut_p),
         *video_filter_args,
         "-af", loud_filter,
-        "-c:v", vcodec,
-        "-preset", "p5",
-        "-tune", "hq",
-        "-profile:v", "high",
-        "-pix_fmt", "yuv420p",
+        *enc_args,
         "-r", "30",
         "-c:a", "aac",
         "-b:a", "192k",
@@ -439,7 +487,7 @@ def render_clip(
         str(out_p),
     ]
 
-    _run_encode_with_fallback(cmd, work_dir=work_dir, vcodec=vcodec)
+    _run_encode_with_fallback(cmd, work_dir=work_dir, encoder=active_encoder, vcodec=active_encoder.name)
 
     # 4. Outro CTA Video Append
     if cta_video_path and Path(cta_video_path).is_file() and cta_video_mode == "append":
@@ -448,7 +496,9 @@ def render_clip(
             cta_video_path=cta_video_path,
             work_dir=work_dir,
             aspect_ratio=aspect_ratio,
-            vcodec=vcodec,
+            encoder=active_encoder,
+            vcodec=active_encoder.name,
+            quality=quality,
         )
 
     verify = verify_output(
