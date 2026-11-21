@@ -222,12 +222,22 @@ def _build_filter_complex(
     progress_bar: bool = False,
     progress_bar_color: str = "#e50914",
     progress_bar_height: int = 8,
+    crop_center_x: float | None = None,
 ) -> tuple[list[str], str]:
     """Assemble FFmpeg filter_complex graph adapting to aspect ratio and overlay layers."""
     extra_inputs: list[str] = []
     fc_parts: list[str] = []
     curr_label = "curr"
     next_idx = 1
+
+    # Format horizontal crop center expression
+    if crop_center_x is not None:
+        if 0.0 <= crop_center_x <= 1.0:
+            cx_expr = f"min(max(0\\,iw*{crop_center_x:.4f}-ow/2)\\,iw-ow)"
+        else:
+            cx_expr = f"min(max(0\\,{crop_center_x:.1f}-ow/2)\\,iw-ow)"
+    else:
+        cx_expr = "(iw-ow)/2"
 
     if has_stacked_cta:
         cta_v_p = Path(cta_video_path).resolve()  # type: ignore[arg-type]
@@ -236,7 +246,7 @@ def _build_filter_complex(
         next_idx += 1
 
         if aspect_ratio == "9:16":
-            top_filter = "crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale=1080:1080:flags=lanczos"
+            top_filter = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:1080:flags=lanczos"
             bot_filter = "scale=1080:840:force_original_aspect_ratio=increase,crop=1080:840:(iw-ow)/2:(ih-oh)/2"
             fc_parts.append(
                 f"[0:v]{top_filter}[top_v]; "
@@ -244,7 +254,7 @@ def _build_filter_complex(
                 f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
             )
         else:
-            top_filter = "crop=min(iw\\,ih*4/3):min(iw*3/4\\,ih):(iw-ow)/2:(ih-oh)/2,scale=1080:810:flags=lanczos"
+            top_filter = f"crop=min(iw\\,ih*4/3):min(iw*3/4\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:810:flags=lanczos"
             bot_filter = "scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540:(iw-ow)/2:(ih-oh)/2"
             fc_parts.append(
                 f"[0:v]{top_filter}[top_v]; "
@@ -255,11 +265,11 @@ def _build_filter_complex(
         if aspect_ratio == "16:9":
             crop_scale = f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black"
         elif aspect_ratio == "1:1":
-            crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale={target_w}:{target_h}:flags=lanczos"
+            crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale={target_w}:{target_h}:flags=lanczos"
         elif aspect_ratio == "4:5":
-            crop_scale = f"crop=ih*4/5:ih:(iw-ow)/2:0,scale={target_w}:{target_h}:flags=lanczos"
+            crop_scale = f"crop=ih*4/5:ih:{cx_expr}:0,scale={target_w}:{target_h}:flags=lanczos"
         else:
-            crop_scale = f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={target_w}:{target_h}:flags=lanczos"
+            crop_scale = f"crop=ih*9/16:ih:{cx_expr}:0,scale={target_w}:{target_h}:flags=lanczos"
         fc_parts.append(f"[0:v]{crop_scale}[{curr_label}]")
 
     banner_p = Path(banner_rgba).resolve() if banner_rgba and Path(banner_rgba).is_file() else None
@@ -442,6 +452,7 @@ def render_clip(
     cta_audio_mode: str = "mute",
     aspect_ratio: str = "9:16",
     encoder: str | BaseVideoEncoder | None = None,
+    crop_center_x: float | None = None,
 ) -> Path:
     """Render cut segment into finalized clip with loudness normalization, subtitles, banner, and stacked/outro CTA."""
     cut_p = Path(cut_path).resolve()
@@ -494,6 +505,9 @@ def render_clip(
         and aspect_ratio in ("9:16", "4:5")
     )
 
+    computed_plan_cx = (sum(plan.cx) / len(plan.cx)) if (plan and getattr(plan, "cx", None)) else None
+    active_crop_cx = crop_center_x if crop_center_x is not None else computed_plan_cx
+
     extra_inputs, full_fc = _build_filter_complex(
         aspect_ratio=aspect_ratio,
         target_w=target_w,
@@ -513,6 +527,7 @@ def render_clip(
         progress_bar=getattr(cfg, "progress_bar", False),
         progress_bar_color=getattr(cfg, "progress_bar_color", "#e50914"),
         progress_bar_height=getattr(cfg, "progress_bar_height", 8),
+        crop_center_x=active_crop_cx,
     )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
