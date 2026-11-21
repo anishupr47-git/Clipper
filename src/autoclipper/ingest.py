@@ -8,17 +8,17 @@ Governed by PLAN.md §6.3, MODULES.md §2.7, and FIX.md C7.
 import json
 import logging
 import os
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Any, Tuple
+
 import cv2
-from pydantic import BaseModel
 import yaml
 import yt_dlp
+from pydantic import BaseModel
 
 from autoclipper.config import Config
 from autoclipper.housekeeping import ensure_free
-from autoclipper.subtitles import fetch_subtitles_from_info
 from autoclipper.safety import (
     CircuitBreaker,
     TokenBucket,
@@ -27,6 +27,7 @@ from autoclipper.safety import (
     validate_url,
     validate_video_id,
 )
+from autoclipper.subtitles import fetch_subtitles_from_info
 
 logger = logging.getLogger(__name__)
 
