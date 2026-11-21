@@ -3,12 +3,12 @@
 Governed by PLAN.md §6.12, RENDER_PIPELINE.md §5, and DSA_REFERENCE.md.
 """
 
-from pathlib import Path
-from typing import Optional, Tuple
-import re
 import textwrap
+from pathlib import Path
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
 from autoclipper.safety import strip_emojis
 
 
@@ -32,7 +32,7 @@ def get_banner_alpha(
     return float(max(0.0, (hook_seconds - t) / fade_out_s))
 
 
-def _resolve_font(size: int, font_path: Optional[Path] = None) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+def _resolve_font(size: int, font_path: Path | None = None) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     """Resolve Montserrat ExtraBold or system bold sans-serif font."""
     candidates = []
     if font_path:
@@ -49,7 +49,7 @@ def _resolve_font(size: int, font_path: Optional[Path] = None) -> ImageFont.Imag
         if c.is_file():
             try:
                 return ImageFont.truetype(str(c), size=size)
-            except Exception:
+            except (OSError, ValueError):
                 continue
 
     try:
@@ -61,12 +61,12 @@ def _resolve_font(size: int, font_path: Optional[Path] = None) -> ImageFont.Imag
 def render_banner_pill(
     text: str,
     frame_w: int = 1080,
-    top_y: Optional[int] = None,
-    font_path: Optional[Path] = None,
+    top_y: int | None = None,
+    font_path: Path | None = None,
     max_lines: int = 2,
-    max_w: Optional[int] = None,
+    max_w: int | None = None,
     aspect_ratio: str = "9:16",
-) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     """Render an RGBA pill banner with auto-shrinking text in the top safe zone.
 
     Adapts coordinates and width to the chosen aspect ratio.
@@ -113,8 +113,8 @@ def render_banner_pill(
             dummy_img = Image.new("RGBA", (1, 1))
             draw = ImageDraw.Draw(dummy_img)
             widths = []
-            for l in lines:
-                bbox = draw.textbbox((0, 0), l, font=font)
+            for line_item in lines:
+                bbox = draw.textbbox((0, 0), line_item, font=font)
                 widths.append(bbox[2] - bbox[0])
 
             if max(widths) <= content_max_w:
@@ -130,7 +130,7 @@ def render_banner_pill(
 
     dummy_img = Image.new("RGBA", (1, 1))
     draw = ImageDraw.Draw(dummy_img)
-    line_bboxes = [draw.textbbox((0, 0), l, font=best_font) for l in best_lines]
+    line_bboxes = [draw.textbbox((0, 0), line_item, font=best_font) for line_item in best_lines]
     line_widths = [b[2] - b[0] for b in line_bboxes]
     line_heights = [b[3] - b[1] for b in line_bboxes]
 
@@ -153,11 +153,11 @@ def render_banner_pill(
     )
 
     cur_y = padding_y
-    for l_idx, l in enumerate(best_lines):
+    for l_idx, line_item in enumerate(best_lines):
         lw = line_widths[l_idx]
         lh = line_heights[l_idx]
         lx = (pill_w - lw) // 2
-        pdraw.text((lx, cur_y), l, font=best_font, fill=(255, 255, 255, 255))
+        pdraw.text((lx, cur_y), line_item, font=best_font, fill=(255, 255, 255, 255))
         cur_y += lh + line_spacing
 
     pill_rgba = np.array(pill_img, dtype=np.uint8)
@@ -217,13 +217,13 @@ def overlay_banner(
 
 def render_cta_overlay(
     text: str = "",
-    image_path: Optional[Path | str] = None,
+    image_path: Path | str | None = None,
     frame_w: int = 1080,
-    bottom_y: Optional[int] = None,
-    font_path: Optional[Path] = None,
-    max_w: Optional[int] = None,
+    bottom_y: int | None = None,
+    font_path: Path | None = None,
+    max_w: int | None = None,
     aspect_ratio: str = "9:16",
-) -> Tuple[np.ndarray, Tuple[int, int, int, int]]:
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     """Render a lower-third CTA pill or branded badge overlay in the bottom safe zone.
 
     Supports custom Call to Action text, uploaded brand logo images, or a composite of both.
@@ -231,7 +231,7 @@ def render_cta_overlay(
     Returns (rgba_image, (x, y, w, h)).
     """
     clean_text = strip_emojis(text).strip().upper() if text else ""
-    logo_img: Optional[Image.Image] = None
+    logo_img: Image.Image | None = None
 
     if aspect_ratio == "16:9":
         effective_w = frame_w if frame_w != 1080 else 1920
@@ -259,8 +259,8 @@ def render_cta_overlay(
                 aspect = raw_logo.width / max(1, raw_logo.height)
                 target_w = max(10, min(240, int(target_h * aspect)))
                 logo_img = raw_logo.resize((target_w, target_h), Image.Resampling.LANCZOS)
-            except Exception:
-                pass
+            except (OSError, ValueError):
+                logo_img = None
 
     if not clean_text and not logo_img:
         clean_text = "FOLLOW FOR MORE"
