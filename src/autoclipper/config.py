@@ -43,6 +43,17 @@ class Config(BaseSettings):
     video_encoder: str = "auto"
     encoder_preset: str = "balanced"
     llm_only_scoring: bool = False
+    scoring_weights: dict[str, float] = {
+        "llm": 0.35,
+        "heat": 0.15,
+        "energy": 0.15,
+        "peaks": 0.10,
+        "laughter": 0.10,
+        "scene_changes": 0.05,
+        "heur": 0.05,
+        "agree": 0.05,
+        "silence_penalty": 0.10,
+    }
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
