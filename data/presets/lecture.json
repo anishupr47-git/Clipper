@@ -1,0 +1,23 @@
+{
+  "name": "lecture",
+  "label": "Lecture & Educational Insight",
+  "description": "Widescreen educational preset with minimalist captions, no distracting banners, and study call-to-action.",
+  "aspect_ratio": "16:9",
+  "framing_pref": "blur",
+  "caption_style": "minimal",
+  "banner_style": "none",
+  "banner_visibility": "none",
+  "custom_banner_text": null,
+  "cta_text": "SAVE THIS STUDY NOTE",
+  "cta_visibility": "end",
+  "cta_video_mode": "append",
+  "cta_audio_mode": "mute",
+  "zoom_intensity": "off",
+  "enable_keyword_highlights": true,
+  "enable_emojis": false,
+  "progress_bar": true,
+  "progress_bar_color": "#3b82f6",
+  "progress_bar_height": 6,
+  "watermark_position": "top-right",
+  "watermark_opacity": 0.80
+}
