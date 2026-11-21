@@ -3,6 +3,8 @@
 Governed by PLAN.md §6.12, RENDER_PIPELINE.md §5, and DSA_REFERENCE.md.
 """
 
+import os
+import sys
 import textwrap
 from pathlib import Path
 
@@ -33,17 +35,40 @@ def get_banner_alpha(
 
 
 def _resolve_font(size: int, font_path: Path | None = None) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
-    """Resolve Montserrat ExtraBold or system bold sans-serif font."""
+    """Resolve Montserrat ExtraBold or system bold sans-serif font across platforms."""
     candidates = []
     if font_path:
         candidates.append(font_path)
 
+    # Bundled asset fonts first
     candidates.extend([
         Path("assets/fonts/Montserrat-ExtraBold.ttf"),
         Path("assets/fonts/Montserrat-Bold.ttf"),
-        Path("C:/Windows/Fonts/arialbd.ttf"),
-        Path("C:/Windows/Fonts/seguiui.ttf"),
     ])
+
+    # Cross-platform system font fallbacks
+    if sys.platform == "win32":
+        windir = os.environ.get("WINDIR", "C:/Windows")
+        candidates.extend([
+            Path(f"{windir}/Fonts/arialbd.ttf"),
+            Path(f"{windir}/Fonts/arial.ttf"),
+            Path(f"{windir}/Fonts/seguiui.ttf"),
+        ])
+    elif sys.platform == "darwin":
+        candidates.extend([
+            Path("/System/Library/Fonts/SFNS.ttf"),
+            Path("/System/Library/Fonts/Helvetica.ttc"),
+            Path("/Library/Fonts/Arial Bold.ttf"),
+            Path("/Library/Fonts/Arial.ttf"),
+        ])
+    else:  # Linux / POSIX
+        candidates.extend([
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            Path("/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+            Path("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
+            Path("/usr/local/share/fonts/DejaVuSans-Bold.ttf"),
+        ])
 
     for c in candidates:
         if c.is_file():
