@@ -156,10 +156,16 @@ def parse_command(prompt: str, llm: Any | None = None) -> tuple[bool, list[dict[
     raw_actions: list[dict[str, Any]] = []
 
     # Attempt LLM JSON generation if provided
-    if llm is not None and hasattr(llm, "complete"):
+    if llm is not None:
         try:
             formatted_prompt = _PROMPT_TEMPLATE.format(user_prompt=cleaned_prompt)
-            raw_response = llm.complete(formatted_prompt, json_mode=True)
+            if hasattr(llm, "generate"):
+                raw_response = llm.generate(formatted_prompt)
+            elif hasattr(llm, "complete"):
+                raw_response = llm.complete(formatted_prompt)
+            else:
+                raw_response = ""
+
             if raw_response:
                 data = json.loads(raw_response)
                 if isinstance(data, dict) and "actions" in data and isinstance(data["actions"], list):
