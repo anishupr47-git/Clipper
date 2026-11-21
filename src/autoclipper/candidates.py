@@ -10,18 +10,9 @@ import re
 from typing import Any
 from autoclipper.config import Config
 from autoclipper.llm import OllamaLLM
-from autoclipper.models import Candidate, Sentence
+from autoclipper.models import Candidate, Sentence, WEIGHTS
 
 logger = logging.getLogger(__name__)
-
-# Locked weights summing to 1.0 (PLAN.md §7.7)
-WEIGHTS = {
-    "llm": 0.45,
-    "heat": 0.20,
-    "energy": 0.15,
-    "heur": 0.10,
-    "agree": 0.10,
-}
 
 REASON_FIRST_SCHEMA = {
     "type": "object",
