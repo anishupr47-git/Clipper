@@ -10,10 +10,10 @@ import json
 import logging
 import multiprocessing as mp
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import time
+from pathlib import Path
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
