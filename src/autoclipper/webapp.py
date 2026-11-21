@@ -28,6 +28,7 @@ from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
 )
+from pydantic import BaseModel
 
 from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
@@ -552,6 +553,59 @@ async def api_meta(video_id: str) -> JSONResponse:
     async with aiofiles.open(p, encoding="utf-8") as f:
         data = json.loads(await f.read())
     return JSONResponse(data)
+
+
+class TrimRequest(BaseModel):
+    """Payload for surgical clip trim re-render."""
+
+    start: float
+    end: float
+
+
+@app.get("/api/clip/{video_id}/{idx}/waveform")
+async def api_clip_waveform(video_id: str, idx: int) -> JSONResponse:
+    """Return normalized audio waveform peaks for the clip."""
+    from autoclipper.editor import compute_waveform_peaks
+
+    cfg = _get_config()
+    p = cfg.resolved_output_dir / video_id / f"clip_{idx}.mp4"
+    if not p.is_file():
+        p = cfg.resolved_work_dir / video_id / f"clip_{idx}.mp4"
+        if not p.is_file():
+            p = cfg.resolved_work_dir / video_id / f"cut_{idx}.mp4"
+
+    if not p.is_file():
+        raise HTTPException(404, f"Clip media not found for {video_id} index {idx}")
+
+    peaks = compute_waveform_peaks(p, num_points=100, work_dir=cfg.resolved_work_dir / video_id)
+    return JSONResponse({"video_id": video_id, "idx": idx, "peaks": peaks})
+
+
+@app.post("/api/clip/{video_id}/{idx}/trim")
+async def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONResponse:
+    """Surgically trim and re-render clip without re-running upstream stages."""
+    from autoclipper.editor import trim_and_rerender_clip
+
+    cfg = _get_config()
+    try:
+        out_p = trim_and_rerender_clip(
+            video_id=video_id,
+            clip_idx=idx,
+            new_start=req.start,
+            new_end=req.end,
+            cfg=cfg,
+        )
+        return JSONResponse({
+            "ok": True,
+            "video_id": video_id,
+            "idx": idx,
+            "output_path": str(out_p),
+            "start": req.start,
+            "end": req.end,
+        })
+    except Exception as exc:
+        logger.exception("Clip trim failed for %s clip %d: %s", video_id, idx, exc)
+        raise HTTPException(500, f"Clip trim re-render failed: {exc}")
 
 
 @app.post("/api/cancel/{job_id}")
