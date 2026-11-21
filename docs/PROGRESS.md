@@ -6,14 +6,19 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Task 3.8 (Keyword and Emoji Highlighting)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
+- **Active Task:** Gate 3 Review & Sign-Off (`docs/GATE_REPORT_3.md`)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Phase 3 Complete (Tasks 3.1 → 3.8 Complete) -> Gate 3 Sign-Off
 
 ---
 
 ## Task Log
 
 ### Phase 3: Editing Experience
+- [x] **Task 3.8: Keyword and Emoji Highlighting**
+  - **Date:** 2026-11-21
+  - **Commits:** `5b8da4d`, `5eab9f4`, `9ab0bb0`, `727b0cd`, `f9938f0`
+  - **What changed:** Created curated 100-entry local emoji dictionary in `data/emojis.json` (zero cloud dependencies). Built `src/autoclipper/highlighting.py` providing `load_emoji_table`, `lookup_emoji`, and `extract_keywords_heuristic` (prioritizing emoji-mapped keywords, ALL_CAPS words, and salient content tokens while filtering stop words). Added `enable_keyword_highlights` and `enable_emojis` options to `Config` in `src/autoclipper/config.py`. Integrated dynamic keyword styling and emoji attachment into `generate_ass` in `src/autoclipper/captions.py`, fully compatible across all 5 built-in style templates (`karaoke`, `minimal`, `bold_neon`, `yellow_impact`, `news_lower3rd`) and disabled by default.
+  - **How verified:** 6 unit tests in `tests/unit/test_highlighting.py` passing in 0.12s, verifying emoji dictionary loading, heuristic keyword extraction, stop word filtering, punctuation-safe emoji lookup, ASS highlight styling, and verified compatibility across all 5 caption style templates with flags off by default. Total 337 unit tests passing.
 - [x] **Task 3.7: Rule-Based Subtle Auto Punch-In / Zoom Engine**
   - **Date:** 2026-11-21
   - **Commits:** `cabfdc2`, `6d0c768`, `93272f6`, `edb9490`, `c3d1275`, `aa956ef`
