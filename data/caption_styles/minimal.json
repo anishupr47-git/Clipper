@@ -1,0 +1,23 @@
+{
+  "name": "minimal",
+  "label": "Clean Minimalist",
+  "font_name": "Montserrat",
+  "font_size_scale": 0.85,
+  "primary_color": "&H00FFFFFF",
+  "highlight_color": "&H00E0E0E0",
+  "outline_color": "&H00111111",
+  "shadow_color": "&HA0000000",
+  "outline_width": 1.5,
+  "shadow_depth": 1.0,
+  "alignment": 2,
+  "margin_v": 150,
+  "margin_h": 40,
+  "bold": false,
+  "uppercase": false,
+  "safe_zones": {
+    "9:16": {"margin_v": 170, "margin_h": 40, "font_size": 40},
+    "16:9": {"margin_v": 75, "margin_h": 60, "font_size": 30},
+    "1:1": {"margin_v": 95, "margin_h": 50, "font_size": 34},
+    "4:5": {"margin_v": 130, "margin_h": 45, "font_size": 38}
+  }
+}
