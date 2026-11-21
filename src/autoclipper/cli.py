@@ -60,6 +60,7 @@ def run(
     debug_zones: bool = typer.Option(False, "--debug-zones", help="Overlay safe zone and face detection bounding boxes"),
     crf: int = typer.Option(18, "--crf", help="FFmpeg constant rate factor"),
     preset: str | None = typer.Option(None, "--preset", "-p", help="Brand kit preset name: podcast, gaming, interview, lecture"),
+    instruct: str | None = typer.Option(None, "--instruct", "-i", help="Natural language instruction (e.g. 'make it 9:16 vertical with yellow captions')"),
     config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Execute end-to-end pipeline: Ingest -> Transcribe -> Moment Selection -> Framing -> Render."""
@@ -77,6 +78,21 @@ def run(
             banner_style = pr.banner_style
         if not cta_text and pr.cta_text:
             cta_text = pr.cta_text
+
+    if instruct:
+        from autoclipper.commands import apply_actions_to_config, parse_command
+
+        success, actions, summary = parse_command(instruct)
+        if success:
+            console.print(f"[dim]Instruct: {summary}[/dim]")
+            cfg = apply_actions_to_config(actions, cfg)
+            aspect_ratio = getattr(cfg, "aspect_ratio", aspect_ratio)
+            caption_style = getattr(cfg, "caption_style", caption_style)
+            banner_style = getattr(cfg, "banner_style", banner_style)
+            if getattr(cfg, "cta_text", None):
+                cta_text = cfg.cta_text
+            if getattr(cfg, "top_n", None):
+                top = cfg.top_n
     console.print(f"[bold cyan]AutoClipper run initialized:[/bold cyan] {url_or_path} (top {top})")
 
     # Step 0: Startup sweep
@@ -548,6 +564,50 @@ def clip_cmd(
 
 # Aliasing 'doctor' to doctor_cmd
 app.command(name="doctor")(doctor_cmd)
+
+
+@app.command(name="instruct")
+def instruct_cmd(
+    prompt: str = typer.Argument(..., help="Plain-language video editing instruction"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Confirm and apply actions without prompting"),
+    json_output: bool = typer.Option(False, "--json", help="Output parsed actions as JSON"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Parse a plain-language video editing instruction into a validated action list."""
+    from autoclipper.commands import parse_command
+    from autoclipper.llm import OllamaLLM
+
+    cfg = load_config(config)
+    llm = None
+    try:
+        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+    except Exception:
+        pass
+
+    success, actions, summary = parse_command(prompt, llm=llm)
+
+    if json_output:
+        import json
+
+        console.print(json.dumps({"success": success, "actions": actions, "summary": summary}, indent=2))
+        return
+
+    if not success:
+        console.print(f"[bold red]{summary}[/bold red]")
+        raise typer.Exit(code=1)
+
+    console.print(f"[bold green]{summary}[/bold green]")
+    for a in actions:
+        console.print(f"  • [cyan]{a['op']}[/cyan] -> [yellow]{a.get('value', a.get('clip_id'))}[/yellow]")
+
+    if not yes:
+        confirm = typer.confirm("Apply these actions to configuration?")
+        if not confirm:
+            console.print("[dim]Actions aborted by user.[/dim]")
+            return
+
+    console.print("[bold green]Actions confirmed.[/bold green]")
+
 
 if __name__ == "__main__":
     app()
