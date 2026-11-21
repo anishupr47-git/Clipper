@@ -8,9 +8,10 @@ Governed by PLAN.md §6.14, MODULES.md §2.21, and GROWTH_LOOP.md §8.
 import csv
 import json
 import logging
-from pathlib import Path
 import shutil
+from pathlib import Path
 from typing import Any
+
 import cv2
 import numpy as np
 
@@ -44,7 +45,7 @@ def update_posts_csv(csv_path: Path | str, video_id: str, clips: list[Clip]) -> 
     if target_path.is_file():
         with open(target_path, "r", encoding="utf-8", newline="") as f:
             reader = csv.reader(f)
-            header = next(reader, None)
+            _ = next(reader, None)
             for row in reader:
                 if len(row) >= 2:
                     existing_keys.add((row[0], row[1]))
