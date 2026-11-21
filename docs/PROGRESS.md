@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Task 3.2 (Caption Editor: Inline Text & Word Timing Editing with Persistence & Undo)
+- **Active Task:** Task 3.3 (Caption Style Templates: 5 Built-in Data-Driven Styles)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 3: Editing Experience
+- [x] **Task 3.2: Caption Editor (Inline Word & Timing Editing, Persistence, Undo/Reset)**
+  - **Date:** 2026-11-21
+  - **Commits:** `9f937b1`, `71c3c2a`, `3906d33`, `ad5bbe6`
+  - **What changed:** Implemented caption editing infrastructure in `src/autoclipper/editor.py`: `save_caption_edits`, `reset_caption_edits`, and `get_clip_words`. Captions persist in sidecar `work/<video_id>/caption_edits_<idx>.json` and automatically override subtitle generation during surgical clip re-render. Added `/api/clip/{video_id}/{idx}/captions` (GET/POST) and `/api/clip/{video_id}/{idx}/captions/reset` (POST) in `src/autoclipper/webapp.py`. Enhanced `index.html` with an interactive Caption Word Editor allowing inline text and typo corrections, live re-rendering, and single-click undo/reset to original Whisper transcripts.
+  - **How verified:** 4 unit tests in `tests/unit/test_caption_editor.py` passing in 0.63s, verifying persistence across reloads, undo/reset to original transcript, verification that edited text appears in generated ASS subtitle scripts and final render, and FastAPI endpoints. Total 305 unit tests passing.
+
 - [x] **Task 3.1: Trim Handles & Surgical Clip Re-Rendering Engine**
   - **Date:** 2026-11-21
   - **Commits:** `637768c`, `821d599`, `c4a3896`, `3722ad5`
