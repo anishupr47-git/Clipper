@@ -54,6 +54,15 @@ class Config(BaseSettings):
         "agree": 0.05,
         "silence_penalty": 0.10,
     }
+    # Audio polish settings (PLAN Phase 2 Task 2.4)
+    audio_loudnorm: bool = True
+    audio_target_lufs: float = -14.0
+    audio_target_tp: float = -1.5
+    audio_target_lra: float = 11.0
+    audio_denoise: bool = False
+    audio_trim_silence: bool = False
+    audio_remove_fillers: bool = False
+
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
