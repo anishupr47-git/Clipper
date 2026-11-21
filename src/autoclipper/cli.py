@@ -303,6 +303,127 @@ def serve(
     )
 
 
+@app.command()
+def setup(
+    check: bool = typer.Option(False, "--check", help="Run probe + review only, print verdict and exit"),
+    plan: bool = typer.Option(False, "--plan", help="Run probe + review + recommendation + action plan, print checklist and exit"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Execute all automated actions without interactive prompts"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be done without changing anything"),
+    mode: str = typer.Option("balanced", "--mode", "-m", help="Override operational mode: fast, balanced, or best"),
+    json_output: bool = typer.Option(False, "--json", help="Output machine-readable JSON for scripting"),
+    offline: bool = typer.Option(False, "--offline", help="Skip network operations and print manual instructions"),
+    verify_flag: bool = typer.Option(False, "--verify", help="Run smoke verification tests on current environment"),
+) -> None:
+    """Run flagship system check, review verdict, recommendation, and guided setup."""
+    import json
+
+    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper.hardware.review import VerdictStatus
+    from autoclipper.setup import executor
+    from autoclipper.setup import plan as setup_plan
+    from autoclipper.setup import verify as setup_verify
+
+    sys_prof = profiler.profile()
+    rep = review.review(sys_prof)
+    rec = recommend.recommend(sys_prof, report=rep)
+    if mode in ("fast", "balanced", "best"):
+        rec.selected_mode = mode
+
+    if check:
+        if json_output:
+            console.print(json.dumps({"profile": sys_prof.to_dict(), "review": rep.to_dict()}, indent=2))
+        else:
+            console.print(rep.format_console())
+        if rep.overall == VerdictStatus.BLOCKING:
+            raise typer.Exit(code=1)
+        return
+
+    if verify_flag:
+        ver_res = setup_verify.verify(sys_prof, recommendation=rec, offline=offline)
+        if json_output:
+            console.print(json.dumps(ver_res.to_dict(), indent=2))
+        else:
+            console.print(ver_res.format_console())
+        if not ver_res.overall_ok:
+            raise typer.Exit(code=1)
+        return
+
+    action_plan = setup_plan.generate_plan(sys_prof, report=rep, recommendation=rec, selected_mode=rec.selected_mode)
+
+    if plan:
+        if json_output:
+            data = {
+                "profile": sys_prof.to_dict(),
+                "review": rep.to_dict(),
+                "recommendation": rec.to_dict(),
+                "plan": action_plan.to_dict(),
+            }
+            console.print(json.dumps(data, indent=2))
+        else:
+            console.print(rep.format_console())
+            console.print("")
+            console.print(rec.format_console())
+            console.print(action_plan.format_console())
+        return
+
+    if not json_output:
+        console.print(rep.format_console())
+        console.print("")
+        console.print(rec.format_console())
+        console.print(action_plan.format_console())
+
+    exec_runner = executor.SetupExecutor(dry_run=dry_run, auto_yes=yes, offline=offline)
+    results = exec_runner.execute_plan(action_plan)
+
+    if json_output:
+        console.print(json.dumps({"results": [r.to_dict() for r in results]}, indent=2))
+    else:
+        console.print("\n[bold green]Setup execution finished.[/bold green]")
+
+
+@app.command()
+def diag(
+    output_file: Path | None = typer.Option(None, "--output", "-o", help="Custom output path for diagnostic report"),
+    json_output: bool = typer.Option(False, "--json", help="Output diagnostic JSON to stdout"),
+) -> None:
+    """Generate a sanitized system diagnostic bundle for bug reporting."""
+    import json
+    import re
+    import time
+
+    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper.setup import plan as setup_plan
+
+    sys_prof = profiler.profile()
+    rep = review.review(sys_prof)
+    rec = recommend.recommend(sys_prof, report=rep)
+    action_plan = setup_plan.generate_plan(sys_prof, report=rep, recommendation=rec)
+
+    raw_data = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "profile": sys_prof.to_dict(),
+        "review": rep.to_dict(),
+        "recommendation": rec.to_dict(),
+        "plan": action_plan.to_dict(),
+    }
+
+    raw_json = json.dumps(raw_data, indent=2)
+    sanitized = re.sub(r"[A-Za-z]:[\\/]Users[\\/][^\"\\/,]+", "<USER_DIR>", raw_json)
+    sanitized = re.sub(r"/(?:home|Users)/[^\"/,]+", "<USER_DIR>", sanitized)
+
+    if json_output:
+        console.print(sanitized)
+        return
+
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    out_path = output_file or (Path("logs") / f"diag_{ts}.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(sanitized, encoding="utf-8")
+
+    console.print(f"[bold green]Sanitized diagnostic report saved to:[/bold green] {out_path}")
+    console.print("[dim]Sensitive paths, usernames, and URLs have been stripped.[/dim]")
+
+
 # Aliasing 'doctor' to doctor_cmd
 app.command(name="doctor")(doctor_cmd)
 
