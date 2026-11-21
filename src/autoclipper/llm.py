@@ -25,7 +25,7 @@ class OllamaLLM:
         model: str = "qwen2.5:14b",
         base_url: str = "http://127.0.0.1:11434",
         num_ctx: int = 8192,
-        timeout_s: float = 120.0,
+        timeout_s: float = 300.0,
     ) -> None:
         self.model = model
         self.base_url = base_url.rstrip("/")
