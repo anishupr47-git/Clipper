@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
-- **Active Task:** Task 1.6 (Smoke Verification & Calibration)
+- **Active Task:** Task 1.7 (Wizard Surfaces: CLI & Web UI)
 - **Gate Status:** Gate 0 Passed -> Proceeding to Gate 1A
 
 ---
@@ -44,8 +44,14 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
   - **What changed:** Built `src/autoclipper/setup/executor.py` implementing consent-first runner with `confirm_fn`, allowlisted HTTPS host validation, streaming download with atomic `.part` renaming and SHA-256 verification, safe subprocess execution, dry-run mode (`--dry-run`), and offline mode (`--offline`).
   - **How verified:** 7 unit tests in `tests/unit/test_setup_executor.py` passing in 0.06s.
 
-- [ ] **Task 1.6: Smoke Verification & Calibration (`setup/verify.py`)**
-  - **What's left:** Create `src/autoclipper/setup/verify.py` with fast synthetic tests for FFmpeg libass/encoder, Whisper ASR, LLM-JSON inference + VRAM unload, and OpenCV YuNet face detection.
+- [x] **Task 1.6: Smoke Verification & Calibration (`setup/verify.py`)**
+  - **Date:** 2026-11-21
+  - **Commits:** `5283160`, `961cd5d`, `2e2698a`
+  - **What changed:** Implemented `src/autoclipper/setup/verify.py` performing rapid synthetic smoke tests for hardware video encoding with automatic fallback to `libx264`, libass animated subtitles burn-in, synthetic 16kHz mono audio generation for Whisper ASR, Ollama structured JSON inference with instant VRAM unload (`keep_alive=0`), and OpenCV YuNet face detection. Measured and persisted throughput benchmarks to `data/calibration.json`.
+  - **How verified:** 6 unit tests in `tests/unit/test_setup_verify.py` passing in 0.17s.
+
+- [ ] **Task 1.7: Wizard Surfaces (CLI & Web UI)**
+  - **What's left:** Integrate `autoclipper setup` and `autoclipper diag` subcommands into `src/autoclipper/cli.py`, add setup endpoints and web page in `src/autoclipper/webapp.py` and `templates/index.html`.
 
 ### Phase 0: Audit & Foundation
 - [x] **Task 0.1: Codebase Audit (`docs/AUDIT.md`)**
