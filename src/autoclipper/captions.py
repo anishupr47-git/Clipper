@@ -7,6 +7,7 @@ Governed by PLAN.md §6.11 and RENDER_PIPELINE.md §4.
 
 import logging
 from pathlib import Path
+
 from autoclipper.models import Word
 from autoclipper.safety import ass_escape
 
