@@ -3,10 +3,11 @@
 Governed by PLAN.md §6.15, EXECUTION.md Phase 3, and GROWTH_LOOP.md.
 """
 
-from pathlib import Path
 import json
 import logging
+from pathlib import Path
 from typing import Any
+
 from rich.console import Console
 from rich.table import Table
 
