@@ -608,6 +608,104 @@ async def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONRespon
         raise HTTPException(500, f"Clip trim re-render failed: {exc}")
 
 
+class CaptionWordItem(BaseModel):
+    w: str
+    s: float
+    e: float
+
+
+class CaptionEditRequest(BaseModel):
+    words: list[CaptionWordItem]
+
+
+@app.get("/api/clip/{video_id}/{idx}/captions")
+async def api_clip_captions(video_id: str, idx: int) -> JSONResponse:
+    """Return word-level tokens for caption editor and indicates if user edits exist."""
+    from autoclipper.editor import get_clip_words
+
+    cfg = _get_config()
+    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    start_t, end_t = None, None
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if idx < len(mdata):
+                start_t = float(mdata[idx].get("start", 0.0))
+                end_t = float(mdata[idx].get("end", 30.0))
+        except Exception:
+            pass
+
+    words, is_edited = get_clip_words(video_id, idx, cfg=cfg, clip_start=start_t, clip_end=end_t)
+    return JSONResponse({
+        "video_id": video_id,
+        "idx": idx,
+        "is_edited": is_edited,
+        "words": [w.model_dump() for w in words],
+    })
+
+
+@app.post("/api/clip/{video_id}/{idx}/captions")
+async def api_clip_save_captions(video_id: str, idx: int, req: CaptionEditRequest) -> JSONResponse:
+    """Save caption edits and re-render clip with edited subtitle text."""
+    from autoclipper.editor import save_caption_edits, trim_and_rerender_clip
+    from autoclipper.models import Word
+
+    cfg = _get_config()
+    words = [Word(w=item.w, s=item.s, e=item.e) for item in req.words]
+    save_caption_edits(video_id, idx, words, cfg=cfg)
+
+    # Re-render with new captions
+    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    start_t, end_t = 0.0, 30.0
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if idx < len(mdata):
+                start_t = float(mdata[idx].get("start", 0.0))
+                end_t = float(mdata[idx].get("end", 30.0))
+        except Exception:
+            pass
+
+    out_p = trim_and_rerender_clip(
+        video_id=video_id,
+        clip_idx=idx,
+        new_start=start_t,
+        new_end=end_t,
+        cfg=cfg,
+        custom_words=words,
+    )
+    return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
+
+
+@app.post("/api/clip/{video_id}/{idx}/captions/reset")
+async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
+    """Reset caption edits back to original transcript and re-render clip."""
+    from autoclipper.editor import reset_caption_edits, trim_and_rerender_clip
+
+    cfg = _get_config()
+    reset_caption_edits(video_id, idx, cfg=cfg)
+
+    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    start_t, end_t = 0.0, 30.0
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if idx < len(mdata):
+                start_t = float(mdata[idx].get("start", 0.0))
+                end_t = float(mdata[idx].get("end", 30.0))
+        except Exception:
+            pass
+
+    out_p = trim_and_rerender_clip(
+        video_id=video_id,
+        clip_idx=idx,
+        new_start=start_t,
+        new_end=end_t,
+        cfg=cfg,
+    )
+    return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
+
+
 @app.post("/api/cancel/{job_id}")
 async def api_cancel(job_id: str) -> JSONResponse:
     """Cancel a running pipeline job."""
