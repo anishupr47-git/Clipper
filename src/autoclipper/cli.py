@@ -139,7 +139,7 @@ def run(
 
     # Step 5: Moment candidate extraction & multi-modal fusion
     console.print(f"[dim]Step 5: Extracting moments via {cfg.model}...[/dim]")
-    llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+    llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
     try:
         candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
         # Stage 4.5: Multi-modal signal fusion
@@ -595,7 +595,7 @@ def instruct_cmd(
     cfg = load_config(config)
     llm = None
     try:
-        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
     except Exception:
         pass
 
