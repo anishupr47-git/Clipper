@@ -1,0 +1,23 @@
+{
+  "name": "yellow_impact",
+  "label": "Viral Yellow Impact",
+  "font_name": "Montserrat ExtraBold",
+  "font_size_scale": 1.15,
+  "primary_color": "&H0000D4FF",
+  "highlight_color": "&H00FFFFFF",
+  "outline_color": "&H00000000",
+  "shadow_color": "&H90000000",
+  "outline_width": 4.0,
+  "shadow_depth": 2.5,
+  "alignment": 2,
+  "margin_v": 180,
+  "margin_h": 40,
+  "bold": true,
+  "uppercase": true,
+  "safe_zones": {
+    "9:16": {"margin_v": 200, "margin_h": 40, "font_size": 54},
+    "16:9": {"margin_v": 95, "margin_h": 60, "font_size": 42},
+    "1:1": {"margin_v": 115, "margin_h": 50, "font_size": 46},
+    "4:5": {"margin_v": 155, "margin_h": 45, "font_size": 50}
+  }
+}
