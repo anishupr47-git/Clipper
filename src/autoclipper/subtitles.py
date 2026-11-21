@@ -1,20 +1,177 @@
-"""Subtitle export module for AutoClipper.
+"""YouTube, WebVTT subtitle parser, and subtitle multi-format exporter for AutoClipper.
 
-Generates standard subtitle tracks in SubRip (.srt), WebVTT (.vtt), and
-Advanced SubStation Alpha (.ass) formats from word timestamps.
+Extracts word-level timestamps from YouTube json3 timedtext or WebVTT files,
+and exports subtitle tracks in SubRip (.srt), WebVTT (.vtt), and ASS (.ass) formats.
 
-Governed by PLAN.md §4.3 and Phase 3 Task 3.4.
+Governed by PLAN.md §6.4, MODULES.md §2.8, and Phase 3 Task 3.4.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
+from typing import Any
+
+import httpx
 
 from autoclipper.captions import generate_ass
 from autoclipper.models import Word
 
 logger = logging.getLogger(__name__)
+
+
+def parse_json3_timedtext(data: dict[str, Any]) -> list[Word]:
+    """Parse YouTube timedtext json3 format into a list of Word tokens."""
+    words: list[Word] = []
+    events = data.get("events", [])
+
+    for ev in events:
+        t_start_ms = ev.get("tStartMs")
+        if t_start_ms is None:
+            continue
+        d_dur_ms = ev.get("dDurationMs", 0)
+        base_s = float(t_start_ms) / 1000.0
+        dur_s = float(d_dur_ms) / 1000.0
+        event_end_s = base_s + max(0.2, dur_s)
+
+        segs = ev.get("segs", [])
+        if not segs:
+            continue
+
+        # Extract tokens from segs
+        seg_tokens: list[tuple[str, float]] = []
+        for s in segs:
+            raw_text = s.get("utf8", "")
+            # Filter zero-width, non-breaking spaces and newline markers
+            clean_text = raw_text.replace("\u200b", "").replace("\n", " ").strip()
+            if not clean_text:
+                continue
+
+            t_offset_ms = s.get("tOffsetMs", 0)
+            token_s = base_s + (float(t_offset_ms) / 1000.0)
+            seg_tokens.append((clean_text, token_s))
+
+        if not seg_tokens:
+            continue
+
+        # Distribute token end timestamps
+        for idx, (tok_text, tok_start) in enumerate(seg_tokens):
+            if idx + 1 < len(seg_tokens):
+                tok_end = seg_tokens[idx + 1][1]
+            else:
+                tok_end = event_end_s
+
+            # Guard duration sanity
+            dur = max(0.05, tok_end - tok_start)
+            tok_end = tok_start + min(dur, 2.5)
+
+            words.append(Word(w=tok_text, s=round(tok_start, 3), e=round(tok_end, 3)))
+
+    return words
+
+
+def parse_vtt_timestamps(vtt_text: str) -> list[Word]:
+    """Parse WebVTT file cues into word-level tokens using linear interpolation."""
+    words: list[Word] = []
+    timecode_pattern = re.compile(
+        r"(?:(\d{1,2}):)?(\d{2}):(\d{2})\.(\d{3})\s*-->\s*(?:(\d{1,2}):)?(\d{2}):(\d{2})\.(\d{3})"
+    )
+
+    lines = vtt_text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        m = timecode_pattern.search(line)
+        if m:
+            # Parse start and end seconds
+            h1, m1, s1, ms1 = m.group(1), m.group(2), m.group(3), m.group(4)
+            h2, m2, s2, ms2 = m.group(5), m.group(6), m.group(7), m.group(8)
+
+            t0 = (int(h1 or 0) * 3600) + (int(m1) * 60) + int(s1) + (int(ms1) / 1000.0)
+            t1 = (int(h2 or 0) * 3600) + (int(m2) * 60) + int(s2) + (int(ms2) / 1000.0)
+
+            # Read text lines until empty line
+            text_lines = []
+            i += 1
+            while i < len(lines) and lines[i].strip() and not timecode_pattern.search(lines[i]):
+                clean_line = re.sub(r"<[^>]+>", "", lines[i].strip())
+                if clean_line and not clean_line.startswith("WEBVTT") and not clean_line.startswith("NOTE"):
+                    text_lines.append(clean_line)
+                i += 1
+
+            full_text = " ".join(text_lines).strip()
+            full_text = re.sub(r"\[[^\]]*\]|\([^\)]*\)", "", full_text).strip()
+            sub_words = full_text.split()
+            if sub_words and t1 > t0:
+                step = (t1 - t0) / len(sub_words)
+                for idx, sw in enumerate(sub_words):
+                    ws = t0 + (idx * step)
+                    we = ws + step
+                    words.append(Word(w=sw, s=round(ws, 3), e=round(we, 3)))
+            continue
+        i += 1
+
+    return words
+
+
+def fetch_subtitles_from_info(info: dict[str, Any]) -> list[Word] | None:
+    """Attempt to extract and parse English subtitles directly from yt-dlp info metadata."""
+    sub_dict = info.get("subtitles") or {}
+    auto_dict = info.get("automatic_captions") or {}
+
+    en_candidates = (
+        sub_dict.get("en")
+        or sub_dict.get("en-US")
+        or auto_dict.get("en")
+        or auto_dict.get("en-US")
+        or []
+    )
+
+    if not en_candidates:
+        return None
+
+    # Priority 1: json3 format (has segment-level offsets)
+    json3_entry = next((s for s in en_candidates if s.get("ext") == "json3"), None)
+    if json3_entry and json3_entry.get("url"):
+        try:
+            resp = httpx.get(
+                json3_entry["url"],
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                words = parse_json3_timedtext(data)
+                if words:
+                    logger.info("Successfully parsed %d words from YouTube json3 subtitles", len(words))
+                    return words
+        except Exception as exc:
+            logger.warning("Failed to fetch/parse json3 subtitles: %s", exc)
+
+    # Priority 2: vtt format
+    vtt_entry = next((s for s in en_candidates if s.get("ext") == "vtt"), None)
+    if vtt_entry and vtt_entry.get("url"):
+        try:
+            resp = httpx.get(
+                vtt_entry["url"],
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                timeout=15.0,
+                follow_redirects=True,
+            )
+            if resp.status_code == 200:
+                words = parse_vtt_timestamps(resp.text)
+                if words:
+                    logger.info("Successfully parsed %d words from YouTube WebVTT subtitles", len(words))
+                    return words
+        except Exception as exc:
+            logger.warning("Failed to fetch/parse WebVTT subtitles: %s", exc)
+
+    return None
+
+
+# ── Exporters (Task 3.4) ────────────────────────────────────────────────────
 
 
 def format_srt_time(seconds: float) -> str:
