@@ -437,6 +437,101 @@ def diag(
     console.print("[dim]Sensitive paths, usernames, and URLs have been stripped.[/dim]")
 
 
+@app.command(name="clip")
+def clip_cmd(
+    source: str = typer.Argument(..., help="YouTube URL or local video path"),
+    start: float = typer.Option(..., "--start", "-s", help="Start timestamp in seconds"),
+    end: float = typer.Option(..., "--end", "-e", help="End timestamp in seconds"),
+    title: str = typer.Option("Manual Clip", "--title", "-t", help="Clip title"),
+    style: str = typer.Option("karaoke", "--style", help="Caption style template"),
+    aspect_ratio: str = typer.Option("9:16", "--aspect", "-a", help="Target aspect ratio"),
+    export_subs: bool = typer.Option(True, "--export-subs", help="Export SRT and VTT subtitles alongside MP4"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Manually clip video by start/end timestamps with framing, subtitles, and metadata."""
+    from autoclipper.captions import generate_ass
+    from autoclipper.cut import cut_segment
+    from autoclipper.ingest import ingest
+    from autoclipper.models import Candidate, Clip, Meta
+    from autoclipper.package import package_clips
+    from autoclipper.render import render_clip
+    from autoclipper.subtitles import export_srt, export_vtt
+    from autoclipper.track import plan
+    from autoclipper.transcribe import transcribe
+
+    if end <= start:
+        console.print("[red]Error: End timestamp must be greater than start timestamp.[/red]")
+        raise typer.Exit(1)
+
+    cfg = load_config(config)
+    console.print(f"[bold red]AutoClipper Manual Clip[/bold red]: {source} ({start:.1f}s – {end:.1f}s)")
+
+    ingested = ingest(source, cfg, unlisted_ok=True)
+    video_id = ingested.video_id
+    work_dir = cfg.resolved_work_dir / video_id
+    out_dir = cfg.resolved_output_dir / video_id
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    words = ingested.subtitles or transcribe(ingested.source_path, work_dir, cfg)
+
+    cand = Candidate(start=start, end=end, text=title, reason="Manual clip selection", llm=1.0)
+    cut_file = cut_segment(
+        source_path=ingested.source_path,
+        work_dir=work_dir,
+        candidate=cand,
+        clip_idx=0,
+        source_duration=ingested.duration,
+        source_url=ingested.source_url if ingested.is_remote else None,
+        words=words if words else None,
+    )
+
+    frame_plan = plan(cut_file, cfg)
+    ass_file = generate_ass(
+        words=words,
+        t0=max(0.0, start - 0.15),
+        out_path=work_dir / "captions_0.ass",
+        aspect_ratio=aspect_ratio,
+        style=style,
+    )
+
+    clip_out = out_dir / "clip_0.mp4"
+    clip_dur = round(end - start, 1)
+    render_clip(
+        cut_path=cut_file,
+        ass_path=ass_file,
+        out_path=clip_out,
+        cfg=cfg,
+        plan=frame_plan,
+        clip_duration=clip_dur,
+        aspect_ratio=aspect_ratio,
+    )
+
+    if export_subs and words:
+        export_srt(words, out_path=out_dir / "clip_0.srt", t0=max(0.0, start - 0.15))
+        export_vtt(words, out_path=out_dir / "clip_0.vtt", t0=max(0.0, start - 0.15))
+        console.print("[dim]Subtitles exported to clip_0.srt and clip_0.vtt[/dim]")
+
+    meta = Meta(
+        hook=title[:60],
+        title=title,
+        pinned_comment="Created with AutoClipper",
+        hashtags=["#clip", "#viral"],
+    )
+    clip_obj = Clip(
+        id="clip_0",
+        source_id=video_id,
+        start=start,
+        end=end,
+        meta=meta,
+        framing="TRACK",
+        score=1.0,
+        reason="Manual selection",
+    )
+    package_clips(video_id, [clip_obj], [clip_out], cfg)
+    console.print(f"[bold green]Successfully generated manual clip:[/bold green] {clip_out}")
+
+
 # Aliasing 'doctor' to doctor_cmd
 app.command(name="doctor")(doctor_cmd)
 
