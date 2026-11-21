@@ -485,8 +485,22 @@ function createClipCards(count) {
             <span id="trim-status-${i}" style="font-size:10px;color:#aaa;"></span>
           </div>
         </div>
+        <div class="clip-caption-editor-box" id="caption-editor-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:#181818;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Caption Word Editor</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" id="reset-captions-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetCaptions(${i})">Reset</button>
+              <button class="btn-sm red" id="save-captions-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="saveCaptions(${i})">Save & Re-render</button>
+            </div>
+          </div>
+          <textarea id="caption-edit-area-${i}" style="width:100%;height:65px;background:#111;border:1px solid #333;color:#fff;font-size:11px;padding:4px;border-radius:3px;resize:vertical;" placeholder="Loading words..."></textarea>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span id="caption-edit-status-${i}" style="font-size:10px;color:#888;">Edit words or typos; changes persist into the final render.</span>
+          </div>
+        </div>
         <div class="clip-actions">
           <button class="btn-sm" onclick="toggleTrimEditor(${i})">Trim</button>
+          <button class="btn-sm" onclick="toggleCaptionEditor(${i})">Edit Captions</button>
           <button class="btn-sm" onclick="copyCaption(${i})">Copy Caption</button>
           <button class="btn-sm" onclick="copyMeta(${i})">Copy All Meta</button>
           <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none" download>Download</a>
@@ -920,6 +934,145 @@ async function applyTrim(i) {
     if (statusEl) statusEl.textContent = 'Error: ' + err.message;
     btn.disabled = false;
     btn.textContent = 'Retry';
+  }
+}
+
+// ── Interactive Caption Editor ───────────────────────────────────────────
+const clipWordsCache = {};
+
+async function toggleCaptionEditor(i) {
+  const box = document.getElementById(`caption-editor-box-${i}`);
+  if (!box) return;
+  const isOpening = box.style.display === 'none' || box.style.display === '';
+  box.style.display = isOpening ? 'flex' : 'none';
+
+  if (isOpening && videoId) {
+    const area = document.getElementById(`caption-edit-area-${i}`);
+    const statusEl = document.getElementById(`caption-edit-status-${i}`);
+    if (area) area.value = 'Loading words...';
+    try {
+      const res = await fetch(`/api/clip/${videoId}/${i}/captions`);
+      if (res.ok) {
+        const data = await res.json();
+        clipWordsCache[i] = data.words || [];
+        if (area) {
+          area.value = (data.words || []).map(w => w.w).join(' ');
+        }
+        if (statusEl) {
+          statusEl.textContent = data.is_edited ? 'Active: custom edits applied.' : 'Original transcript loaded. Edit and save to re-render.';
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load captions', e);
+      if (area) area.value = 'Error loading words.';
+    }
+  }
+}
+
+async function saveCaptions(i) {
+  const area = document.getElementById(`caption-edit-area-${i}`);
+  const btn = document.getElementById(`save-captions-btn-${i}`);
+  const statusEl = document.getElementById(`caption-edit-status-${i}`);
+  if (!area || !btn) return;
+
+  const text = area.value.trim();
+  if (!text) {
+    if (statusEl) statusEl.textContent = 'Cannot save empty captions.';
+    return;
+  }
+
+  const origWords = clipWordsCache[i] || [];
+  const tokens = text.split(/\s+/);
+  let wordsPayload = [];
+
+  if (origWords.length > 0 && tokens.length === origWords.length) {
+    // Exact word replacement matching original timestamps
+    wordsPayload = tokens.map((token, idx) => ({
+      w: token,
+      s: origWords[idx].s,
+      e: origWords[idx].e,
+    }));
+  } else {
+    // Proportional timing reconstruction across original bounds
+    const start_t = origWords.length > 0 ? origWords[0].s : 0.0;
+    const end_t = origWords.length > 0 ? origWords[origWords.length - 1].e : 30.0;
+    const dur_per_token = Math.max(0.15, (end_t - start_t) / Math.max(1, tokens.length));
+    wordsPayload = tokens.map((token, idx) => ({
+      w: token,
+      s: Number((start_t + idx * dur_per_token).toFixed(2)),
+      e: Number((start_t + (idx + 1) * dur_per_token).toFixed(2)),
+    }));
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+  if (statusEl) statusEl.textContent = 'Re-rendering clip with edited captions...';
+
+  try {
+    const res = await fetch(`/api/clip/${videoId}/${i}/captions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ words: wordsPayload }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      clipWordsCache[i] = wordsPayload;
+      btn.textContent = 'Done!';
+      if (statusEl) statusEl.textContent = 'Captions updated & burned into video!';
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const video = card.querySelector('video');
+        if (video) {
+          video.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          video.load();
+        }
+      }
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = 'Save & Re-render';
+      }, 2500);
+    } else {
+      throw new Error(data.detail || 'Failed to save captions');
+    }
+  } catch (err) {
+    console.error('Save captions error', err);
+    if (statusEl) statusEl.textContent = 'Error: ' + err.message;
+    btn.disabled = false;
+    btn.textContent = 'Retry';
+  }
+}
+
+async function resetCaptions(i) {
+  const btn = document.getElementById(`reset-captions-btn-${i}`);
+  const area = document.getElementById(`caption-edit-area-${i}`);
+  const statusEl = document.getElementById(`caption-edit-status-${i}`);
+  if (!confirm('Reset captions to original Whisper transcript?')) return;
+
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Resetting to original transcript...';
+
+  try {
+    const res = await fetch(`/api/clip/${videoId}/${i}/captions/reset`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (statusEl) statusEl.textContent = 'Reset complete! Re-rendering...';
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const video = card.querySelector('video');
+        if (video) {
+          video.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          video.load();
+        }
+      }
+      // Reload words
+      delete clipWordsCache[i];
+      await toggleCaptionEditor(i);
+      await toggleCaptionEditor(i); // re-open with fresh words
+    }
+  } catch (e) {
+    if (statusEl) statusEl.textContent = 'Reset error: ' + e.message;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
