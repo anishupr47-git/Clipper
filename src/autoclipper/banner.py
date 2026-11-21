@@ -9,16 +9,7 @@ import re
 import textwrap
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-
-
-def _strip_emojis(text: str) -> str:
-    """Strip emojis and high surrogate Unicode characters from text."""
-    # Remove emoji ranges
-    emoji_pattern = re.compile(
-        r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe00-\ufe0f]",
-        flags=re.UNICODE,
-    )
-    return emoji_pattern.sub("", text)
+from autoclipper.safety import strip_emojis
 
 
 def get_banner_alpha(
@@ -81,7 +72,7 @@ def render_banner_pill(
     Adapts coordinates and width to the chosen aspect ratio.
     Returns (pill_rgba, (x, y, w, h)).
     """
-    clean_text = _strip_emojis(text).strip().upper()
+    clean_text = strip_emojis(text).strip().upper()
     if not clean_text:
         clean_text = "WATCH THIS"
 
@@ -239,7 +230,7 @@ def render_cta_overlay(
     Adapts coordinates to aspect ratio.
     Returns (rgba_image, (x, y, w, h)).
     """
-    clean_text = _strip_emojis(text).strip().upper() if text else ""
+    clean_text = strip_emojis(text).strip().upper() if text else ""
     logo_img: Optional[Image.Image] = None
 
     if aspect_ratio == "16:9":
