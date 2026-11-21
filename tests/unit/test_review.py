@@ -54,6 +54,35 @@ def test_load_and_save_clip_metadata(tmp_path: Path):
     assert reloaded[0]["meta"]["title"] == "Updated Title"
 
 
+def test_load_and_save_flat_clip_metadata(tmp_path: Path):
+    """Verify loading flat metadata package produced by package.py."""
+    out_dir = tmp_path / "dQw4w9WgXcQ_flat"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    meta_file = out_dir / "upload_metadata.json"
+    flat_data = [
+        {
+            "clip_id": "clip_0",
+            "title": "Flat Title",
+            "caption": "Flat Caption",
+            "hook": "FLAT HOOK",
+            "pinned_comment": "Flat Comment",
+            "hashtags": ["#flat", "#test"],
+        }
+    ]
+    meta_file.write_text(json.dumps(flat_data), encoding="utf-8")
+
+    loaded = load_clip_metadata(out_dir)
+    assert len(loaded) == 1
+    assert loaded[0]["hook"] == "FLAT HOOK"
+    assert loaded[0]["clip_id"] == "clip_0"
+
+    from autoclipper.review import launch_review_ui
+    from autoclipper.config import Config
+    # Verify launch_review_ui renders console table without error
+    launch_review_ui("dQw4w9WgXcQ_flat", Config(output_dir=str(tmp_path)))
+
+
 def test_build_review_blocks_without_gradio(tmp_path: Path):
     """Verify clean handling when Gradio is imported or mocked."""
     out_dir = tmp_path / "dQw4w9WgXcQ"
