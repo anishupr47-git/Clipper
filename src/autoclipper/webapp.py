@@ -714,6 +714,82 @@ class CaptionStyleRequest(BaseModel):
     style: str
 
 
+class ReframeRequest(BaseModel):
+    cx: float
+    mode: str = "TRACK"
+
+
+@app.get("/api/clip/{video_id}/{idx}/reframe")
+async def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
+    """Retrieve current crop center reframe override for clip if active."""
+    from autoclipper.editor import get_reframe_override
+
+    cfg = _get_config()
+    override = get_reframe_override(video_id, idx, cfg=cfg)
+    return JSONResponse({
+        "video_id": video_id,
+        "idx": idx,
+        "has_override": override is not None,
+        "cx": override.get("cx", 0.5) if override else 0.5,
+        "mode": override.get("mode", "TRACK") if override else "TRACK",
+    })
+
+
+@app.post("/api/clip/{video_id}/{idx}/reframe")
+async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSONResponse:
+    """Reframe clip crop center and re-render only that clip."""
+    from autoclipper.editor import reframe_and_rerender_clip
+
+    cfg = _get_config()
+    try:
+        out_p = reframe_and_rerender_clip(
+            video_id=video_id,
+            clip_idx=idx,
+            cx=req.cx,
+            mode=req.mode,
+            cfg=cfg,
+        )
+        return JSONResponse({
+            "ok": True,
+            "video_id": video_id,
+            "idx": idx,
+            "cx": req.cx,
+            "output_path": str(out_p),
+        })
+    except Exception as exc:
+        logger.exception("Manual reframe failed for %s clip %d: %s", video_id, idx, exc)
+        raise HTTPException(500, f"Manual reframe failed: {exc}")
+
+
+@app.post("/api/clip/{video_id}/{idx}/reframe/reset")
+async def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
+    """Reset crop center reframe override back to automated face tracking."""
+    from autoclipper.editor import reset_reframe_override, trim_and_rerender_clip
+
+    cfg = _get_config()
+    reset_reframe_override(video_id, idx, cfg=cfg)
+
+    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    start_t, end_t = 0.0, 30.0
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if idx < len(mdata):
+                start_t = float(mdata[idx].get("start", 0.0))
+                end_t = float(mdata[idx].get("end", 30.0))
+        except Exception:
+            pass
+
+    out_p = trim_and_rerender_clip(
+        video_id=video_id,
+        clip_idx=idx,
+        new_start=start_t,
+        new_end=end_t,
+        cfg=cfg,
+    )
+    return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
+
+
 @app.get("/api/caption-styles")
 async def api_caption_styles() -> JSONResponse:
     """Return available built-in and custom caption style templates."""
