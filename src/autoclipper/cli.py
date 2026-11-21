@@ -3,57 +3,28 @@
 Governed by PLAN.md §6.15 and EXECUTION.md Phase 1.
 """
 
-import importlib
 from pathlib import Path
-from typing import Optional, Any
 import typer
 from rich.console import Console
 
+from autoclipper import doctor, housekeeping
+from autoclipper.candidates import extract_candidates
+from autoclipper.captions import generate_ass
 from autoclipper.config import load_config
-
-# Lazy-loaded module registry for instant CLI startup (eliminates heavy ML imports on --help/doctor/stats)
-_LAZY_IMPORTS: dict[str, str] = {
-    "doctor": "autoclipper.doctor",
-    "housekeeping": "autoclipper.housekeeping",
-    "validate_video_id": "autoclipper.safety",
-    "ingest": "autoclipper.ingest",
-    "peaks": "autoclipper.heatmap",
-    "transcribe": "autoclipper.transcribe",
-    "build_sentences": "autoclipper.textindex",
-    "OllamaLLM": "autoclipper.llm",
-    "extract_candidates": "autoclipper.candidates",
-    "add_features": "autoclipper.features",
-    "rerank": "autoclipper.rerank",
-    "make_meta": "autoclipper.hooks",
-    "plan": "autoclipper.track",
-    "render_banner_pill": "autoclipper.banner",
-    "cut_segment": "autoclipper.cut",
-    "generate_ass": "autoclipper.captions",
-    "render_clip": "autoclipper.render",
-    "package_clips": "autoclipper.package",
-    "Clip": "autoclipper.models",
-    "Meta": "autoclipper.models",
-    "FramePlan": "autoclipper.models",
-}
-
-
-def __getattr__(name: str) -> Any:
-    """Dynamically import heavy pipeline symbols on first access (PEP 562)."""
-    if name in _LAZY_IMPORTS:
-        mod_name = _LAZY_IMPORTS[name]
-        mod = importlib.import_module(mod_name)
-        val = getattr(mod, name) if hasattr(mod, name) else mod
-        globals()[name] = val
-        return val
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def _ensure_imported(*names: str) -> None:
-    """Ensure lazy symbols are populated in module globals for direct function scope access."""
-    for name in names:
-        if name not in globals():
-            __getattr__(name)
-
+from autoclipper.cut import cut_segment
+from autoclipper.features import add_features
+from autoclipper.heatmap import peaks
+from autoclipper.hooks import make_meta
+from autoclipper.ingest import ingest
+from autoclipper.llm import OllamaLLM
+from autoclipper.models import Clip, FramePlan, Meta
+from autoclipper.package import package_clips
+from autoclipper.render import render_clip
+from autoclipper.rerank import rerank
+from autoclipper.safety import validate_video_id
+from autoclipper.textindex import build_sentences
+from autoclipper.track import plan
+from autoclipper.transcribe import transcribe
 
 app = typer.Typer(
     name="autoclipper",
@@ -65,10 +36,9 @@ console = Console()
 
 @app.command()
 def doctor_cmd(
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Run pre-flight environment diagnostics."""
-    _ensure_imported("doctor")
     cfg = load_config(config)
     success = doctor.diagnose(cfg)
     if not success:
@@ -83,34 +53,14 @@ def run(
     caption_style: str = typer.Option("karaoke", "--captions", help="Subtitles style: karaoke or none"),
     banner_style: str = typer.Option("enabled", "--banner", help="Banner style: enabled or none"),
     cta_text: str = typer.Option("", "--cta-text", help="Call to action text overlay"),
-    cta_video: Optional[Path] = typer.Option(None, "--cta-video", help="Path to CTA video (.mp4)"),
-    source: Optional[str] = typer.Option(None, "--source", "-s", help="Source creator name for local file attribution"),
+    cta_video: Path | None = typer.Option(None, "--cta-video", help="Path to CTA video (.mp4)"),
+    source: str | None = typer.Option(None, "--source", "-s", help="Source creator name for local file attribution"),
     unlisted_ok: bool = typer.Option(False, "--unlisted-ok", help="Allow processing unlisted creator content for local testing"),
     debug_zones: bool = typer.Option(False, "--debug-zones", help="Overlay safe zone and face detection bounding boxes"),
     crf: int = typer.Option(18, "--crf", help="FFmpeg constant rate factor"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Execute end-to-end pipeline: Ingest -> Transcribe -> Moment Selection -> Framing -> Render."""
-    _ensure_imported(
-        "housekeeping",
-        "ingest",
-        "peaks",
-        "transcribe",
-        "build_sentences",
-        "OllamaLLM",
-        "extract_candidates",
-        "add_features",
-        "rerank",
-        "make_meta",
-        "plan",
-        "cut_segment",
-        "generate_ass",
-        "render_clip",
-        "package_clips",
-        "Clip",
-        "Meta",
-        "FramePlan",
-    )
     cfg = load_config(config)
     console.print(f"[bold cyan]AutoClipper run initialized:[/bold cyan] {url_or_path} (top {top})")
 
@@ -256,10 +206,9 @@ def run(
 def review(
     video_id: str = typer.Argument(..., help="Video ID to inspect in review UI"),
     port: int = typer.Option(7860, "--port", "-p", help="Port to serve review UI"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Launch interactive Gradio review UI for manual clip inspection and trim adjustments."""
-    _ensure_imported("validate_video_id")
     cfg = load_config(config)
     vid = validate_video_id(video_id)
     from autoclipper.review import launch_review_ui
@@ -269,10 +218,9 @@ def review(
 @app.command()
 def posted(
     video_id: str = typer.Argument(..., help="Video ID to mark as posted"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Mark video clips as published to start the 48-hour retention grace buffer."""
-    _ensure_imported("validate_video_id", "housekeeping")
     cfg = load_config(config)
     vid = validate_video_id(video_id)
     housekeeping.mark_posted(cfg.resolved_output_dir, vid)
@@ -282,10 +230,9 @@ def posted(
 @app.command()
 def clean(
     dry_run: bool = typer.Option(False, "--dry-run", help="Report reclaimable disk space without deleting files"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Sweep workspace and output directories to enforce minimum free disk headroom."""
-    _ensure_imported("housekeeping")
     cfg = load_config(config)
     freed = housekeeping.sweep(
         work_root=cfg.resolved_work_dir,
@@ -300,10 +247,9 @@ def clean(
 
 @app.command()
 def stats(
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Display storage consumption and pipeline telemetry statistics."""
-    _ensure_imported("housekeeping")
     cfg = load_config(config)
     free = housekeeping.free_gb(cfg.resolved_work_dir)
     posts_csv = cfg.resolved_output_dir / "posts.csv"
@@ -337,7 +283,7 @@ def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind address"),
     port: int = typer.Option(8000, "--port", "-p", help="Port for the web UI"),
     reload: bool = typer.Option(False, "--reload", help="Hot-reload on code changes (dev mode)"),
-    config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Launch the AutoClipper web UI on http://localhost:8000."""
     try:
