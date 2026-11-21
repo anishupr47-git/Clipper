@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Task 3.4 (Manual Clip by Timestamps and SRT/VTT Export)
+- **Active Task:** Task 3.5 (Logo/Watermark, Progress Bar, Auto Thumbnail)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
 
 ---
@@ -14,6 +14,11 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 3: Editing Experience
+- [x] **Task 3.4: Manual Clip by Timestamps and SRT/VTT Subtitle Export**
+  - **Date:** 2026-11-21
+  - **Commits:** `d0b7d6b`, `ae59163`, `49b795e`, `ebd386c`, `57aefa1`, `6c3eeec`
+  - **What changed:** Built robust subtitle export utilities in `src/autoclipper/subtitles.py` (`export_srt`, `export_vtt`, `export_all_subtitles`) while strictly preserving existing timedtext and WebVTT parsers. Added the `autoclipper clip` CLI command in `src/autoclipper/cli.py` accepting arbitrary start/end timestamps, custom title, caption style, aspect ratio, and optional subtitle export. Added `/api/clip/{video_id}/{idx}/subtitles` (supporting `.srt`, `.vtt`, and `.ass`) and `/api/manual-clip` to `src/autoclipper/webapp.py`. Enhanced `index.html` with an expandable Manual Clip Drawer (direct timestamp cutting) and instant SRT/VTT download buttons on ready clip cards.
+  - **How verified:** 5 unit tests in `tests/unit/test_manual_clip_and_subs.py` passing in 0.81s, verifying SRT/VTT formatting, sequence numbering, relative timecode subtraction, all-subtitles bundle generation, CLI manual clip execution, and web subtitle download endpoints. Total 315 unit tests passing.
 - [x] **Task 3.3: Caption Style Templates (5 Built-in Data-Driven Styles & Caption-Only Re-Render)**
   - **Date:** 2026-11-21
   - **Commits:** `8a0b2e6`, `d0e0d42`, `1d43029`, `e26de62`, `6d73a20`, `c91f69f`, `634af42`, `050fd6b`, `d103405`, `70c9a0a`
