@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 2 (Clip Quality)
-- **Active Task:** Task 2.2 (Audio Signals & Scene-Change Signal)
+- **Active Task:** Task 2.3 (Scoring Engine with Configurable Weights & Metadata Scoring)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Advancing Phase 2 Tasks (2.1 → 2.5)
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 2: Clip Quality
+- [x] **Task 2.2: Audio Signals (Peaks, Laughter) & Scene-Change Signal**
+  - **Date:** 2026-11-21
+  - **Commits:** `a89a7d8`, `92d762e`, `0342820`, `c329d97`, `87faa6b`
+  - **What changed:** Created `src/autoclipper/signals.py` providing lightweight, fast multi-modal signal extraction without heavy external models: `compute_audio_peaks` (50ms window RMS peak density), `compute_laughter_score` (regex and token repetition heuristic), `compute_scene_change_density` (sub-sampled thumbnail frame color differences using OpenCV), and `compute_silence_ratio` (unvoiced dead air ratio). Extended `Candidate` schema in `src/autoclipper/models.py` with `peaks`, `laughter`, `scene_changes`, and `silence_penalty`. Integrated signal extraction and fusion into `add_features` in `src/autoclipper/features.py`.
+  - **How verified:** 4 unit tests in `tests/unit/test_signals.py` passing in 0.34s, verifying peak detection on spiked audio, laughter score heuristics, color-difference cut detection, and silence ratio calculation. Total 280 unit tests passing.
+
 - [x] **Task 2.1: Candidate Generation + Boundary Snapping**
   - **Date:** 2026-11-21
   - **Commits:** `8f2f717`, `42a9cf5`, `bc564ae`, `5a1d841`
