@@ -281,7 +281,7 @@ def _run_pipeline(
         # -- Step 5: LLM moment selection + fusion + rerank
         if _is_cancelled(job_id): return
         _job_log(job_id, f"LLM: extracting moments via {cfg.model}...")
-        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
         try:
             candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
             if _is_cancelled(job_id): return
@@ -1332,7 +1332,7 @@ async def api_commands_parse(payload: dict[str, Any]) -> JSONResponse:
     cfg = _get_config()
     llm = None
     try:
-        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
+        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
     except Exception:
         pass
 
