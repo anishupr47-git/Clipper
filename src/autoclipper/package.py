@@ -203,6 +203,8 @@ def package_clips(
             "start": clip.start,
             "end": clip.end,
             "framing": clip.framing,
+            "score": round(clip.score, 4),
+            "reason": clip.reason,
         })
 
     # 1. upload_metadata.json
