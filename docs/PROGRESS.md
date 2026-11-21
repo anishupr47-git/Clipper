@@ -6,8 +6,8 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1B (Portability & Zero-Friction Core)
-- **Active Task:** Task 1.11 (Multi-Platform FFmpeg Integration)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Advancing Phase 1B Tasks (1.8 → 1.13)
+- **Active Task:** Gate 1B (Phase 1B Verification & Approval)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Ready for Approval
 
 ---
 
