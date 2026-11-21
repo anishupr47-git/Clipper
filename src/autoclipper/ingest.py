@@ -36,6 +36,13 @@ _token_bucket = TokenBucket(rate_per_s=0.333, capacity=2)
 _circuit_breaker = CircuitBreaker(threshold=3, cooldown_s=1800.0)
 
 
+def reset_rate_limiter() -> None:
+    """Reset module-level rate limiter and circuit breaker state."""
+    global _token_bucket, _circuit_breaker
+    _token_bucket = TokenBucket(rate_per_s=0.333, capacity=2)
+    _circuit_breaker = CircuitBreaker(threshold=3, cooldown_s=1800.0)
+
+
 class Ingested(BaseModel):
     """Result of video ingestion."""
 
@@ -167,8 +174,6 @@ def ingest(
         #             "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
         #         )
         duration = float(info.get("duration") or 0.0)
-        channel_id = str(info.get("channel_id") or "")
-        channel_title = str(info.get("uploader") or info.get("channel") or "")
         logger.info("Proceeding with channel: %s (%s), duration: %.1fs", channel_id, channel_title, duration)
 
         # Check subtitles
