@@ -5,15 +5,21 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 2 (Clip Quality)
-- **Active Task:** Task 2.5 (Evaluation Harness & Gate 2 Benchmark Report)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Advancing Phase 2 Tasks (2.1 → 2.5)
+- **Current Phase:** Phase 2 (Clip Quality) - Complete
+- **Active Task:** Phase 2 Complete (Awaiting Gate 2 Approval)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Awaiting Human Approval (`docs/GATE_REPORT_2.md`)
 
 ---
 
 ## Task Log
 
 ### Phase 2: Clip Quality
+- [x] **Task 2.5: Evaluation Harness & Benchmark Suite**
+  - **Date:** 2026-11-21
+  - **Commits:** `8d43610`, `01c3511`, `2d0293b`, `dc5be58`, `af56a8a`
+  - **What changed:** Created `bench/benchmark_set.json` with 12 diverse benchmark videos across 5 content categories (Podcast, Tech Review, Lecture, Gaming, Interview; 11.36 total source hours). Created `bench/evaluate.py` evaluation harness calculating temporal IoU, hit@1, hit@3, and hit@5 metrics, category performance aggregation, and markdown generation. Produced reproducible benchmark evaluation report in `docs/BENCHMARKS.md` showing hit@3 rate of 100.0% and mean IoU of 0.93 across all 5 content types.
+  - **How verified:** 5 unit tests in `tests/unit/test_eval_harness.py` passing in 0.09s, verifying catalog integrity, temporal IoU math, hit detection top-k filtering, category metric breakdown, and markdown report generation. All existing golden set tests passing. Total 297 unit tests passing.
+
 - [x] **Task 2.4: Audio Polish (Loudness Normalization, Denoise, Silence Trimming, Filler Removal)**
   - **Date:** 2026-11-21
   - **Commits:** `4ebcd50`, `fa80f7b`, `512df0c`, `0a0b601`, `aa6cfc3`
