@@ -29,6 +29,8 @@ class Config(BaseSettings):
     overlap_s: float = 45.0
     min_gap_s: float = 45.0
     whisper_model: str = "large-v3-turbo"
+    whisper_device: str = "auto"
+    whisper_compute_type: str = "auto"
     language: str = "en"
     hook_seconds: float = 4.0
     fps: float = 30.0
@@ -40,6 +42,7 @@ class Config(BaseSettings):
     caption_size: int | None = None
     video_encoder: str = "auto"
     encoder_preset: str = "balanced"
+    llm_only_scoring: bool = False
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
