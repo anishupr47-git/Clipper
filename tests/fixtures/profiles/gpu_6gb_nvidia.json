@@ -1,0 +1,81 @@
+{
+  "os": {
+    "system": "Windows",
+    "release": "11",
+    "version": "10.0.26100",
+    "machine": "AMD64",
+    "is_wsl": false,
+    "is_admin": false
+  },
+  "python": {
+    "version": "3.12.7",
+    "major": 3,
+    "minor": 12,
+    "is_venv": true,
+    "executable": "C:\\Python312\\python.exe",
+    "has_pip": true,
+    "has_uv": false
+  },
+  "cpu": {
+    "model": "AMD Ryzen 7 9700X 8-Core Processor",
+    "cores_logical": 16,
+    "has_avx2": true
+  },
+  "ram": {
+    "total_gb": 16.0,
+    "available_gb": 12.0
+  },
+  "gpus": {
+    "gpus": [
+      {
+        "vendor": "NVIDIA",
+        "name": "NVIDIA GeForce RTX 2060",
+        "total_vram_mb": 6144,
+        "free_vram_mb": 5200,
+        "driver_version": "550.40",
+        "is_integrated": false
+      }
+    ],
+    "count": 1,
+    "is_hybrid": false
+  },
+  "ffmpeg": {
+    "present": true,
+    "version": "7.1",
+    "encoders": [
+      "libx264",
+      "h264_nvenc"
+    ],
+    "has_libass": true
+  },
+  "ollama": {
+    "installed": true,
+    "version": "0.5.4",
+    "running": true,
+    "host": "http://127.0.0.1:11434",
+    "installed_models": [
+      {
+        "name": "qwen2.5:7b-instruct-q4_K_M",
+        "size_gb": 4.7
+      }
+    ]
+  },
+  "assets": {
+    "has_face_model": true,
+    "has_font": true,
+    "face_model_path": "models/face_detection_yunet_2023mar.onnx",
+    "font_path": "assets/fonts/Montserrat-ExtraBold.ttf"
+  },
+  "disk": {
+    "target_path": ".",
+    "total_gb": 500.0,
+    "free_gb": 250.0,
+    "can_write": true,
+    "long_paths_enabled": true
+  },
+  "network": {
+    "online": true,
+    "can_reach_ollama": true,
+    "can_reach_github": true
+  }
+}
