@@ -20,6 +20,7 @@ logs/
 setup_state.json
 system_profile.json
 system_report.md
+data/calibration.json
 posts.csv
 
 # Secrets and authentication
