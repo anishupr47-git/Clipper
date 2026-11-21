@@ -853,7 +853,11 @@ class CaptionStyleRequest(BaseModel):
 
 
 class ReframeRequest(BaseModel):
-    cx: float
+    cx: float = 0.5
+    cy: float = 0.5
+    zoom: float = 1.0
+    layout: str = "dual_stack"
+    split_ratio: float = 0.35
     mode: str = "TRACK"
 
 
@@ -869,13 +873,17 @@ async def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
         "idx": idx,
         "has_override": override is not None,
         "cx": override.get("cx", 0.5) if override else 0.5,
+        "cy": override.get("cy", 0.5) if override else 0.5,
+        "zoom": override.get("zoom", 1.0) if override else 1.0,
+        "layout": override.get("layout", "dual_stack") if override else "dual_stack",
+        "split_ratio": override.get("split_ratio", 0.35) if override else 0.35,
         "mode": override.get("mode", "TRACK") if override else "TRACK",
     })
 
 
 @app.post("/api/clip/{video_id}/{idx}/reframe")
 async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSONResponse:
-    """Reframe clip crop center and re-render only that clip."""
+    """Reframe clip crop center, zoom, and streamer layout and re-render only that clip."""
     from autoclipper.editor import reframe_and_rerender_clip
 
     cfg = _get_config()
@@ -884,6 +892,10 @@ async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSON
             video_id=video_id,
             clip_idx=idx,
             cx=req.cx,
+            cy=req.cy,
+            zoom=req.zoom,
+            layout=req.layout,
+            split_ratio=req.split_ratio,
             mode=req.mode,
             cfg=cfg,
         )
@@ -892,6 +904,10 @@ async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSON
             "video_id": video_id,
             "idx": idx,
             "cx": req.cx,
+            "cy": req.cy,
+            "zoom": req.zoom,
+            "layout": req.layout,
+            "split_ratio": req.split_ratio,
             "output_path": str(out_p),
         })
     except Exception as exc:
