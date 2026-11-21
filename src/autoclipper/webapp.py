@@ -32,10 +32,21 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 
-from autoclipper.config import load_config
+from autoclipper.config import Config, load_config
 from autoclipper import housekeeping
 
 logger = logging.getLogger(__name__)
+
+# Cached Config singleton to eliminate redundant disk parses per request
+_cached_cfg: Config | None = None
+
+
+def _get_config() -> Config:
+    """Retrieve or load cached Config singleton."""
+    global _cached_cfg
+    if _cached_cfg is None:
+        _cached_cfg = load_config()
+    return _cached_cfg
 
 # ---------------------------------------------------------------------------
 # App bootstrap
@@ -89,6 +100,13 @@ def _job_error(job_id: str, err: str) -> None:
             _JOBS[job_id]["error"] = err
 
 
+def _is_cancelled(job_id: str) -> bool:
+    """Non-blocking check to determine if a running job has been cancelled by user."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        return job is not None and (job.get("state") == "error" or "Cancelled" in str(job.get("error", "")))
+
+
 # ---------------------------------------------------------------------------
 # Pipeline runner (blocking — runs in a thread so we don't block event loop)
 # ---------------------------------------------------------------------------
@@ -138,6 +156,7 @@ def _run_pipeline(
         burn_captions = caption_style != "none"
 
         # -- Step 0: sweep
+        if _is_cancelled(job_id): return
         _job_log(job_id, "Sweep: checking disk headroom...")
         housekeeping.sweep(
             work_root=cfg.resolved_work_dir,
@@ -147,6 +166,7 @@ def _run_pipeline(
         )
 
         # -- Step 1: ingest
+        if _is_cancelled(job_id): return
         _job_log(job_id, f"Ingest: loading source {'(local file)' if local_path else source}...")
         effective_source = str(local_path) if local_path else source
         ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=True)
@@ -155,10 +175,12 @@ def _run_pipeline(
         work_dir.mkdir(parents=True, exist_ok=True)
 
         # -- Step 2: heatmap
+        if _is_cancelled(job_id): return
         _job_log(job_id, "Heatmap: loading engagement signal...")
         heatmap_peaks = peaks(ingested.heatmap, duration=ingested.duration) if ingested.heatmap else None
 
         # -- Step 3: transcribe / subtitles
+        if _is_cancelled(job_id): return
         if ingested.subtitles:
             words = ingested.subtitles
             _job_log(job_id, f"Subtitles: loaded {len(words)} timed tokens directly from YouTube (0s Whisper time)...")
@@ -175,6 +197,7 @@ def _run_pipeline(
             words = transcribe(ingested.source_path, work_dir, cfg)
 
         # -- Step 4: index
+        if _is_cancelled(job_id): return
         if heatmap_peaks and ingested.duration > 300.0:
             from autoclipper.heatmap import slice_words_around_peaks
             words_for_llm = slice_words_around_peaks(words, heatmap_peaks)
@@ -186,12 +209,16 @@ def _run_pipeline(
         sentences = build_sentences(words_for_llm)
 
         # -- Step 5: LLM moment selection + fusion + rerank
+        if _is_cancelled(job_id): return
         _job_log(job_id, f"LLM: extracting moments via {cfg.model}...")
         llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx)
         try:
             candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
+            if _is_cancelled(job_id): return
             enriched = add_features(candidates, words=words, audio_path=ingested.source_path, heat=heatmap_peaks)
+            if _is_cancelled(job_id): return
             selected = rerank(enriched, llm, top_n=top_n)
+            if _is_cancelled(job_id): return
             clip_metas = [make_meta(c, llm) for c in selected]
         finally:
             llm.unload()
@@ -206,6 +233,7 @@ def _run_pipeline(
         final_clips: list[Clip] = []
 
         for idx, cand in enumerate(selected):
+            if _is_cancelled(job_id): return
             try:
                 _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
                 cut_file = cut_segment(
@@ -384,7 +412,7 @@ async def api_run(
     file: UploadFile | None = File(default=None),
 ) -> JSONResponse:
     """Accept upload or URL and kick off the pipeline in a background thread."""
-    cfg = load_config()
+    cfg = _get_config()
     local_path: Path | None = None
     upload_dir = cfg.resolved_work_dir / "_uploads"
     upload_dir.mkdir(parents=True, exist_ok=True)
@@ -461,7 +489,7 @@ async def api_run(
 @app.get("/api/cta-image/{job_id}")
 async def api_cta_image(job_id: str) -> FileResponse:
     """Serve uploaded CTA brand/logo image for preview beneath the video card."""
-    cfg = load_config()
+    cfg = _get_config()
     upload_dir = cfg.resolved_work_dir / "_uploads"
     matches = list(upload_dir.glob(f"cta_{job_id}.*"))
     if not matches or not matches[0].is_file():
@@ -472,7 +500,7 @@ async def api_cta_image(job_id: str) -> FileResponse:
 @app.get("/api/cta-video/{job_id}")
 async def api_cta_video(job_id: str) -> FileResponse:
     """Serve uploaded CTA outro MP4 video for preview beneath the video card."""
-    cfg = load_config()
+    cfg = _get_config()
     upload_dir = cfg.resolved_work_dir / "_uploads"
     matches = list(upload_dir.glob(f"cta_video_{job_id}.*"))
     if not matches or not matches[0].is_file():
@@ -493,7 +521,7 @@ async def api_status(job_id: str) -> JSONResponse:
 @app.get("/api/clip/{video_id}/{idx}")
 async def api_clip(video_id: str, idx: int) -> FileResponse:
     """Stream the rendered clip MP4."""
-    cfg = load_config()
+    cfg = _get_config()
     p = cfg.resolved_output_dir / video_id / f"clip_{idx}.mp4"
     if not p.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
@@ -503,7 +531,7 @@ async def api_clip(video_id: str, idx: int) -> FileResponse:
 @app.get("/api/thumb/{video_id}/{idx}")
 async def api_thumb(video_id: str, idx: int) -> FileResponse:
     """Return a contact-sheet JPEG or a placeholder."""
-    cfg = load_config()
+    cfg = _get_config()
     sheet = cfg.resolved_output_dir / video_id / "contact_sheet.jpg"
     if sheet.is_file():
         return FileResponse(str(sheet), media_type="image/jpeg")
@@ -513,7 +541,7 @@ async def api_thumb(video_id: str, idx: int) -> FileResponse:
 @app.get("/api/meta/{video_id}")
 async def api_meta(video_id: str) -> JSONResponse:
     """Return upload_metadata.json for copy-paste."""
-    cfg = load_config()
+    cfg = _get_config()
     p = cfg.resolved_output_dir / video_id / "upload_metadata.json"
     if not p.is_file():
         raise HTTPException(404, "metadata not ready")
@@ -537,7 +565,7 @@ async def api_cancel(job_id: str) -> JSONResponse:
 @app.post("/api/mark-posted/{video_id}")
 async def api_mark_posted(video_id: str) -> JSONResponse:
     """Start the 48-hour cleanup grace buffer."""
-    cfg = load_config()
+    cfg = _get_config()
     housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
     return JSONResponse({"ok": True, "video_id": video_id})
 
@@ -545,7 +573,17 @@ async def api_mark_posted(video_id: str) -> JSONResponse:
 @app.post("/api/clear")
 async def api_clear() -> JSONResponse:
     """Free GPU VRAM (PyTorch + Ollama) and purge temporary work and upload files."""
-    cfg = load_config()
+    global _cached_cfg
+    _cached_cfg = None
+
+    # Reset module rate limiters and circuit breakers
+    try:
+        from autoclipper.ingest import reset_rate_limiter
+        reset_rate_limiter()
+    except Exception:
+        pass
+
+    cfg = _get_config()
     freed_bytes = 0
 
     # 1. Clear GPU VRAM in-process
