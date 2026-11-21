@@ -8,6 +8,7 @@ Governed by PLAN.md §6.5, MODULES.md §2.9, and FIX.md A1.
 import logging
 from pathlib import Path
 from typing import Any
+
 from autoclipper.cache import compute_cache_key, get_cache, set_cache
 from autoclipper.config import Config
 from autoclipper.housekeeping import run_isolated
