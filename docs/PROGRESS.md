@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1B (Portability & Zero-Friction Core)
-- **Active Task:** Task 1.10 (Cross-Platform Fixes)
+- **Active Task:** Task 1.11 (Multi-Platform FFmpeg Integration)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Advancing Phase 1B Tasks (1.8 → 1.13)
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 1B: Portability & Zero-Friction Core
+- [x] **Task 1.10: Cross-Platform Fixes**
+  - **Date:** 2026-11-21
+  - **Commits:** `6a1b7a2`, `0135b34`, `ef946a5`, `02c1a21`, `1e92602`
+  - **What changed:** Removed hardcoded Windows assumptions across the codebase. Extended `_resolve_font` in `src/autoclipper/banner.py` to search standard system font directories on Linux (`/usr/share/fonts/truetype/dejavu`, etc.) and macOS (`/System/Library/Fonts/`, etc.). Updated `src/autoclipper/safety.py` to defensively check for `os.getpgid`/`os.killpg` and cross-platform signal names (`getattr(signal, 'SIGKILL', signal.SIGTERM)`) during process tree termination. Verified that CUDA DLL registration in `src/autoclipper/__init__.py` cleanly guards against non-Windows environments. Added Linux integration smoke test step to `.github/workflows/ci.yml`.
+  - **How verified:** 7 unit tests in `tests/unit/test_portability.py` passing in 0.10s. All existing banner and safety tests passing. Total 269 unit tests passing.
+
 - [x] **Task 1.9: CPU-Only Paths**
   - **Date:** 2026-11-21
   - **Commits:** `3082353`, `b69e6d2`, `eb4480e`, `7760b55`, `2950a9c`, `45e8981`
