@@ -7,10 +7,10 @@ Governed by PLAN.md §6.8, MODULES.md §2.12, and TESTS.md §2.6.
 
 import logging
 import re
-from typing import Any
+
 from autoclipper.config import Config
 from autoclipper.llm import OllamaLLM
-from autoclipper.models import Candidate, Sentence, WEIGHTS
+from autoclipper.models import WEIGHTS, Candidate, Sentence
 
 logger = logging.getLogger(__name__)
 
