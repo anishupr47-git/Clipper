@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 5 (Contributor Architecture & Streamer Precision Studio)
-- **Active Task:** Task 5.3 (Contributor Architecture Documentation)
+- **Active Task:** Task 5.4 (Backlog & Good-First-Issues)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 5: Contributor Architecture & Streamer Precision Studio
+- [x] **Task 5.3: Contributor Architecture Documentation**
+  - **Date:** 2026-11-21
+  - **Commits:** `fbf3a7d`
+  - **What changed:** Authored comprehensive developer documentation in `docs/ARCHITECTURE.md`. Details stage-isolated execution flow, VRAM reclamation lifecycle, and intermediate disk artifacts with Mermaid pipeline flowcharts and class diagrams. Included step-by-step contributor walkthroughs: "How to Add a Custom Caption Style in < 15 Minutes" (satisfying Gate 5 DoD), "How to Add an Alternative LLM Backend" (LM Studio / llama.cpp / vLLM), and "How to Add a Hardware Video Encoder" (Apple VideoToolbox / Intel QSV / AMD AMF) with reproducible copy-paste templates and testing standards.
+  - **How verified:** Verified document rendering, syntax highlighting, and Mermaid chart schemas.
+
 - [x] **Task 5.2: Versioned Config & Automatic Migration Runner**
   - **Date:** 2026-11-21
   - **Commits:** `a142341`, `e1909b1`
