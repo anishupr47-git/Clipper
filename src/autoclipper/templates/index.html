@@ -233,6 +233,36 @@
     </div>
   </div>
 
+  <!-- MANUAL CLIP DRAWER -->
+  <div style="margin-bottom: 24px; padding: 14px 18px; background: #121212; border: 1px solid #262626; border-radius: 4px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="toggleManualClipForm()">
+      <div style="font-size:11px; font-weight:800; letter-spacing:1.5px; text-transform:uppercase; color:#fff;">
+        Manual Timestamp Clip <span style="font-size:10px; color:#e50914; margin-left:6px;">[Direct Cut]</span>
+      </div>
+      <span id="manual-clip-toggle-icon" style="color:#777; font-size:12px;">▼</span>
+    </div>
+    <div id="manual-clip-form" style="display:none; margin-top:14px; flex-direction:column; gap:12px;">
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <div style="flex:1; min-width:180px;">
+          <label class="label">Start Time (sec)</label>
+          <input type="number" step="0.1" id="manual-start" placeholder="e.g. 120.5" style="width:100%; background:#1c1c1c; border:1px solid #333; color:#fff; padding:10px; font-size:13px; font-family:inherit;">
+        </div>
+        <div style="flex:1; min-width:180px;">
+          <label class="label">End Time (sec)</label>
+          <input type="number" step="0.1" id="manual-end" placeholder="e.g. 155.0" style="width:100%; background:#1c1c1c; border:1px solid #333; color:#fff; padding:10px; font-size:13px; font-family:inherit;">
+        </div>
+        <div style="flex:1; min-width:180px;">
+          <label class="label">Clip Title</label>
+          <input type="text" id="manual-title" placeholder="Manual Highlight" style="width:100%; background:#1c1c1c; border:1px solid #333; color:#fff; padding:10px; font-size:13px; font-family:inherit;">
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; align-items:center; gap:12px;">
+        <span id="manual-clip-status" style="font-size:11px; color:#888;"></span>
+        <button id="btn-manual-clip" class="btn-sm red" style="padding:10px 20px; font-size:11px; letter-spacing:1.5px;" onclick="runManualClip()">Generate Clip</button>
+      </div>
+    </div>
+  </div>
+
   <!-- LOG -->
   <div id="log-box"></div>
 
@@ -377,6 +407,10 @@ function renderClipCard(clip, vid) {
   title.textContent = clip.title || `Clip ${i + 1}`;
   hook.textContent  = clip.hook  || '';
   if (dl) { dl.href = src; dl.style.display = 'inline-block'; }
+  const dlSrt = document.getElementById(`dl-srt-${i}`);
+  const dlVtt = document.getElementById(`dl-vtt-${i}`);
+  if (dlSrt) { dlSrt.href = `/api/clip/${vid}/${i}/subtitles?format=srt`; dlSrt.style.display = 'inline-block'; }
+  if (dlVtt) { dlVtt.href = `/api/clip/${vid}/${i}/subtitles?format=vtt`; dlVtt.style.display = 'inline-block'; }
 
   // Score & reasoning display
   const scoreBox = document.getElementById(`score-box-${i}`);
@@ -504,6 +538,8 @@ function createClipCards(count) {
           <button class="btn-sm" onclick="copyCaption(${i})">Copy Caption</button>
           <button class="btn-sm" onclick="copyMeta(${i})">Copy All Meta</button>
           <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none" download>Download</a>
+          <a class="btn-sm" id="dl-srt-${i}" style="display:none;text-decoration:none" download>SRT</a>
+          <a class="btn-sm" id="dl-vtt-${i}" style="display:none;text-decoration:none" download>VTT</a>
         </div>
       </div>
     `;
@@ -1073,6 +1109,78 @@ async function resetCaptions(i) {
     if (statusEl) statusEl.textContent = 'Reset error: ' + e.message;
   } finally {
     if (btn) btn.disabled = false;
+  }
+}
+
+// ── Manual Clip Drawer & Subtitle Triggers ─────────────────────────────────
+function toggleManualClipForm() {
+  const form = document.getElementById('manual-clip-form');
+  const icon = document.getElementById('manual-clip-toggle-icon');
+  if (!form) return;
+  const isHidden = form.style.display === 'none' || form.style.display === '';
+  form.style.display = isHidden ? 'flex' : 'none';
+  if (icon) icon.textContent = isHidden ? '▲' : '▼';
+}
+
+async function runManualClip() {
+  const src = document.getElementById('source-url').value.trim();
+  const startVal = parseFloat(document.getElementById('manual-start').value);
+  const endVal = parseFloat(document.getElementById('manual-end').value);
+  const titleVal = document.getElementById('manual-title').value.trim() || 'Manual Highlight';
+  const statusEl = document.getElementById('manual-clip-status');
+  const btn = document.getElementById('btn-manual-clip');
+
+  if (!src) {
+    alert('Please enter a YouTube URL or file path in the YouTube URL input above.');
+    return;
+  }
+  if (isNaN(startVal) || isNaN(endVal) || endVal <= startVal) {
+    alert('Please provide valid start and end timestamps (end > start).');
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Clipping...';
+  if (statusEl) statusEl.textContent = 'Rendering manual clip...';
+
+  try {
+    const styleVal = document.getElementById('caption-style') ? document.getElementById('caption-style').value : 'karaoke';
+    const aspectVal = document.getElementById('aspect-ratio') ? document.getElementById('aspect-ratio').value : '9:16';
+    const res = await fetch('/api/manual-clip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: src,
+        start: startVal,
+        end: endVal,
+        title: titleVal,
+        style: styleVal,
+        aspect_ratio: aspectVal,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (statusEl) statusEl.textContent = 'Clip generated successfully!';
+      btn.textContent = 'Done!';
+      videoId = data.video_id;
+      clipsData = [{
+        title: data.title,
+        hook: data.title,
+        start: startVal,
+        end: endVal,
+        duration: endVal - startVal,
+      }];
+      renderClipCard(clipsData[0], data.video_id);
+    } else {
+      throw new Error(data.detail || 'Failed to generate manual clip');
+    }
+  } catch (err) {
+    console.error('Manual clip error:', err);
+    if (statusEl) statusEl.textContent = 'Error: ' + err.message;
+    alert('Manual clip error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Generate Clip';
   }
 }
 
