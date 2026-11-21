@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 4 (Automation)
-- **Active Task:** Task 4.5 (Playlist and Batch Input Queue Processing)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Tasks 4.1 → 4.4 Complete -> Task 4.5 Next)
+- **Active Task:** Gate 4 Review & Sign-Off (`docs/GATE_REPORT_4.md`)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 Complete (Tasks 4.1 → 4.5 Complete) -> Gate 4 Sign-Off
 
 ---
 
 ## Task Log
 
 ### Phase 4: Automation
+- [x] **Task 4.5: Playlist and Batch Input Queue Processing**
+  - **Date:** 2026-11-21
+  - **Commits:** `b9087dd`, `8ffa3e8`, `f9f24e8`, `9a5eaec`
+  - **What changed:** Built playlist and batch processing engine in `src/autoclipper/batch.py` (`is_playlist_url`, `is_batch_input`, `expand_batch_input`, `enqueue_batch`, `process_batch_sequential`). Supports YouTube playlist URLs via `yt-dlp` metadata-only flat extraction (no pre-downloads), local directories of videos (`.mp4`, `.mov`, `.webm`, `.mkv`), and line-delimited text/batch files. Feeds items into the SQLite `JobQueue` and processes sequentially with failure isolation per item. Added `autoclipper batch <target>` CLI command and automated batch detection in `autoclipper run` in `src/autoclipper/cli.py`. Added `POST /api/batch` endpoint in `src/autoclipper/webapp.py`.
+  - **How verified:** 6 unit tests in `tests/unit/test_batch_input.py` passing in 0.48s, verifying playlist URL detection, batch input classification, directory and text file expansion, mocked yt-dlp flat playlist extraction, sequential execution order in SQLite queue with failure isolation, and FastAPI `/api/batch` endpoint. Total 363 unit tests passing.
+
 - [x] **Task 4.4: Platform-Specific Metadata Variants**
   - **Date:** 2026-11-21
   - **Commits:** `90bc618`, `5cbc607`
