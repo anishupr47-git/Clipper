@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
-- **Active Task:** Task 1.5 (Guided Setup Executor)
+- **Active Task:** Task 1.6 (Smoke Verification & Calibration)
 - **Gate Status:** Gate 0 Passed -> Proceeding to Gate 1A
 
 ---
@@ -38,8 +38,14 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
   - **What changed:** Created `src/autoclipper/setup/plan.py` generating dependency-ordered setup checklist (`SetupActionPlan` & `ActionItem`) prioritizing "Do this first". Formatted clean console checklists and ensured allowlisted HTTPS download URLs for OpenCV YuNet and Montserrat font.
   - **How verified:** 6 unit tests in `tests/unit/test_setup_plan.py` passing in 0.04s.
 
-- [ ] **Task 1.5: Guided Setup Executor (`setup/executor.py`)**
-  - **What's left:** Create `src/autoclipper/setup/executor.py` with consent-first runner, safe subprocess execution, atomic download with SHA-256 verification, and offline mode.
+- [x] **Task 1.5: Guided Setup Executor (`setup/executor.py`)**
+  - **Date:** 2026-11-21
+  - **Commits:** `5c8859b`, `0b5e6cd`
+  - **What changed:** Built `src/autoclipper/setup/executor.py` implementing consent-first runner with `confirm_fn`, allowlisted HTTPS host validation, streaming download with atomic `.part` renaming and SHA-256 verification, safe subprocess execution, dry-run mode (`--dry-run`), and offline mode (`--offline`).
+  - **How verified:** 7 unit tests in `tests/unit/test_setup_executor.py` passing in 0.06s.
+
+- [ ] **Task 1.6: Smoke Verification & Calibration (`setup/verify.py`)**
+  - **What's left:** Create `src/autoclipper/setup/verify.py` with fast synthetic tests for FFmpeg libass/encoder, Whisper ASR, LLM-JSON inference + VRAM unload, and OpenCV YuNet face detection.
 
 ### Phase 0: Audit & Foundation
 - [x] **Task 0.1: Codebase Audit (`docs/AUDIT.md`)**
