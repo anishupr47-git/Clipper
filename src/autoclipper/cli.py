@@ -3,31 +3,57 @@
 Governed by PLAN.md §6.15 and EXECUTION.md Phase 1.
 """
 
+import importlib
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Any
 import typer
 from rich.console import Console
 
 from autoclipper.config import load_config
-from autoclipper import doctor
-from autoclipper import housekeeping
-from autoclipper.safety import validate_video_id
-from autoclipper.ingest import ingest
-from autoclipper.heatmap import peaks
-from autoclipper.transcribe import transcribe
-from autoclipper.textindex import build_sentences
-from autoclipper.llm import OllamaLLM
-from autoclipper.candidates import extract_candidates
-from autoclipper.features import add_features
-from autoclipper.rerank import rerank
-from autoclipper.hooks import make_meta
-from autoclipper.track import plan
-from autoclipper.banner import render_banner_pill
-from autoclipper.cut import cut_segment
-from autoclipper.captions import generate_ass
-from autoclipper.render import render_clip
-from autoclipper.package import package_clips
-from autoclipper.models import Clip, Meta, FramePlan
+
+# Lazy-loaded module registry for instant CLI startup (eliminates heavy ML imports on --help/doctor/stats)
+_LAZY_IMPORTS: dict[str, str] = {
+    "doctor": "autoclipper.doctor",
+    "housekeeping": "autoclipper.housekeeping",
+    "validate_video_id": "autoclipper.safety",
+    "ingest": "autoclipper.ingest",
+    "peaks": "autoclipper.heatmap",
+    "transcribe": "autoclipper.transcribe",
+    "build_sentences": "autoclipper.textindex",
+    "OllamaLLM": "autoclipper.llm",
+    "extract_candidates": "autoclipper.candidates",
+    "add_features": "autoclipper.features",
+    "rerank": "autoclipper.rerank",
+    "make_meta": "autoclipper.hooks",
+    "plan": "autoclipper.track",
+    "render_banner_pill": "autoclipper.banner",
+    "cut_segment": "autoclipper.cut",
+    "generate_ass": "autoclipper.captions",
+    "render_clip": "autoclipper.render",
+    "package_clips": "autoclipper.package",
+    "Clip": "autoclipper.models",
+    "Meta": "autoclipper.models",
+    "FramePlan": "autoclipper.models",
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Dynamically import heavy pipeline symbols on first access (PEP 562)."""
+    if name in _LAZY_IMPORTS:
+        mod_name = _LAZY_IMPORTS[name]
+        mod = importlib.import_module(mod_name)
+        val = getattr(mod, name) if hasattr(mod, name) else mod
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def _ensure_imported(*names: str) -> None:
+    """Ensure lazy symbols are populated in module globals for direct function scope access."""
+    for name in names:
+        if name not in globals():
+            __getattr__(name)
+
 
 app = typer.Typer(
     name="autoclipper",
@@ -42,6 +68,7 @@ def doctor_cmd(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Run pre-flight environment diagnostics."""
+    _ensure_imported("doctor")
     cfg = load_config(config)
     success = doctor.diagnose(cfg)
     if not success:
@@ -52,6 +79,11 @@ def doctor_cmd(
 def run(
     url_or_path: str = typer.Argument(..., help="YouTube URL or local video path"),
     top: int = typer.Option(3, "--top", "-n", help="Number of top clips to produce"),
+    aspect_ratio: str = typer.Option("9:16", "--aspect", "-a", help="Aspect ratio: 9:16, 16:9, 1:1, or 4:5"),
+    caption_style: str = typer.Option("karaoke", "--captions", help="Subtitles style: karaoke or none"),
+    banner_style: str = typer.Option("enabled", "--banner", help="Banner style: enabled or none"),
+    cta_text: str = typer.Option("", "--cta-text", help="Call to action text overlay"),
+    cta_video: Optional[Path] = typer.Option(None, "--cta-video", help="Path to CTA video (.mp4)"),
     source: Optional[str] = typer.Option(None, "--source", "-s", help="Source creator name for local file attribution"),
     unlisted_ok: bool = typer.Option(False, "--unlisted-ok", help="Allow processing unlisted creator content for local testing"),
     debug_zones: bool = typer.Option(False, "--debug-zones", help="Overlay safe zone and face detection bounding boxes"),
@@ -59,6 +91,26 @@ def run(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Execute end-to-end pipeline: Ingest -> Transcribe -> Moment Selection -> Framing -> Render."""
+    _ensure_imported(
+        "housekeeping",
+        "ingest",
+        "peaks",
+        "transcribe",
+        "build_sentences",
+        "OllamaLLM",
+        "extract_candidates",
+        "add_features",
+        "rerank",
+        "make_meta",
+        "plan",
+        "cut_segment",
+        "generate_ass",
+        "render_clip",
+        "package_clips",
+        "Clip",
+        "Meta",
+        "FramePlan",
+    )
     cfg = load_config(config)
     console.print(f"[bold cyan]AutoClipper run initialized:[/bold cyan] {url_or_path} (top {top})")
 
@@ -130,10 +182,17 @@ def run(
 
         frame_plan = plan(cut_file, cfg)
 
-        ass_file = generate_ass(
-            words=words,
-            t0=max(0.0, cand.start - 0.15),
-            out_path=work_dir / f"captions_{idx}.ass",
+        ass_file = (
+            generate_ass(
+                words=words,
+                t0=max(0.0, cand.start - 0.15),
+                out_path=work_dir / f"captions_{idx}.ass",
+                font_name=getattr(cfg, "caption_font", "Montserrat ExtraBold"),
+                font_size=getattr(cfg, "caption_size", None),
+                aspect_ratio=aspect_ratio,
+            )
+            if caption_style != "none"
+            else None
         )
 
         out_clip_path = work_dir / f"clip_{idx}.mp4"
@@ -144,7 +203,20 @@ def run(
             hashtags=["#shorts", "#viral", "#clips"],
         )
 
-        render_clip(cut_file, ass_file, out_clip_path, cfg, plan=frame_plan)
+        render_clip(
+            cut_file,
+            ass_file,
+            out_clip_path,
+            cfg,
+            plan=frame_plan,
+            banner_rgba=None,
+            banner_visibility="hook" if banner_style != "none" else "none",
+            cta_rgba=None,
+            cta_visibility="end" if cta_text else "none",
+            clip_duration=round(cand.end - cand.start, 1),
+            cta_video_path=cta_video,
+            aspect_ratio=aspect_ratio,
+        )
         rendered_clips.append(out_clip_path)
 
         final_clips.append(
@@ -187,6 +259,7 @@ def review(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Launch interactive Gradio review UI for manual clip inspection and trim adjustments."""
+    _ensure_imported("validate_video_id")
     cfg = load_config(config)
     vid = validate_video_id(video_id)
     from autoclipper.review import launch_review_ui
@@ -199,6 +272,7 @@ def posted(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Mark video clips as published to start the 48-hour retention grace buffer."""
+    _ensure_imported("validate_video_id", "housekeeping")
     cfg = load_config(config)
     vid = validate_video_id(video_id)
     housekeeping.mark_posted(cfg.resolved_output_dir, vid)
@@ -211,6 +285,7 @@ def clean(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Sweep workspace and output directories to enforce minimum free disk headroom."""
+    _ensure_imported("housekeeping")
     cfg = load_config(config)
     freed = housekeeping.sweep(
         work_root=cfg.resolved_work_dir,
@@ -228,6 +303,7 @@ def stats(
     config: Optional[Path] = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Display storage consumption and pipeline telemetry statistics."""
+    _ensure_imported("housekeeping")
     cfg = load_config(config)
     free = housekeeping.free_gb(cfg.resolved_work_dir)
     posts_csv = cfg.resolved_output_dir / "posts.csv"
