@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 5 (Contributor Architecture & Streamer Precision Studio)
-- **Active Task:** Task 5.2 (Versioned Config + Migrations)
+- **Active Task:** Task 5.3 (Contributor Architecture Documentation)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 5: Contributor Architecture & Streamer Precision Studio
+- [x] **Task 5.2: Versioned Config & Automatic Migration Runner**
+  - **Date:** 2026-11-21
+  - **Commits:** `a142341`, `e1909b1`
+  - **What changed:** Upgraded configuration system in `src/autoclipper/config.py` with `config_version: int = 2`. Built `migrate_config_dict` to automatically detect legacy unversioned/v1 config files and upgrade obsolete fields (`ollama_model` -> `model`, legacy `fast_mode` flags, `karaoke_yellow` caption style) to version 2 standards with migration audit notices. Added `ConfigValidationError` and pydantic `@model_validator` to validate bounds (`min_dur <= max_dur`, valid aspect ratios, valid zoom levels) and translate raw schema failures into human-actionable error messages.
+  - **How verified:** 6 unit tests in `tests/unit/test_config.py` passing in 0.15s, verifying `config_version = 2` default, legacy v1 to v2 dictionary migration, duration bound validation errors, and invalid aspect/zoom validation errors. Total 369 unit tests passing.
+
 - [x] **Task 5.1: Plugin Interfaces + Dynamic Loader**
   - **Date:** 2026-11-21
   - **Commits:** `baf303b`, `154eb5e`, `03d54ab`, `aacab7a`, `e2f0c23`
