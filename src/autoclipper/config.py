@@ -81,6 +81,13 @@ class Config(BaseSettings):
     enable_keyword_highlights: bool = False
     enable_emojis: bool = False
 
+    # Layout & Brand Kit Runtime Settings (PLAN Phase 4)
+    aspect_ratio: str = "9:16"
+    caption_style: str = "karaoke"
+    banner_style: str = "enabled"
+    custom_banner_text: str = ""
+    cta_text: str = ""
+
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
