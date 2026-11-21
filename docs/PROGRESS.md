@@ -6,12 +6,19 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 5 (Contributor Architecture & Streamer Precision Studio)
-- **Active Task:** Task 5.1 (Plugin Interfaces + Loader)
+- **Active Task:** Task 5.2 (Versioned Config + Migrations)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 In Progress
 
 ---
 
 ## Task Log
+
+### Phase 5: Contributor Architecture & Streamer Precision Studio
+- [x] **Task 5.1: Plugin Interfaces + Dynamic Loader**
+  - **Date:** 2026-11-21
+  - **Commits:** `baf303b`, `154eb5e`, `03d54ab`, `aacab7a`, `e2f0c23`
+  - **What changed:** Built modular contributor plugin system in `src/autoclipper/plugins/` (`interfaces.py`, `loader.py`, `builtins.py`, `__init__.py`). Defined 4 core extension point ABCs: `LLMBackend` (for local LLMs), `EncoderBackend` (for hardware/software video encoders), `CaptionStylePlugin` (for custom ASS subtitle stylers), and `ExporterPlugin` (for custom export targets). Implemented `PluginRegistry` for registering and querying plugins by type and name. Created built-in plugins wrapping Ollama LLM, NVENC, libx264, karaoke subtitles, and folder exports. Built dynamic external plugin loader `load_plugins_from_directory` using Python's `importlib.util` to discover, instantiate, and register concrete plugin subclasses from any configured external folder without altering core codebase.
+  - **How verified:** 4 unit tests in `tests/unit/test_plugins.py` passing in 0.04s, verifying interface enforcement, case-insensitive retrieval, built-ins registration, dynamic external directory loading, and graceful handling of missing directories. Total 367 unit tests passing.
 
 ### Phase 4: Automation
 - [x] **Task 4.5: Playlist and Batch Input Queue Processing**
