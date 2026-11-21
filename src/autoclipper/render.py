@@ -225,6 +225,7 @@ def _build_filter_complex(
     crop_center_x: float | None = None,
     zoom_intensity: str = "off",
     zoom_cues: Any = None,
+    streamer_config: Any | None = None,
 ) -> tuple[list[str], str]:
     """Assemble FFmpeg filter_complex graph adapting to aspect ratio and overlay layers."""
     extra_inputs: list[str] = []
@@ -241,7 +242,15 @@ def _build_filter_complex(
     else:
         cx_expr = "(iw-ow)/2"
 
-    if has_stacked_cta:
+    if streamer_config is not None:
+        from autoclipper.streamer_framing import build_streamer_filtergraph
+
+        base_graph = build_streamer_filtergraph(streamer_config, out_w=target_w, out_h=target_h)
+        base_graph = base_graph.rstrip()
+        if base_graph.endswith("[v]"):
+            base_graph = base_graph[:-3] + f"[{curr_label}]"
+        fc_parts.append(base_graph)
+    elif has_stacked_cta:
         cta_v_p = Path(cta_video_path).resolve()  # type: ignore[arg-type]
         extra_inputs.extend(["-stream_loop", "-1", "-i", str(cta_v_p)])
         cta_input_idx = next_idx
@@ -467,6 +476,7 @@ def render_clip(
     aspect_ratio: str = "9:16",
     encoder: str | BaseVideoEncoder | None = None,
     crop_center_x: float | None = None,
+    streamer_config: Any | None = None,
 ) -> Path:
     """Render cut segment into finalized clip with loudness normalization, subtitles, banner, and stacked/outro CTA."""
     cut_p = Path(cut_path).resolve()
@@ -543,6 +553,7 @@ def render_clip(
         progress_bar_height=getattr(cfg, "progress_bar_height", 8),
         crop_center_x=active_crop_cx,
         zoom_intensity=getattr(cfg, "zoom_intensity", "off"),
+        streamer_config=streamer_config,
     )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
