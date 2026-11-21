@@ -326,6 +326,8 @@ def _run_pipeline(
                     meta=meta,
                     framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
                     path=str(out_path),
+                    score=cand.final,
+                    reason=cand.reason,
                 ))
             except Exception as clip_err:
                 logger.exception("Failed to render clip %d: %s", idx + 1, clip_err)
@@ -355,6 +357,9 @@ def _run_pipeline(
                 "start": clip.start,
                 "end": clip.end,
                 "duration": duration,
+                "score": round(clip.score, 4),
+                "confidence": f"{int(round(clip.score * 100))}%",
+                "reason": clip.reason,
                 "framing": clip.framing,
                 "hashtags": clip.meta.hashtags,
                 "pinned_comment": clip.meta.pinned_comment,
