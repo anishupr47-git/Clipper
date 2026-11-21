@@ -22,6 +22,7 @@ class Config(BaseSettings):
 
     model: str = "qwen2.5:14b"
     num_ctx: int = 8192
+    llm_timeout_s: float = 300.0
     min_dur: float = 25.0
     max_dur: float = 40.0
     top_n: int = 3
