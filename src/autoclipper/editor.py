@@ -15,6 +15,7 @@ import math
 import shutil
 import wave
 from pathlib import Path
+from typing import Any
 
 from autoclipper.captions import generate_ass
 from autoclipper.config import Config, load_config
@@ -287,10 +288,11 @@ def trim_and_rerender_clip(
 
     # 5. Framing / Face tracking (Stage 7)
     frame_plan: FramePlan = plan(cut_file, config)
-    if reframe_cx is not None:
-        # Override crop center if specified by user
-        for step in frame_plan.steps:
-            step.cx = int(reframe_cx)
+    override = get_reframe_override(video_id, clip_idx, cfg=config)
+    effective_cx = reframe_cx if reframe_cx is not None else (override.get("cx") if override else None)
+    if effective_cx is not None:
+        frame_plan.cx = [float(effective_cx)] * len(frame_plan.cx)
+        frame_plan.mode = [override.get("mode", "TRACK") if override else "TRACK"] * len(frame_plan.mode)
 
     # 6. Captions generation (Stage 8)
     burn_captions = caption_style != "none"
@@ -408,4 +410,114 @@ def rerender_clip_captions(
 
     shutil.copy2(work_clip_p, final_out_p)
     logger.info("Successfully re-rendered captions for clip %d with style '%s'", clip_idx, style_name)
+    return final_out_p
+
+
+def save_reframe_override(
+    video_id: str,
+    clip_idx: int,
+    cx: float,
+    mode: str = "TRACK",
+    cfg: Config | None = None,
+) -> Path:
+    """Persist user-specified crop center override for a clip."""
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    reframe_file = work_dir / f"reframe_{clip_idx}.json"
+    reframe_file.write_text(json.dumps({"cx": float(cx), "mode": mode}, indent=2), encoding="utf-8")
+    return reframe_file
+
+
+def get_reframe_override(
+    video_id: str,
+    clip_idx: int,
+    cfg: Config | None = None,
+) -> dict[str, Any] | None:
+    """Retrieve persisted crop center override for a clip if present."""
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    reframe_file = work_dir / f"reframe_{clip_idx}.json"
+    if reframe_file.is_file():
+        try:
+            return json.loads(reframe_file.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+    return None
+
+
+def reset_reframe_override(
+    video_id: str,
+    clip_idx: int,
+    cfg: Config | None = None,
+) -> bool:
+    """Remove user crop center override, returning clip framing to automated face tracking."""
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    reframe_file = work_dir / f"reframe_{clip_idx}.json"
+    if reframe_file.is_file():
+        try:
+            reframe_file.unlink()
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def reframe_and_rerender_clip(
+    video_id: str,
+    clip_idx: int,
+    cx: float,
+    mode: str = "TRACK",
+    cfg: Config | None = None,
+) -> Path:
+    """Surgically re-render a clip with an adjusted crop center without re-running upstream stages.
+
+    AC: override persists and re-renders only that clip.
+    """
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    out_dir = (config.resolved_output_dir / video_id).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Persist override
+    save_reframe_override(video_id, clip_idx, cx=cx, mode=mode, cfg=config)
+
+    # 2. Locate cut file or output clip
+    cut_file = work_dir / f"cut_{clip_idx}.mp4"
+    if not cut_file.is_file():
+        cut_file = work_dir / f"clip_{clip_idx}.mp4"
+        if not cut_file.is_file():
+            cut_file = out_dir / f"clip_{clip_idx}.mp4"
+
+    if not cut_file.is_file():
+        raise FileNotFoundError(f"Media for clip {clip_idx} not found at {cut_file}")
+
+    # 3. Locate ASS subtitle file if available
+    ass_file = work_dir / f"captions_{clip_idx}.ass"
+    if not ass_file.is_file():
+        ass_file = out_dir / f"clip_{clip_idx}.ass"
+    actual_ass = ass_file if ass_file.is_file() else None
+
+    # 4. Create frame plan with overridden cx
+    frame_plan = plan(cut_file, config)
+    frame_plan.cx = [float(cx)] * len(frame_plan.cx)
+    frame_plan.mode = [mode] * len(frame_plan.mode)
+
+    work_clip_p = work_dir / f"clip_{clip_idx}.mp4"
+    final_out_p = out_dir / f"clip_{clip_idx}.mp4"
+
+    # 5. Render only this clip with crop_center_x override
+    render_clip(
+        cut_path=cut_file,
+        ass_path=actual_ass,
+        out_path=work_clip_p,
+        cfg=config,
+        plan=frame_plan,
+        aspect_ratio="9:16",
+        crop_center_x=cx,
+    )
+
+    shutil.copy2(work_clip_p, final_out_p)
+    logger.info("Successfully reframed clip %d to cx=%.2f and re-rendered output to %s", clip_idx, cx, final_out_p)
     return final_out_p
