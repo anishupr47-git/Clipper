@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 4 (Automation)
-- **Active Task:** Task 4.2 (Job Queue, Cache, and Resume Engine)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Task 4.1 Complete -> Task 4.2 Next)
+- **Active Task:** Task 4.3 (Natural-Language Commands Engine)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Tasks 4.1 & 4.2 Complete -> Task 4.3 Next)
 
 ---
 
 ## Task Log
 
 ### Phase 4: Automation
+- [x] **Task 4.2: Job Queue, Cache, and Resume Engine**
+  - **Date:** 2026-11-21
+  - **Commits:** `8855f91`, `c0a07b8`, `12b2921`
+  - **What changed:** Implemented SQLite-backed job queue, stage caching, and interruption recovery in `src/autoclipper/job_queue.py` (`JobQueue`, `init_db`, `compute_stage_input_hash`). Created schema with 5 relational tables: `jobs`, `stages`, `artifacts`, `clips`, and `presets_used` with WAL mode and 5000ms busy timeouts. Added content-addressed stage input hashing and artifact presence validation (`is_stage_cached`) to enable instant cache hits on identical re-runs. Implemented crash recovery (`recover_interrupted_jobs`) that detects unclosed `running` jobs after sudden process termination and marks them `interrupted`. Built `resume_job` to restore interrupted/failed jobs to `pending`. Integrated `JobQueue` into `src/autoclipper/webapp.py` pipeline execution, updated `GET /api/status/{job_id}` with SQLite persistence fallback across server restarts, added `GET /api/jobs` for job history inspection, and added `POST /api/job/{job_id}/resume` to resume interrupted jobs from their last uncompleted stage.
+  - **How verified:** 6 unit tests in `tests/unit/test_job_queue.py` passing in 0.34s, verifying database schema creation, deterministic order-independent SHA-256 stage input hashing, job status lifecycle, clip and preset persistence, artifact-backed stage cache hits/misses, crash recovery of abruptly terminated processes, job resume resetting status to pending, and FastAPI `/api/jobs`, `/api/status`, and `/api/job/{id}/resume` endpoints. Total 348 unit tests passing.
+
 - [x] **Task 4.1: Presets & Brand Kits**
   - **Date:** 2026-11-21
   - **Commits:** `47990cb`, `33a99c2`, `3d68dcb`, `b140895`, `19750ca`, `7fd963f`, `b6cc468`, `bdc3eed`, `b390754`
