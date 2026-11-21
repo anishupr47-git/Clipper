@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Task 3.5 (Logo/Watermark, Progress Bar, Auto Thumbnail)
+- **Active Task:** Task 3.6 (Manual Reframe)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
 
 ---
@@ -14,6 +14,11 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 3: Editing Experience
+- [x] **Task 3.5: Logo/Watermark Overlay, Progress Bar Overlay, and Auto Cover Thumbnail**
+  - **Date:** 2026-11-21
+  - **Commits:** `7b15ffb`, `a6599c1`, `0da46ec`, `9c6efb0`, `301f29b`
+  - **What changed:** Added branding and visual overlay options to `Config` in `src/autoclipper/config.py` (`watermark_path`, `watermark_position`, `watermark_opacity`, `watermark_scale`, `progress_bar`, `progress_bar_color`, `progress_bar_height`, `auto_thumbnail`). Implemented `src/autoclipper/overlays.py` providing `build_watermark_filter_chain`, `build_progress_bar_filter`, `get_watermark_coordinates`, and `extract_cover_thumbnail` (extracts sharpest frame using OpenCV Laplacian variance with FFmpeg fallback). Wired watermark and animated progress bar filter layers into `_build_filter_complex` in `src/autoclipper/render.py`, and automatic cover thumbnail extraction into `render_clip`. Updated `/api/thumb/{video_id}/{idx}` in `src/autoclipper/webapp.py` to serve individual clip cover thumbnails.
+  - **How verified:** 6 unit tests in `tests/unit/test_overlays.py` passing in 0.24s, verifying animated progress bar drawbox formula, watermark coordinate math, opacity/scaling filter chains, OpenCV Laplacian sharpness evaluation on synthetic video frames, filter complex composition, and config toggles. Total 321 unit tests passing.
 - [x] **Task 3.4: Manual Clip by Timestamps and SRT/VTT Subtitle Export**
   - **Date:** 2026-11-21
   - **Commits:** `d0b7d6b`, `ae59163`, `49b795e`, `ebd386c`, `57aefa1`, `6c3eeec`
