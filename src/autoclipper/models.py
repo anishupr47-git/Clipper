@@ -8,6 +8,15 @@ from pydantic import BaseModel
 
 SCHEMA_VERSION: str = "1"
 
+# Locked signal fusion weights summing to 1.0 (PLAN.md §7.7)
+WEIGHTS: dict[str, float] = {
+    "llm": 0.45,
+    "heat": 0.20,
+    "energy": 0.15,
+    "heur": 0.10,
+    "agree": 0.10,
+}
+
 
 class Word(BaseModel):
     """Word-level transcript token with timestamps."""
