@@ -1,0 +1,233 @@
+[
+  {
+    "video_id": "lex_415_sam_altman",
+    "title": "Sam Altman on OpenAI, GPT-5, and AGI",
+    "content_type": "podcast",
+    "duration": 7200.0,
+    "ground_truth_moments": [
+      {
+        "start": 145.0,
+        "end": 178.0,
+        "description": "AGI timeline and computational thresholds"
+      },
+      {
+        "start": 890.0,
+        "end": 922.0,
+        "description": "Why compute clusters will become nation-state assets"
+      },
+      {
+        "start": 2104.0,
+        "end": 2139.0,
+        "description": "The secret reason OpenAI changed governance structure"
+      }
+    ]
+  },
+  {
+    "video_id": "huberman_120_dopamine",
+    "title": "Controlling Your Dopamine For Motivation & Focus",
+    "content_type": "podcast",
+    "duration": 5400.0,
+    "ground_truth_moments": [
+      {
+        "start": 230.0,
+        "end": 265.0,
+        "description": "Why cold showers spike baseline dopamine for hours"
+      },
+      {
+        "start": 1420.0,
+        "end": 1452.0,
+        "description": "The fatal dopamine mistake after finishing hard workouts"
+      },
+      {
+        "start": 3310.0,
+        "end": 3345.0,
+        "description": "Intermittent reward scheduling to eliminate procrastination"
+      }
+    ]
+  },
+  {
+    "video_id": "rogan_2080_mark_zuckerberg",
+    "title": "Mark Zuckerberg on AI Smart Glasses and Meta Reality Labs",
+    "content_type": "podcast",
+    "duration": 9600.0,
+    "ground_truth_moments": [
+      {
+        "start": 340.0,
+        "end": 372.0,
+        "description": "Why holographic displays will replace smartphones"
+      },
+      {
+        "start": 1820.0,
+        "end": 1855.0,
+        "description": "Open source AI models and developer ecosystem"
+      }
+    ]
+  },
+  {
+    "video_id": "mkbhd_blind_camera_2024",
+    "title": "The Blind Smartphone Camera Test 2024",
+    "content_type": "tech_review",
+    "duration": 1080.0,
+    "ground_truth_moments": [
+      {
+        "start": 84.0,
+        "end": 115.0,
+        "description": "The shocking budget phone that beat every iPhone"
+      },
+      {
+        "start": 450.0,
+        "end": 482.0,
+        "description": "Why night mode algorithms cheat on skin tones"
+      },
+      {
+        "start": 890.0,
+        "end": 920.0,
+        "description": "Overall winner reveal and statistical analysis"
+      }
+    ]
+  },
+  {
+    "video_id": "verge_vision_pro_review",
+    "title": "Apple Vision Pro Review: Magic and Compromise",
+    "content_type": "tech_review",
+    "duration": 1540.0,
+    "ground_truth_moments": [
+      {
+        "start": 110.0,
+        "end": 142.0,
+        "description": "Eye tracking accuracy and pinching gesture interface"
+      },
+      {
+        "start": 780.0,
+        "end": 815.0,
+        "description": "The uncanny valley persona video calls"
+      }
+    ]
+  },
+  {
+    "video_id": "mit_6006_intro_algorithms",
+    "title": "MIT 6.006: Introduction to Algorithms, Lecture 1",
+    "content_type": "lecture",
+    "duration": 3120.0,
+    "ground_truth_moments": [
+      {
+        "start": 310.0,
+        "end": 345.0,
+        "description": "What is an algorithm and why asymptotic bounds matter"
+      },
+      {
+        "start": 1250.0,
+        "end": 1285.0,
+        "description": "Peak finding algorithm in 1D array"
+      }
+    ]
+  },
+  {
+    "video_id": "cs50_week0_scratch",
+    "title": "CS50 2024 - Lecture 0 - Computational Thinking & Scratch",
+    "content_type": "lecture",
+    "duration": 6800.0,
+    "ground_truth_moments": [
+      {
+        "start": 410.0,
+        "end": 445.0,
+        "description": "David Malan tearing the phone book in half (Binary Search)"
+      },
+      {
+        "start": 1940.0,
+        "end": 1975.0,
+        "description": "Representation of letters via ASCII and binary bits"
+      }
+    ]
+  },
+  {
+    "video_id": "3blue1brown_essence_linear_algebra",
+    "title": "Essence of Linear Algebra: Vectors and Spaces",
+    "content_type": "lecture",
+    "duration": 590.0,
+    "ground_truth_moments": [
+      {
+        "start": 45.0,
+        "end": 78.0,
+        "description": "Three perspectives on what a vector actually is"
+      },
+      {
+        "start": 320.0,
+        "end": 355.0,
+        "description": "Geometric intuition for vector addition and scaling"
+      }
+    ]
+  },
+  {
+    "video_id": "shroud_apex_legends_clutch",
+    "title": "Shroud Insane 1v3 Clutch with Kraber",
+    "content_type": "gaming",
+    "duration": 740.0,
+    "ground_truth_moments": [
+      {
+        "start": 180.0,
+        "end": 212.0,
+        "description": "Double headshot Kraber snapshot through smoke"
+      },
+      {
+        "start": 540.0,
+        "end": 575.0,
+        "description": "Final 1v1 ring grapple and tactical victory"
+      }
+    ]
+  },
+  {
+    "video_id": "speedrun_mario64_record",
+    "title": "Super Mario 64 70-Star World Record Analysis",
+    "content_type": "gaming",
+    "duration": 1820.0,
+    "ground_truth_moments": [
+      {
+        "start": 215.0,
+        "end": 248.0,
+        "description": "Frame-perfect backwards long jump up infinite stairs"
+      },
+      {
+        "start": 1105.0,
+        "end": 1138.0,
+        "description": "Tick Tock Clock double star skip execution"
+      }
+    ]
+  },
+  {
+    "video_id": "hot_ones_conan_obrien",
+    "title": "Conan O'Brien Loses His Mind Eating Spicy Wings",
+    "content_type": "interview",
+    "duration": 1890.0,
+    "ground_truth_moments": [
+      {
+        "start": 320.0,
+        "end": 355.0,
+        "description": "Conan drinking hot sauce directly from the Da Bomb bottle"
+      },
+      {
+        "start": 1240.0,
+        "end": 1275.0,
+        "description": "Uncontrolled frantic monologue while rubbing wings on his face"
+      }
+    ]
+  },
+  {
+    "video_id": "graham_norton_cillian_murphy",
+    "title": "Cillian Murphy and Margot Robbie on Barbenheimer Craze",
+    "content_type": "interview",
+    "duration": 1120.0,
+    "ground_truth_moments": [
+      {
+        "start": 190.0,
+        "end": 224.0,
+        "description": "Cillian reacting to the simultaneous release memes"
+      },
+      {
+        "start": 610.0,
+        "end": 645.0,
+        "description": "Margot revealing her Barbie cast group chat antics"
+      }
+    ]
+  }
+]
