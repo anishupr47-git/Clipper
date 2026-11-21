@@ -83,3 +83,5 @@ class Clip(BaseModel):
     meta: Meta
     framing: str
     path: str | None = None
+    score: float = 0.0
+    reason: str = ""
