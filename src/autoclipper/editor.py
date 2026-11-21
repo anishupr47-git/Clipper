@@ -416,16 +416,28 @@ def rerender_clip_captions(
 def save_reframe_override(
     video_id: str,
     clip_idx: int,
-    cx: float,
+    cx: float = 0.5,
+    cy: float = 0.5,
+    zoom: float = 1.0,
+    layout: str = "dual_stack",
+    split_ratio: float = 0.35,
     mode: str = "TRACK",
     cfg: Config | None = None,
 ) -> Path:
-    """Persist user-specified crop center override for a clip."""
+    """Persist user-specified crop center and streamer layout override for a clip."""
     config = cfg or load_config()
     work_dir = (config.resolved_work_dir / video_id).resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
     reframe_file = work_dir / f"reframe_{clip_idx}.json"
-    reframe_file.write_text(json.dumps({"cx": float(cx), "mode": mode}, indent=2), encoding="utf-8")
+    data = {
+        "cx": float(cx),
+        "cy": float(cy),
+        "zoom": float(zoom),
+        "layout": str(layout),
+        "split_ratio": float(split_ratio),
+        "mode": mode,
+    }
+    reframe_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
     return reframe_file
 
 
@@ -467,21 +479,37 @@ def reset_reframe_override(
 def reframe_and_rerender_clip(
     video_id: str,
     clip_idx: int,
-    cx: float,
+    cx: float = 0.5,
+    cy: float = 0.5,
+    zoom: float = 1.0,
+    layout: str = "dual_stack",
+    split_ratio: float = 0.35,
     mode: str = "TRACK",
     cfg: Config | None = None,
 ) -> Path:
-    """Surgically re-render a clip with an adjusted crop center without re-running upstream stages.
+    """Surgically re-render a clip with adjusted framing/streamer layout without re-running upstream stages.
 
     AC: override persists and re-renders only that clip.
     """
+    from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
+
     config = cfg or load_config()
     work_dir = (config.resolved_work_dir / video_id).resolve()
     out_dir = (config.resolved_output_dir / video_id).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Persist override
-    save_reframe_override(video_id, clip_idx, cx=cx, mode=mode, cfg=config)
+    save_reframe_override(
+        video_id=video_id,
+        clip_idx=clip_idx,
+        cx=cx,
+        cy=cy,
+        zoom=zoom,
+        layout=layout,
+        split_ratio=split_ratio,
+        mode=mode,
+        cfg=config,
+    )
 
     # 2. Locate cut file or output clip
     cut_file = work_dir / f"cut_{clip_idx}.mp4"
@@ -499,7 +527,7 @@ def reframe_and_rerender_clip(
         ass_file = out_dir / f"clip_{clip_idx}.ass"
     actual_ass = ass_file if ass_file.is_file() else None
 
-    # 4. Create frame plan with overridden cx
+    # 4. Create frame plan
     frame_plan = plan(cut_file, config)
     frame_plan.cx = [float(cx)] * len(frame_plan.cx)
     frame_plan.mode = [mode] * len(frame_plan.mode)
@@ -507,7 +535,18 @@ def reframe_and_rerender_clip(
     work_clip_p = work_dir / f"clip_{clip_idx}.mp4"
     final_out_p = out_dir / f"clip_{clip_idx}.mp4"
 
-    # 5. Render only this clip with crop_center_x override
+    # 5. Check if streamer layout is requested
+    streamer_cfg = None
+    if layout in {StreamerLayout.DUAL_STACK.value, StreamerLayout.FULL_FIT.value, StreamerLayout.PIP.value}:
+        streamer_cfg = StreamerFramingConfig(
+            layout=StreamerLayout(layout),
+            split_ratio=float(split_ratio),
+            zoom=float(zoom),
+            pan_x=float(cx),
+            pan_y=float(cy),
+        )
+
+    # 6. Render only this clip with precision overrides
     render_clip(
         cut_path=cut_file,
         ass_path=actual_ass,
@@ -516,8 +555,9 @@ def reframe_and_rerender_clip(
         plan=frame_plan,
         aspect_ratio="9:16",
         crop_center_x=cx,
+        streamer_config=streamer_cfg,
     )
 
     shutil.copy2(work_clip_p, final_out_p)
-    logger.info("Successfully reframed clip %d to cx=%.2f and re-rendered output to %s", clip_idx, cx, final_out_p)
+    logger.info("Successfully reframed clip %d to layout=%s, cx=%.2f, zoom=%.2f and re-rendered output to %s", clip_idx, layout, cx, zoom, final_out_p)
     return final_out_p
