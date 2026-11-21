@@ -141,13 +141,32 @@ def add_features(
     audio_path: Optional[Path] = None,
     heat: Optional[List[Tuple[float, float]]] = None,
     agree_scores: Optional[Dict[int, float]] = None,
+    llm_only: bool = False,
 ) -> List[Candidate]:
     """Enrich candidate moments with multi-modal signals and calculate final fusion scores.
 
     Governed by: final = 0.45*llm + 0.20*heat + 0.15*energy + 0.10*heur + 0.10*agree.
+    When llm_only is True, bypasses audio/heat extraction and assigns final = llm score.
     """
     if not cands:
         return []
+
+    if llm_only:
+        return [
+            Candidate(
+                start=c.start,
+                end=c.end,
+                text=c.text,
+                reason=c.reason,
+                llm=c.llm,
+                heat=0.0,
+                energy=0.0,
+                heur=0.0,
+                agree=0.0,
+                final=float(round(c.llm, 4)),
+            )
+            for c in cands
+        ]
 
     # Pre-extract segment RMS if audio_path exists
     segment_rms_list: list[float] = []
