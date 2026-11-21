@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 4 (Automation)
-- **Active Task:** Task 4.3 (Natural-Language Commands Engine)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Tasks 4.1 & 4.2 Complete -> Task 4.3 Next)
+- **Active Task:** Task 4.4 (Platform-Specific Metadata Variants)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Tasks 4.1 → 4.3 Complete -> Task 4.4 Next)
 
 ---
 
 ## Task Log
 
 ### Phase 4: Automation
+- [x] **Task 4.3: Natural-Language Commands Engine**
+  - **Date:** 2026-11-21
+  - **Commits:** `4ada181`, `5272bb1`, `760c612`, `57164ec`, `d3480dd`, `a7bec86`, `72bd826`, `23f7450`, `fe89e79`
+  - **What changed:** Built natural-language command translation and action execution engine in `src/autoclipper/commands/` (`registry.py`, `parser.py`, `__init__.py`). Enforced strict security guardrail: the LLM translates words into a fixed, typed action list (`set_aspect`, `set_caption_style`, `set_caption_size`, `set_banner_style`, `set_banner_text`, `set_cta_text`, `set_top_n`, `apply_preset`, `trim_clip`, `set_layout`, `set_zoom`, `rerender`) and rejects unallowlisted or malicious actions. Implemented high-accuracy rule-based heuristic parser with fallback for small models (3B-7B) or offline environments. Added `apply_actions_to_config` to dynamically apply parsed actions to `Config`. Added `autoclipper instruct` command and `--instruct` option to `autoclipper run` in `src/autoclipper/cli.py`. Added `POST /api/commands/parse` endpoint in `src/autoclipper/webapp.py`.
+  - **How verified:** 6 unit tests in `tests/unit/test_commands.py` passing in 5.86s, verifying schema guardrails (rejecting arbitrary ops and clamping bounds), mocked LLM JSON generation, config application, Typer CLI `autoclipper instruct` command execution, FastAPI endpoint, and a rigorous 50-phrase benchmark suite achieving 100% accuracy (surpassing the ≥90% AC requirement). Total 354 unit tests passing.
+
 - [x] **Task 4.2: Job Queue, Cache, and Resume Engine**
   - **Date:** 2026-11-21
   - **Commits:** `8855f91`, `c0a07b8`, `12b2921`
