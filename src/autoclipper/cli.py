@@ -331,7 +331,7 @@ def setup(
 
     if check:
         if json_output:
-            console.print(json.dumps({"profile": sys_prof.to_dict(), "review": rep.to_dict()}, indent=2))
+            typer.echo(json.dumps({"profile": sys_prof.to_dict(), "review": rep.to_dict()}, indent=2))
         else:
             console.print(rep.format_console())
         if rep.overall == VerdictStatus.BLOCKING:
@@ -341,7 +341,7 @@ def setup(
     if verify_flag:
         ver_res = setup_verify.verify(sys_prof, recommendation=rec, offline=offline)
         if json_output:
-            console.print(json.dumps(ver_res.to_dict(), indent=2))
+            typer.echo(json.dumps(ver_res.to_dict(), indent=2))
         else:
             console.print(ver_res.format_console())
         if not ver_res.overall_ok:
@@ -358,7 +358,7 @@ def setup(
                 "recommendation": rec.to_dict(),
                 "plan": action_plan.to_dict(),
             }
-            console.print(json.dumps(data, indent=2))
+            typer.echo(json.dumps(data, indent=2))
         else:
             console.print(rep.format_console())
             console.print("")
@@ -376,7 +376,7 @@ def setup(
     results = exec_runner.execute_plan(action_plan)
 
     if json_output:
-        console.print(json.dumps({"results": [r.to_dict() for r in results]}, indent=2))
+        typer.echo(json.dumps({"results": [r.to_dict() for r in results]}, indent=2))
     else:
         console.print("\n[bold green]Setup execution finished.[/bold green]")
 
@@ -408,11 +408,14 @@ def diag(
     }
 
     raw_json = json.dumps(raw_data, indent=2)
-    sanitized = re.sub(r"[A-Za-z]:[\\/]Users[\\/][^\"\\/,]+", "<USER_DIR>", raw_json)
-    sanitized = re.sub(r"/(?:home|Users)/[^\"/,]+", "<USER_DIR>", sanitized)
+    # Sanitize user home directories across OS representations
+    home_str = str(Path.home())
+    sanitized = raw_json.replace(home_str, "<USER_DIR>").replace(home_str.replace("\\", "\\\\"), "<USER_DIR>").replace(home_str.replace("\\", "/"), "<USER_DIR>")
+    sanitized = re.sub(r"[A-Za-z]:(?:\\\\+|/)(?:Users|home)(?:\\\\+|/)[^\"\\/,]+", "<USER_DIR>", sanitized)
+    sanitized = re.sub(r"/(?:home|Users)/[^\"\\/,]+", "<USER_DIR>", sanitized)
 
     if json_output:
-        console.print(sanitized)
+        typer.echo(sanitized)
         return
 
     ts = time.strftime("%Y%m%d_%H%M%S")
