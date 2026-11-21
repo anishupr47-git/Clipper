@@ -200,6 +200,148 @@ def normalize_cta_video(
     return target
 
 
+def _build_filter_complex(
+    aspect_ratio: str,
+    target_w: int,
+    target_h: int,
+    has_stacked_cta: bool,
+    cta_video_path: Path | str | None,
+    banner_rgba: Path | str | None,
+    banner_visibility: str,
+    cta_rgba: Path | str | None,
+    cta_visibility: str,
+    clip_duration: float,
+    ass_path: Path | str | None,
+) -> tuple[list[str], str]:
+    """Assemble FFmpeg filter_complex graph adapting to aspect ratio and overlay layers."""
+    extra_inputs: list[str] = []
+    fc_parts: list[str] = []
+    curr_label = "curr"
+    next_idx = 1
+
+    if has_stacked_cta:
+        cta_v_p = Path(cta_video_path).resolve()  # type: ignore[arg-type]
+        extra_inputs.extend(["-stream_loop", "-1", "-i", str(cta_v_p)])
+        cta_input_idx = next_idx
+        next_idx += 1
+
+        if aspect_ratio == "9:16":
+            top_filter = "crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale=1080:1080:flags=lanczos"
+            bot_filter = "scale=1080:840:force_original_aspect_ratio=increase,crop=1080:840:(iw-ow)/2:(ih-oh)/2"
+            fc_parts.append(
+                f"[0:v]{top_filter}[top_v]; "
+                f"[{cta_input_idx}:v]{bot_filter}[bot_v]; "
+                f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
+            )
+        else:
+            top_filter = "crop=min(iw\\,ih*4/3):min(iw*3/4\\,ih):(iw-ow)/2:(ih-oh)/2,scale=1080:810:flags=lanczos"
+            bot_filter = "scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540:(iw-ow)/2:(ih-oh)/2"
+            fc_parts.append(
+                f"[0:v]{top_filter}[top_v]; "
+                f"[{cta_input_idx}:v]{bot_filter}[bot_v]; "
+                f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
+            )
+    else:
+        if aspect_ratio == "16:9":
+            crop_scale = f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black"
+        elif aspect_ratio == "1:1":
+            crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale={target_w}:{target_h}:flags=lanczos"
+        elif aspect_ratio == "4:5":
+            crop_scale = f"crop=ih*4/5:ih:(iw-ow)/2:0,scale={target_w}:{target_h}:flags=lanczos"
+        else:
+            crop_scale = f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={target_w}:{target_h}:flags=lanczos"
+        fc_parts.append(f"[0:v]{crop_scale}[{curr_label}]")
+
+    banner_p = Path(banner_rgba).resolve() if banner_rgba and Path(banner_rgba).is_file() else None
+    cta_p = Path(cta_rgba).resolve() if cta_rgba and Path(cta_rgba).is_file() else None
+
+    if banner_p and banner_visibility != "none":
+        extra_inputs.extend(["-i", str(banner_p)])
+        enable_clause = ":enable='lte(t,4)'" if banner_visibility == "hook" else ""
+        next_label = f"v{next_idx}"
+        b_y = 120 if has_stacked_cta else (60 if aspect_ratio == "16:9" else (100 if aspect_ratio == "1:1" else 240))
+        fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:{b_y}{enable_clause}[{next_label}]")
+        curr_label = next_label
+        next_idx += 1
+
+    if cta_p and cta_visibility != "none":
+        extra_inputs.extend(["-i", str(cta_p)])
+        enable_cta = f":enable='gte(t,{max(0.0, clip_duration - 5.0):.2f})'" if cta_visibility == "end" else ""
+        next_label = f"v{next_idx}"
+        c_y = int(target_h * 0.82)
+        fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:{c_y}{enable_cta}[{next_label}]")
+        curr_label = next_label
+        next_idx += 1
+
+    if ass_path and Path(ass_path).is_file():
+        ass_name = Path(ass_path).name
+        fc_parts.append(f"[{curr_label}]ass={ass_name}:fontsdir=fonts[vout]")
+    else:
+        fc_parts.append(f"[{curr_label}]null[vout]")
+
+    return extra_inputs, "; ".join(fc_parts)
+
+
+def _run_encode_with_fallback(cmd: list[str], work_dir: Path, vcodec: str = "h264_nvenc") -> Any:
+    """Execute FFmpeg render command with hardware NVENC, falling back gracefully to libx264 on failure."""
+    res = run(cmd, timeout=300, cwd=work_dir)
+    if res.returncode != 0 and vcodec == "h264_nvenc":
+        logger.warning("NVENC encoding failed (exit %d), falling back to CPU libx264...", res.returncode)
+        fallback_cmd = list(cmd)
+        if vcodec in fallback_cmd:
+            fallback_cmd[fallback_cmd.index(vcodec)] = "libx264"
+        while "-tune" in fallback_cmd:
+            tune_idx = fallback_cmd.index("-tune")
+            fallback_cmd.pop(tune_idx)
+            fallback_cmd.pop(tune_idx)
+        res = run(fallback_cmd, timeout=300, cwd=work_dir)
+        if res.returncode != 0:
+            raise RuntimeError(f"FFmpeg render failed (exit {res.returncode}): {res.stderr}")
+    elif res.returncode != 0:
+        raise RuntimeError(f"FFmpeg render failed (exit {res.returncode}): {res.stderr}")
+    return res
+
+
+def _append_outro_cta(
+    out_p: Path,
+    cta_video_path: Path | str,
+    work_dir: Path,
+    aspect_ratio: str,
+    vcodec: str = "h264_nvenc",
+) -> None:
+    """Append normalized CTA outro video to the rendered clip."""
+    norm_cta = normalize_cta_video(cta_video_path, work_dir, aspect_ratio=aspect_ratio)
+    temp_combined = work_dir / f"temp_combined_{out_p.name}"
+    concat_cmd = [
+        "ffmpeg",
+        "-y",
+        "-i", str(out_p),
+        "-i", str(norm_cta),
+        "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+        "-map", "[v]",
+        "-map", "[a]",
+        "-c:v", vcodec,
+        "-preset", "p5",
+        "-tune", "hq",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-movflags", "+faststart",
+        str(temp_combined),
+    ]
+    c_res = run(concat_cmd, timeout=180, cwd=work_dir)
+    if c_res.returncode != 0 and vcodec == "h264_nvenc":
+        fallback_concat = list(concat_cmd)
+        if vcodec in fallback_concat:
+            fallback_concat[fallback_concat.index(vcodec)] = "libx264"
+        while "-tune" in fallback_concat:
+            tune_idx = fallback_concat.index("-tune")
+            fallback_concat.pop(tune_idx)
+            fallback_concat.pop(tune_idx)
+        c_res = run(fallback_concat, timeout=180, cwd=work_dir)
+    if c_res.returncode == 0 and temp_combined.is_file():
+        shutil.move(str(temp_combined), str(out_p))
+
+
 def render_clip(
     cut_path: Path | str,
     ass_path: Path | str | None,
@@ -237,15 +379,15 @@ def render_clip(
         else:
             clip_duration = 30.0
 
-    # Isolated fonts directory for relative ASS font resolving
+    # Isolated fonts directory for relative ASS font resolving (avoid redundant copying)
     fonts_src = cfg.resolved_assets_dir / "fonts"
     fonts_dst = work_dir / "fonts"
-    if fonts_src.is_dir():
+    if fonts_src.is_dir() and not (fonts_dst.is_dir() and any(fonts_dst.iterdir())):
         fonts_dst.mkdir(parents=True, exist_ok=True)
         for f in fonts_src.glob("*.ttf"):
             shutil.copy2(f, fonts_dst / f.name)
 
-    # 1. Loudness Pass 1
+    # 1. Loudness Analysis Pass
     stats = analyze_loudness(cut_p)
     loud_filter = build_loudnorm_filter(stats)
 
@@ -257,89 +399,23 @@ def render_clip(
         and aspect_ratio in ("9:16", "4:5")
     )
 
-    extra_inputs: list[str] = []
-    fc_parts: list[str] = []
-    curr_label = "curr"
-    next_idx = 1
-
-    if has_stacked_cta:
-        # Stacked / Split-screen layout
-        cta_v_p = Path(cta_video_path).resolve()
-        extra_inputs.extend(["-stream_loop", "-1", "-i", str(cta_v_p)])
-        cta_input_idx = next_idx
-        next_idx += 1
-
-        if aspect_ratio == "9:16":
-            # 1080x1920: Top 1080x1080 (main clip), Bottom 1080x840 (CTA video)
-            top_filter = "crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale=1080:1080:flags=lanczos"
-            bot_filter = "scale=1080:840:force_original_aspect_ratio=increase,crop=1080:840:(iw-ow)/2:(ih-oh)/2"
-            fc_parts.append(
-                f"[0:v]{top_filter}[top_v]; "
-                f"[{cta_input_idx}:v]{bot_filter}[bot_v]; "
-                f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
-            )
-        else:
-            # 4:5 (1080x1350): Top 1080x810, Bottom 1080x540
-            top_filter = "crop=min(iw\\,ih*4/3):min(iw*3/4\\,ih):(iw-ow)/2:(ih-oh)/2,scale=1080:810:flags=lanczos"
-            bot_filter = "scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540:(iw-ow)/2:(ih-oh)/2"
-            fc_parts.append(
-                f"[0:v]{top_filter}[top_v]; "
-                f"[{cta_input_idx}:v]{bot_filter}[bot_v]; "
-                f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
-            )
-    else:
-        # Standard framing per aspect ratio
-        if aspect_ratio == "16:9":
-            crop_scale = f"scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black"
-        elif aspect_ratio == "1:1":
-            crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale={target_w}:{target_h}:flags=lanczos"
-        elif aspect_ratio == "4:5":
-            crop_scale = f"crop=ih*4/5:ih:(iw-ow)/2:0,scale={target_w}:{target_h}:flags=lanczos"
-        else:
-            crop_scale = f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={target_w}:{target_h}:flags=lanczos"
-        fc_parts.append(f"[0:v]{crop_scale}[{curr_label}]")
-
-    # Banner placement adapted to aspect ratio
-    banner_p = Path(banner_rgba).resolve() if banner_rgba and Path(banner_rgba).is_file() else None
-    cta_p = Path(cta_rgba).resolve() if cta_rgba and Path(cta_rgba).is_file() else None
-
-    if banner_p and banner_visibility != "none":
-        extra_inputs.extend(["-i", str(banner_p)])
-        enable_clause = ":enable='lte(t,4)'" if banner_visibility == "hook" else ""
-        next_label = f"v{next_idx}"
-        b_y = 120 if has_stacked_cta else (60 if aspect_ratio == "16:9" else (100 if aspect_ratio == "1:1" else 240))
-        fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:{b_y}{enable_clause}[{next_label}]")
-        curr_label = next_label
-        next_idx += 1
-
-    # CTA Overlay Image / Badge
-    if cta_p and cta_visibility != "none":
-        extra_inputs.extend(["-i", str(cta_p)])
-        if cta_visibility == "end":
-            start_cta = max(0.0, clip_duration - 5.0)
-            enable_cta = f":enable='gte(t,{start_cta:.2f})'"
-        else:
-            enable_cta = ""
-        next_label = f"v{next_idx}"
-        c_y = int(target_h * 0.82)
-        fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:{c_y}{enable_cta}[{next_label}]")
-        curr_label = next_label
-        next_idx += 1
-
-    # Subtitles overlay
-    if ass_path and Path(ass_path).is_file():
-        ass_name = Path(ass_path).name
-        fc_parts.append(f"[{curr_label}]ass={ass_name}:fontsdir=fonts[vout]")
-    else:
-        # Alias final video node to [vout]
-        fc_parts.append(f"[{curr_label}]null[vout]")
-
-    full_fc = "; ".join(fc_parts)
+    extra_inputs, full_fc = _build_filter_complex(
+        aspect_ratio=aspect_ratio,
+        target_w=target_w,
+        target_h=target_h,
+        has_stacked_cta=has_stacked_cta,
+        cta_video_path=cta_video_path,
+        banner_rgba=banner_rgba,
+        banner_visibility=banner_visibility,
+        cta_rgba=cta_rgba,
+        cta_visibility=cta_visibility,
+        clip_duration=clip_duration,
+        ass_path=ass_path,
+    )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
-    # Choose encoder: NVENC if available, fallback to libx264
+    # 3. Main Encode Pass (NVENC with libx264 fallback)
     vcodec = "h264_nvenc"
-
     cmd = [
         "ffmpeg",
         "-y",
@@ -362,48 +438,17 @@ def render_clip(
         str(out_p),
     ]
 
-    res = run(cmd, timeout=300, cwd=work_dir)
-    if res.returncode != 0:
-        # Retry with CPU libx264 if NVENC fails
-        cmd[cmd.index(vcodec)] = "libx264"
-        if "-tune" in cmd:
-            tune_idx = cmd.index("-tune")
-            cmd.pop(tune_idx)
-            cmd.pop(tune_idx)
-        res = run(cmd, timeout=300, cwd=work_dir)
-        if res.returncode != 0:
-            raise RuntimeError(f"FFmpeg render failed (exit {res.returncode}): {res.stderr}")
+    _run_encode_with_fallback(cmd, work_dir=work_dir, vcodec=vcodec)
 
-    # 4. Outro CTA Video Append (only if append mode selected and not already stacked)
+    # 4. Outro CTA Video Append
     if cta_video_path and Path(cta_video_path).is_file() and cta_video_mode == "append":
-        norm_cta = normalize_cta_video(cta_video_path, work_dir, aspect_ratio=aspect_ratio)
-        temp_combined = work_dir / f"temp_combined_{out_p.name}"
-        concat_cmd = [
-            "ffmpeg",
-            "-y",
-            "-i", str(out_p),
-            "-i", str(norm_cta),
-            "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
-            "-map", "[v]",
-            "-map", "[a]",
-            "-c:v", vcodec,
-            "-preset", "p5",
-            "-tune", "hq",
-            "-c:a", "aac",
-            "-b:a", "192k",
-            "-movflags", "+faststart",
-            str(temp_combined),
-        ]
-        c_res = run(concat_cmd, timeout=180, cwd=work_dir)
-        if c_res.returncode != 0:
-            concat_cmd[concat_cmd.index(vcodec)] = "libx264"
-            if "-tune" in concat_cmd:
-                tune_idx = concat_cmd.index("-tune")
-                concat_cmd.pop(tune_idx)
-                concat_cmd.pop(tune_idx)
-            c_res = run(concat_cmd, timeout=180, cwd=work_dir)
-        if c_res.returncode == 0 and temp_combined.is_file():
-            shutil.move(str(temp_combined), str(out_p))
+        _append_outro_cta(
+            out_p=out_p,
+            cta_video_path=cta_video_path,
+            work_dir=work_dir,
+            aspect_ratio=aspect_ratio,
+            vcodec=vcodec,
+        )
 
     verify = verify_output(
         out_p,
