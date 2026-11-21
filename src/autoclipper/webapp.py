@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
+from autoclipper.job_queue import JobQueue, compute_stage_input_hash
 
 logger = logging.getLogger(__name__)
 
@@ -56,14 +57,20 @@ _TEMPLATE_DIR = Path(__file__).parent / "templates"
 _TEMPLATE_FILE = _TEMPLATE_DIR / "index.html"
 
 # ---------------------------------------------------------------------------
-# In-process job registry (single-user tool, no persistence needed)
+# Persistent SQLite Queue & In-Process Job Registry
 # ---------------------------------------------------------------------------
 # job_id → {"state": "running"|"done"|"error", "video_id": str, "log": [str], "clips": [...]}
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
+_QUEUE = JobQueue()
 
 
-def _new_job(video_id: str) -> str:
+def _new_job(
+    video_id: str,
+    source: str = "",
+    config: Any = None,
+    preset_name: str | None = None,
+) -> str:
     job_id = str(uuid.uuid4())[:8]
     with _JOBS_LOCK:
         _JOBS[job_id] = {
@@ -73,6 +80,16 @@ def _new_job(video_id: str) -> str:
             "clips": [],
             "error": None,
         }
+    try:
+        _QUEUE.enqueue(
+            job_id=job_id,
+            source=source or video_id,
+            config=config or {},
+            video_id=video_id,
+            preset_name=preset_name,
+        )
+    except Exception as exc:
+        logger.warning("Failed to register job %s in SQLite queue: %s", job_id, exc)
     return job_id
 
 
@@ -89,6 +106,21 @@ def _job_done(job_id: str, clips: list[dict], video_id: str) -> None:
             _JOBS[job_id]["state"] = "done"
             _JOBS[job_id]["clips"] = clips
             _JOBS[job_id]["video_id"] = video_id
+    try:
+        _QUEUE.update_job_status(job_id, "done", video_id=video_id)
+        for idx, clip in enumerate(clips):
+            _QUEUE.record_clip(
+                job_id=job_id,
+                clip_index=idx,
+                title=clip.get("title", f"Clip {idx+1}"),
+                start_time=float(clip.get("start", 0.0)),
+                end_time=float(clip.get("end", 0.0)),
+                file_path=clip.get("path", ""),
+                score=clip.get("score"),
+                metadata=clip,
+            )
+    except Exception as exc:
+        logger.warning("Failed to record completed job %s in SQLite: %s", job_id, exc)
 
 
 def _job_error(job_id: str, err: str) -> None:
@@ -96,6 +128,10 @@ def _job_error(job_id: str, err: str) -> None:
         if job_id in _JOBS:
             _JOBS[job_id]["state"] = "error"
             _JOBS[job_id]["error"] = err
+    try:
+        _QUEUE.update_job_status(job_id, "error", error_msg=err)
+    except Exception as exc:
+        logger.warning("Failed to record error for job %s in SQLite: %s", job_id, exc)
 
 
 def _is_cancelled(job_id: str) -> bool:
@@ -156,21 +192,39 @@ def _run_pipeline(
         # -- Step 0: sweep
         if _is_cancelled(job_id): return
         _job_log(job_id, "Sweep: checking disk headroom...")
+        try:
+            _QUEUE.record_stage_start(job_id, "sweep", "")
+        except Exception:
+            pass
         housekeeping.sweep(
             work_root=cfg.resolved_work_dir,
             output_dir=cfg.resolved_output_dir,
             min_free_gb=cfg.min_free_gb,
             grace_hours=cfg.posted_grace_hours,
         )
+        try:
+            _QUEUE.record_stage_complete(job_id, "sweep")
+        except Exception:
+            pass
 
         # -- Step 1: ingest
         if _is_cancelled(job_id): return
         _job_log(job_id, f"Ingest: loading source {'(local file)' if local_path else source}...")
         effective_source = str(local_path) if local_path else source
+        ing_hash = compute_stage_input_hash("ingest", {"source": effective_source, "channel": channel_id})
+        try:
+            _QUEUE.record_stage_start(job_id, "ingest", ing_hash)
+        except Exception:
+            pass
         ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=True)
         video_id = ingested.video_id
         work_dir = cfg.resolved_work_dir / video_id
         work_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            _QUEUE.record_stage_complete(job_id, "ingest", output_hash=str(ingested.source_path))
+            _QUEUE.record_artifact(job_id, "ingest", "source", ingested.source_path)
+        except Exception:
+            pass
 
         # -- Step 2: heatmap
         if _is_cancelled(job_id): return
@@ -179,20 +233,38 @@ def _run_pipeline(
 
         # -- Step 3: transcribe / subtitles
         if _is_cancelled(job_id): return
+        tr_hash = compute_stage_input_hash(
+            "transcribe",
+            {"source_path": str(ingested.source_path), "whisper_model": getattr(cfg, "whisper_model", "large-v3-turbo")},
+        )
+        try:
+            _QUEUE.record_stage_start(job_id, "transcribe", tr_hash)
+        except Exception:
+            pass
+        words_file = work_dir / "transcribe.json"
         if ingested.subtitles:
             words = ingested.subtitles
             _job_log(job_id, f"Subtitles: loaded {len(words)} timed tokens directly from YouTube (0s Whisper time)...")
             try:
                 import json
-                words_file = work_dir / "transcribe.json"
                 words_data = [{"w": w.w, "s": w.s, "e": w.e} for w in words]
                 with open(words_file, "w", encoding="utf-8") as wf:
                     json.dump(words_data, wf)
             except Exception:
                 pass
+        elif words_file.is_file() and words_file.stat().st_size > 0:
+            _job_log(job_id, "Transcribe: using cached transcription transcript...")
+            from autoclipper.editor import load_transcribed_words
+            words = load_transcribed_words(work_dir)
         else:
             _job_log(job_id, "Transcribe: running Faster-Whisper (GPU)...")
             words = transcribe(ingested.source_path, work_dir, cfg)
+        try:
+            _QUEUE.record_stage_complete(job_id, "transcribe", output_hash=str(words_file))
+            if words_file.is_file():
+                _QUEUE.record_artifact(job_id, "transcribe", "transcript", words_file)
+        except Exception:
+            pass
 
         # -- Step 4: index
         if _is_cancelled(job_id): return
@@ -340,8 +412,17 @@ def _run_pipeline(
 
         # -- Step 9: package
         _job_log(job_id, "Package: writing output directory...")
+        try:
+            _QUEUE.record_stage_start(job_id, "package", "")
+        except Exception:
+            pass
         credit_line = f"Source: {ingested.channel_title or video_id}"
         out_dir = package_clips(video_id, final_clips, rendered_clips, cfg, credit_line=credit_line)
+        try:
+            _QUEUE.record_stage_complete(job_id, "package", output_hash=str(out_dir))
+            _QUEUE.record_artifact(job_id, "package", "output_dir", out_dir)
+        except Exception:
+            pass
 
         # -- Step 10: cleanup
         housekeeping.cleanup_after_render(work_dir=work_dir, roots=[cfg.resolved_work_dir], keep_source=cfg.keep_source)
@@ -438,7 +519,7 @@ async def api_run(
 
     # Derive a preliminary video_id for job tracking (real id set during ingest)
     preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
-    job_id = _new_job(preliminary_id)
+    job_id = _new_job(preliminary_id, source=effective_source)
 
     # Save uploaded brand/logo CTA image or CTA outro MP4 video if provided
     cta_image_path: Path | None = None
@@ -518,9 +599,66 @@ async def api_status(job_id: str) -> JSONResponse:
     """Poll job state, log lines, and clip metadata when done."""
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
-    if not job:
+    if job:
+        return JSONResponse(dict(job))
+
+    # Fall back to persistent SQLite queue record
+    db_job = _QUEUE.get_job(job_id)
+    if db_job:
+        return JSONResponse({
+            "state": db_job.get("status"),
+            "video_id": db_job.get("video_id"),
+            "log": [f"Status: {db_job.get('status')}"],
+            "clips": db_job.get("clips", []),
+            "error": db_job.get("error_msg"),
+        })
+    raise HTTPException(404, f"Job {job_id} not found")
+
+
+@app.get("/api/jobs")
+async def api_jobs(limit: int = 50, status: str | None = None) -> JSONResponse:
+    """List recent jobs from SQLite queue with status, timestamps, and stages."""
+    jobs = _QUEUE.list_jobs(limit=limit, status=status)
+    return JSONResponse({"jobs": jobs})
+
+
+@app.post("/api/job/{job_id}/resume")
+async def api_job_resume(job_id: str) -> JSONResponse:
+    """Resume an interrupted or failed job from its last uncompleted stage."""
+    db_job = _QUEUE.get_job(job_id)
+    if not db_job:
         raise HTTPException(404, f"Job {job_id} not found")
-    return JSONResponse(dict(job))
+    if db_job.get("status") not in ("interrupted", "error"):
+        raise HTTPException(400, f"Job {job_id} is in status '{db_job.get('status')}', cannot resume")
+
+    success = _QUEUE.resume_job(job_id)
+    if not success:
+        raise HTTPException(500, f"Failed to reset job {job_id} to pending")
+
+    source = db_job.get("source", "")
+    with _JOBS_LOCK:
+        _JOBS[job_id] = {
+            "state": "running",
+            "video_id": db_job.get("video_id") or "",
+            "log": ["[Resumed from SQLite queue] Picking up from cached stages..."],
+            "clips": [],
+            "error": None,
+        }
+
+    t = threading.Thread(
+        target=_run_pipeline,
+        args=(
+            job_id,
+            source,
+            "",
+            3,
+            "",
+            Path(source) if Path(source).is_file() else None,
+        ),
+        daemon=True,
+    )
+    t.start()
+    return JSONResponse({"status": "resumed", "job_id": job_id})
 
 
 @app.get("/api/clip/{video_id}/{idx}")
