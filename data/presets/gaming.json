@@ -1,0 +1,23 @@
+{
+  "name": "gaming",
+  "label": "Gaming Highlight & Streamer Clips",
+  "description": "High-adrenaline punchy layout with cyber neon glow captions, punch-in zooms, and Twitch call-to-action.",
+  "aspect_ratio": "9:16",
+  "framing_pref": "auto",
+  "caption_style": "bold_neon",
+  "banner_style": "enabled",
+  "banner_visibility": "hook",
+  "custom_banner_text": null,
+  "cta_text": "FOLLOW ON TWITCH | LINK IN BIO",
+  "cta_visibility": "end",
+  "cta_video_mode": "append",
+  "cta_audio_mode": "mute",
+  "zoom_intensity": "high",
+  "enable_keyword_highlights": true,
+  "enable_emojis": true,
+  "progress_bar": true,
+  "progress_bar_color": "#00ffcc",
+  "progress_bar_height": 8,
+  "watermark_position": "top-right",
+  "watermark_opacity": 0.85
+}
