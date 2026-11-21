@@ -104,7 +104,10 @@
 
 <header>
   <div class="logo">Auto<span>Clipper</span></div>
-  <div id="status-pill">Ready</div>
+  <div style="display:flex;gap:12px;align-items:center;">
+    <button id="btn-setup" class="btn-sm" onclick="openSetupModal()" style="color:#e50914;border-color:#e50914;font-size:10px;">⚡ System Setup & Review</button>
+    <div id="status-pill">Ready</div>
+  </div>
 </header>
 
 <main>
@@ -249,6 +252,49 @@
     <button id="btn-cancel" onclick="cancelPipeline()" style="display:none;background:#222;border:1px solid #444;color:#aaa;font-family:inherit;font-size:13px;font-weight:700;letter-spacing:3px;text-transform:uppercase;padding:18px 40px;cursor:pointer;">Cancel</button>
     <button id="btn-clear" onclick="clearWorkspace()" style="background:#111;border:1px solid #333;color:#888;font-family:inherit;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase;padding:18px 28px;cursor:pointer;transition:all .15s;" onmouseover="this.style.borderColor='#e50914';this.style.color='#e50914'" onmouseout="this.style.borderColor='#333';this.style.color='#888'">Clear & Free VRAM</button>
     <div class="cta-hint" id="clear-status">100% Local &nbsp;&middot;&nbsp; No Cloud &nbsp;&middot;&nbsp; $0</div>
+  </div>
+
+  <!-- SETUP & DIAG MODAL -->
+  <div id="setup-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;align-items:center;justify-content:center;padding:24px;">
+    <div style="background:#111;border:1px solid #333;max-width:800px;width:100%;max-height:90vh;overflow-y:auto;padding:32px;display:flex;flex-direction:column;gap:20px;position:relative;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #222;padding-bottom:16px;">
+        <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:#e50914;">System Setup & Review</div>
+        <button onclick="closeSetupModal()" class="btn-sm" style="border:none;color:#aaa;font-size:16px;cursor:pointer;">✕</button>
+      </div>
+      
+      <!-- SCORECARD -->
+      <div class="field-label">Readiness Scorecard</div>
+      <div id="setup-scorecard" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(220px, 1fr));gap:12px;font-size:12px;">
+        <div style="color:#666;">Loading system probe...</div>
+      </div>
+
+      <!-- TIER & PROFILE SELECTOR -->
+      <div class="field-label">Hardware Profile</div>
+      <div id="setup-tiers" style="background:#0a0a0a;border:1px solid #222;padding:16px;font-size:12px;display:flex;flex-direction:column;gap:8px;">
+        <div>Detected Tier: <span id="tier-badge" style="color:#e50914;font-weight:700;">-</span></div>
+        <div style="display:flex;gap:12px;margin-top:8px;">
+          <button id="mode-fast" class="btn-sm" onclick="selectMode('fast')">Fast (3B)</button>
+          <button id="mode-balanced" class="btn-sm red" onclick="selectMode('balanced')">Balanced (7B)</button>
+          <button id="mode-best" class="btn-sm" onclick="selectMode('best')">Best (14B)</button>
+        </div>
+        <div id="mode-details" style="color:#888;font-size:11px;margin-top:4px;"></div>
+      </div>
+
+      <!-- ACTION PLAN CHECKLIST -->
+      <div class="field-label">Setup Checklist</div>
+      <div id="setup-checklist" style="background:#0a0a0a;border:1px solid #222;padding:16px;font-size:12px;display:flex;flex-direction:column;gap:8px;">
+        <div style="color:#666;">No pending actions</div>
+      </div>
+
+      <!-- BUTTONS -->
+      <div style="display:flex;gap:12px;flex-wrap:wrap;border-top:1px solid #222;padding-top:16px;">
+        <button id="btn-run-setup" class="btn-sm red" onclick="runGuidedSetup()">Run Guided Setup</button>
+        <button id="btn-run-verify" class="btn-sm" onclick="runSmokeVerification()">Run Smoke Tests</button>
+        <button id="btn-export-diag" class="btn-sm" onclick="exportDiagnosticReport()">Export Diag Report</button>
+      </div>
+
+      <div id="setup-log" style="display:none;background:#0d0d0d;border:1px solid #1e1e1e;padding:12px;font-family:monospace;font-size:11px;color:#888;max-height:120px;overflow-y:auto;"></div>
+    </div>
   </div>
 
 </main>
@@ -628,6 +674,116 @@ async function clearWorkspace() {
   } finally {
     btn.disabled = false;
     btn.textContent = 'Clear & Free VRAM';
+  }
+}
+
+// ── Setup Modal Logic ───────────────────────────────────────────────────────
+let currentSetupMode = 'balanced';
+
+async function openSetupModal() {
+  document.getElementById('setup-modal').style.display = 'flex';
+  await loadSetupReview();
+}
+
+function closeSetupModal() {
+  document.getElementById('setup-modal').style.display = 'none';
+}
+
+async function loadSetupReview() {
+  try {
+    const res = await fetch(`/api/setup/review?mode=${currentSetupMode}`);
+    const data = await res.json();
+    if (!data.ok) return;
+
+    // Scorecard
+    const cardEl = document.getElementById('setup-scorecard');
+    cardEl.innerHTML = '';
+    const verdicts = data.review.verdicts || {};
+    for (const [comp, v] of Object.entries(verdicts)) {
+      const sym = v.status === 'ready' ? '✅' : (v.status === 'limits' ? '⚠️' : '❌');
+      const box = document.createElement('div');
+      box.style.background = '#0a0a0a';
+      box.style.border = '1px solid #222';
+      box.style.padding = '10px';
+      box.innerHTML = `<div style="font-weight:700;color:#fff;">${sym} ${v.name}</div><div style="color:#777;font-size:11px;margin-top:4px;">${v.headline}</div>`;
+      cardEl.appendChild(box);
+    }
+
+    // Tier
+    document.getElementById('tier-badge').textContent = `${data.recommendation.tier} (${data.recommendation.tier_name})`;
+    const recProf = data.recommendation[currentSetupMode];
+    if (recProf) {
+      document.getElementById('mode-details').innerHTML = `Whisper: ${recProf.whisper_model} &nbsp;|&nbsp; LLM: ${recProf.ollama_model} &nbsp;|&nbsp; Encoder: ${recProf.encoder} &nbsp;|&nbsp; Est: ${recProf.est_time_per_10min}`;
+    }
+
+    // Checklist
+    const listEl = document.getElementById('setup-checklist');
+    listEl.innerHTML = '';
+    const items = data.plan.items || [];
+    for (const item of items) {
+      const sym = item.status === 'already_ok' ? '✅' : (item.status === 'pending' ? '⏳' : '⚙️');
+      const row = document.createElement('div');
+      row.innerHTML = `<span style="font-weight:700;">${sym} ${item.title}</span> &nbsp;<span style="color:#666;">(${item.why})</span>`;
+      listEl.appendChild(row);
+    }
+  } catch (e) {
+    console.error('loadSetupReview error', e);
+  }
+}
+
+function selectMode(m) {
+  currentSetupMode = m;
+  ['fast', 'balanced', 'best'].forEach(k => {
+    const b = document.getElementById(`mode-${k}`);
+    if (b) {
+      if (k === m) b.classList.add('red');
+      else b.classList.remove('red');
+    }
+  });
+  loadSetupReview();
+}
+
+async function runGuidedSetup() {
+  const logEl = document.getElementById('setup-log');
+  logEl.style.display = 'block';
+  logEl.textContent = 'Executing automated setup...';
+  try {
+    const res = await fetch(`/api/setup/run?mode=${currentSetupMode}`, { method: 'POST' });
+    const data = await res.json();
+    logEl.textContent = JSON.stringify(data.results, null, 2);
+    await loadSetupReview();
+  } catch(e) {
+    logEl.textContent = 'Setup error: ' + e;
+  }
+}
+
+async function runSmokeVerification() {
+  const logEl = document.getElementById('setup-log');
+  logEl.style.display = 'block';
+  logEl.textContent = 'Running smoke tests (≤ 30s)...';
+  try {
+    const res = await fetch(`/api/setup/verify?mode=${currentSetupMode}`, { method: 'POST' });
+    const data = await res.json();
+    logEl.textContent = JSON.stringify(data.verification, null, 2);
+    await loadSetupReview();
+  } catch(e) {
+    logEl.textContent = 'Verification error: ' + e;
+  }
+}
+
+async function exportDiagnosticReport() {
+  try {
+    const res = await fetch('/api/setup/diag');
+    const data = await res.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `autoclipper_diag_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    alert('Failed to export diagnostic report: ' + e);
   }
 }
 
