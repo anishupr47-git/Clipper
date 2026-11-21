@@ -352,12 +352,15 @@ Phase 4: Automation
 4.7 Clip version history and A/B variants. Every re-render stores a new version in the job DB. Generate variants of one clip (different hook, caption style, or layout) and compare two side by side in the UI; mark a winner. AC: versions listed and restorable; variants respect the disk-cleanup policy; metadata follows the chosen version.
 4.8 Project history browser. UI page listing past jobs with search/filter (title, date, source, status), reopen, re-render, delete, mark posted. AC: works across restarts; deleting a job frees disk and removes cache entries safely.
 Gate 4: the owner can run a full batch overnight unattended and get a coherent output set.
-Phase 5: Contributor architecture
+Phase 5: Contributor Architecture & Streamer Precision Studio
 5.1 Plugin interfaces + loader for LLMBackend (Ollama default; llama.cpp/LM Studio as examples), Encoder, CaptionStyle, Exporter. AC: a sample external plugin loads from a folder without editing core code.
 5.2 Versioned config + migrations. AC: old configs upgrade automatically; invalid configs produce readable errors.
 5.3 docs/ARCHITECTURE.md with a diagram of stages, artifacts, and plugin points; "how to add a caption style / LLM backend / encoder" guides.
 5.4 Label good-first-issues in docs/BACKLOG.md (do not create external issues without the human).
-Gate 5: a new contributor can add a caption style in < 30 minutes following the docs only.
+5.5 Streamer Dual-Cam & Full-Canvas Framing Engine (src/autoclipper/streamer_framing.py). AC: Dual-Stack (Streamer webcam top + Gameplay bottom), Full-Canvas "Screen Record" (zero-crop with blurred ambient backdrop), and PiP reaction framing with zero black dead space.
+5.6 In-Browser Precision Editing Drawer (templates/index.html). AC: Live controls for Zoom (0.7x-2.5x), Pan X/Y, Layout Switcher, and Split-Ratio with real-time visual feedback under each clip card.
+5.7 Fast-Cache Precision Re-Render Endpoint (webapp.py). AC: POST /api/clip/{video_id}/{idx}/reframe re-renders framing adjustments in <5s by re-using ASR/LLM cache and isolating the FFmpeg pass.
+Gate 5: a new contributor can add a caption style in < 30 minutes following the docs only, and streamer dual-stack / zoom precision editing produces top-tier clips.
 Phase 6: Packaging and launch readiness
 6.1 Windows portable bundle (embedded Python or installer, bundled FFmpeg after license review, launcher script that runs setup on first run). AC: clean-VM install to first clip ≤ 10 minutes (human-timed).
 6.2 Docker image (CPU and NVIDIA variants) with documented run commands. AC: docker run works on Linux per docs.
