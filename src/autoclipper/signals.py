@@ -147,7 +147,7 @@ def compute_scene_change_density(
 
     cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
     curr_frame_idx = start_frame
-    prev_gray: np.ndarray | None = None
+    prev_frame: np.ndarray | None = None
     cuts_count = 0
 
     try:
@@ -158,14 +158,13 @@ def compute_scene_change_density(
 
             # Resize to tiny thumbnail (160x90) for lightning-fast difference calculation
             small = cv2.resize(frame, (160, 90), interpolation=cv2.INTER_NEAREST)
-            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
 
-            if prev_gray is not None:
-                diff = float(cv2.absdiff(prev_gray, gray).mean()) / 255.0
+            if prev_frame is not None:
+                diff = float(cv2.absdiff(prev_frame, small).mean()) / 255.0
                 if diff > threshold:
                     cuts_count += 1
 
-            prev_gray = gray
+            prev_frame = small
             curr_frame_idx += step_frames
             cap.set(cv2.CAP_PROP_POS_FRAMES, curr_frame_idx)
     finally:
