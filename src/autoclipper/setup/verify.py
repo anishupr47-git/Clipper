@@ -111,7 +111,7 @@ def _generate_synthetic_wav(path: Path, duration_s: float = 2.0) -> None:
         wav.writeframes(b"\x00\x00" * n_samples)
 
 
-def test_video_encoder(
+def check_video_encoder(
     encoder_name: str,
     preset: str = "medium",
     work_dir: Path | None = None,
@@ -167,7 +167,7 @@ def test_video_encoder(
     return False, encoder_name, False, 0.0
 
 
-def test_libass_subtitles(work_dir: Path | None = None) -> bool:
+def check_libass_subtitles(work_dir: Path | None = None) -> bool:
     """Verify subtitle burn-in via FFmpeg subtitles/ass filter."""
     wd = (work_dir or Path(".")).resolve()
     sub_path = wd / "_smoke_test.srt"
@@ -201,7 +201,7 @@ def test_libass_subtitles(work_dir: Path | None = None) -> bool:
         tmp_out.unlink(missing_ok=True)
 
 
-def test_whisper_asr(model_name: str = "base", device: str = "cpu") -> tuple[bool, float]:
+def check_whisper_asr(model_name: str = "base", device: str = "cpu") -> tuple[bool, float]:
     """Test Whisper ASR on synthetic 2-second audio WAV."""
     try:
         from faster_whisper import WhisperModel
@@ -226,7 +226,7 @@ def test_whisper_asr(model_name: str = "base", device: str = "cpu") -> tuple[boo
             return False, 0.0
 
 
-def test_llm_json(model_tag: str) -> tuple[bool, float]:
+def check_llm_json(model_tag: str) -> tuple[bool, float]:
     """Test Ollama structured JSON generation and VRAM release."""
     import urllib.request
     payload = {
@@ -258,7 +258,7 @@ def test_llm_json(model_tag: str) -> tuple[bool, float]:
         return False, 0.0
 
 
-def test_face_detector(face_model_path: Path | str) -> tuple[bool, float]:
+def check_face_detector(face_model_path: Path | str) -> tuple[bool, float]:
     """Test OpenCV YuNet face detector initialization and inference."""
     try:
         import cv2
@@ -307,7 +307,7 @@ def verify(
         work_dir = Path(td)
 
         # 1. Video Encoder Test
-        enc_ok, chosen_enc, is_fallback, enc_fps = test_video_encoder(
+        enc_ok, chosen_enc, is_fallback, enc_fps = check_video_encoder(
             encoder_name=rec_mode.encoder,
             preset=rec_mode.encoder_preset,
             work_dir=work_dir,
@@ -318,11 +318,11 @@ def verify(
         res.calibration.encoder_fps = enc_fps
 
         # 2. Subtitle Burn-In Test
-        res.libass_ok = test_libass_subtitles(work_dir=work_dir)
+        res.libass_ok = check_libass_subtitles(work_dir=work_dir)
 
         # 3. Whisper Test
         if not offline:
-            w_ok, w_spd = test_whisper_asr(
+            w_ok, w_spd = check_whisper_asr(
                 model_name=rec_mode.whisper_model,
                 device=rec_mode.whisper_device,
             )
@@ -331,13 +331,13 @@ def verify(
 
         # 4. LLM Test
         if not offline and profile_data.get("ollama", {}).get("running", False):
-            llm_ok, llm_tok_sec = test_llm_json(model_tag=rec_mode.ollama_model)
+            llm_ok, llm_tok_sec = check_llm_json(model_tag=rec_mode.ollama_model)
             res.llm_ok = llm_ok
             res.calibration.llm_tokens_per_sec = llm_tok_sec
 
         # 5. Face Detector Test
         face_path = Path("assets/models/face_detection_yunet_2023mar.onnx")
-        f_ok, f_fps = test_face_detector(face_path)
+        f_ok, f_fps = check_face_detector(face_path)
         res.face_ok = f_ok
         res.calibration.face_detect_fps = f_fps
 
