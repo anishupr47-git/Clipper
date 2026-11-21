@@ -10,6 +10,7 @@ from pathlib import Path
 
 import yt_dlp
 
+from autoclipper.audio_polish import remove_filler_words_from_boundaries, trim_silence_from_words
 from autoclipper.models import Candidate, Word
 from autoclipper.safety import run
 from autoclipper.snapping import snap_to_word_boundaries
@@ -23,6 +24,9 @@ def calculate_cut_bounds(
     pad_start: float = 0.15,
     pad_end: float = 0.40,
     words: list[Word] | None = None,
+    trim_silence: bool = False,
+    remove_fillers: bool = False,
+    min_dur: float = 15.0,
 ) -> tuple[float, float]:
     """Calculate padded cut bounds clamped to [0.0, source_duration], snapped to words if provided."""
     if words:
@@ -32,7 +36,16 @@ def calculate_cut_bounds(
             words=words,
             pad_start_s=pad_start,
             pad_end_s=pad_end,
+            min_dur=min_dur,
         )
+        if remove_fillers:
+            start, end, _ = remove_filler_words_from_boundaries(
+                start, end, words=words, min_dur=min_dur, pad_start=pad_start, pad_end=pad_end
+            )
+        if trim_silence:
+            start, end = trim_silence_from_words(
+                start, end, words=words, min_dur=min_dur, pad_start=pad_start, pad_end=pad_end
+            )
         return (max(0.0, start), min(source_duration, end))
     start = max(0.0, candidate.start - pad_start)
     end = min(source_duration, candidate.end + pad_end)
@@ -48,6 +61,8 @@ def cut_segment(
     crf: int = 12,
     source_url: str | None = None,
     words: list[Word] | None = None,
+    trim_silence: bool = False,
+    remove_fillers: bool = False,
 ) -> Path:
     """Re-encode candidate moment into intermediate cut_{clip_idx}.mp4 locked to 30 fps.
 
@@ -58,7 +73,13 @@ def cut_segment(
     work_path.mkdir(parents=True, exist_ok=True)
     target_file = work_path / f"cut_{clip_idx}.mp4"
 
-    start_t, end_t = calculate_cut_bounds(candidate, source_duration, words=words)
+    start_t, end_t = calculate_cut_bounds(
+        candidate,
+        source_duration,
+        words=words,
+        trim_silence=trim_silence,
+        remove_fillers=remove_fillers,
+    )
     duration_t = max(0.1, end_t - start_t)
 
     # Check if this is a remote source stream (URL or placeholder)
