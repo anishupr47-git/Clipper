@@ -47,6 +47,10 @@ class Candidate(BaseModel):
     energy: float = 0.0  # 0.0 - 1.0 (Audio energy z-score squashed)
     heur: float = 0.0  # 0.0 - 1.0 (Hook heuristics)
     agree: float = 0.0  # 0.0 - 1.0 (Self-consistency agreement)
+    peaks: float = 0.0  # 0.0 - 1.0 (Audio volume peak density)
+    laughter: float = 0.0  # 0.0 - 1.0 (Laughter / comedy heuristic)
+    scene_changes: float = 0.0  # 0.0 - 1.0 (Scene change cut density)
+    silence_penalty: float = 0.0  # 0.0 - 1.0 (Dead air penalty)
     final: float = 0.0
 
 
