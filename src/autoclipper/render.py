@@ -7,11 +7,12 @@ Governed by PLAN.md §6.13, RENDER_PIPELINE.md §6 & §7, and TESTS.md §5.
 
 import json
 import logging
-from pathlib import Path
 import re
 import shutil
 import struct
+from pathlib import Path
 from typing import Any
+
 import cv2
 from pydantic import BaseModel
 
