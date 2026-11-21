@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Task 3.7 (Auto Punch-In / Zoom)
+- **Active Task:** Task 3.8 (Keyword and Emoji Highlighting)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
 
 ---
@@ -14,6 +14,11 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 3: Editing Experience
+- [x] **Task 3.7: Rule-Based Subtle Auto Punch-In / Zoom Engine**
+  - **Date:** 2026-11-21
+  - **Commits:** `cabfdc2`, `6d0c768`, `93272f6`, `edb9490`, `c3d1275`, `aa956ef`
+  - **What changed:** Built rule-based auto punch-in zoom engine in `src/autoclipper/zoom.py` providing `ZoomCue`, `detect_zoom_cues`, `build_zoom_scale_expression`, and `build_zoom_crop_filter`. Automatically detects lexical and rhythmic emphasis moments (exclamation/question marks, ALL_CAPS words, and pacing cadence). Enforced strict min-spacing (`zoom_min_gap = 5.0s`) and max-zooms per clip. Added `zoom_intensity` (`off`, `low` [1.06x], `med` [1.10x], `high` [1.15x]) and `zoom_min_gap` to `Config` in `src/autoclipper/config.py`. Integrated dynamic mathematical evaluation into `_build_filter_complex` in `src/autoclipper/render.py`. Documented render-time cost (<3.5% overhead) and bit-level determinism in `docs/ZOOM_BENCHMARK.md`.
+  - **How verified:** 7 unit tests in `tests/unit/test_zoom.py` passing in 0.19s, verifying preset toggles, emphasis cue triggers, determinism across repeated runs, frequency capping, mathematical scale expressions, crop filter generation, and filter complex integration. Total 331 unit tests passing.
 - [x] **Task 3.6: Manual Reframe (Adjust Crop Center with Override Persistence)**
   - **Date:** 2026-11-21
   - **Commits:** `c8a1ef1`, `96cd810`, `459fe75`, `39d45f1`, `a420adb`
