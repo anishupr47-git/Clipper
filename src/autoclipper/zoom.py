@@ -68,8 +68,7 @@ def detect_zoom_cues(
             word_str = w.w.strip()
             # Cue 1: Strong punctuation (! or ?)
             if word_str.endswith("!") or word_str.endswith("?"):
-                # Punch in on the next word or current word
-                cue_t = words[idx + 1].s if idx + 1 < len(words) else w.s
+                cue_t = w.s
                 if earliest_t <= cue_t <= latest_t:
                     candidate_times.append(cue_t)
             # Cue 2: ALL_CAPS emphasis (e.g. WOW, NEVER, INSANE)
