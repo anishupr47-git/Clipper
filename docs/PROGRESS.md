@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1B (Portability & Zero-Friction Core)
-- **Active Task:** Task 1.9 (CPU-Only Paths)
+- **Active Task:** Task 1.10 (Cross-Platform Fixes)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Advancing Phase 1B Tasks (1.8 → 1.13)
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 1B: Portability & Zero-Friction Core
+- [x] **Task 1.9: CPU-Only Paths**
+  - **Date:** 2026-11-21
+  - **Commits:** `3082353`, `b69e6d2`, `eb4480e`, `7760b55`, `2950a9c`, `45e8981`
+  - **What changed:** Enabled full CPU-only execution without GPU dependencies. Added `whisper_device`, `whisper_compute_type`, and `llm_only_scoring` to `Config`. Configured Whisper worker in `src/autoclipper/transcribe.py` for explicit `cpu` device and `int8` quantization with automatic fallback. Added `llm_only` mode in `src/autoclipper/candidates.py` and `src/autoclipper/features.py` that bypasses heavy audio RMS calculations and sets candidate final score directly to LLM reason score. Implemented `load_calibration` and `estimate_pipeline_time` in `src/autoclipper/setup/verify.py` using live benchmark data or adaptive CPU/GPU defaults.
+  - **How verified:** 9 unit tests in `tests/unit/test_cpu_mode.py` passing in 0.90s, including end-to-end CPU pipeline test on synthetic sample verifying valid 9:16 vertical video output. Total 262 unit tests passing.
+
 - [x] **Task 1.8: Encoder Abstraction + Fallback**
   - **Date:** 2026-11-21
   - **Commits:** `76d6d36`, `ac1b7fb`, `92308b1`, `e386677`, `f610b86`, `3910b2b`
