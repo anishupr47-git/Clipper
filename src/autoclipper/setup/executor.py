@@ -58,14 +58,37 @@ class SetupExecutor:
         dry_run: bool = False,
         auto_yes: bool = False,
         offline: bool = False,
+        state_path: Path | str = "setup_state.json",
         on_event: Callable[[dict[str, Any]], None] | None = None,
         confirm_fn: Callable[[str], bool] | None = None,
     ) -> None:
         self.dry_run = dry_run
         self.auto_yes = auto_yes
         self.offline = offline
+        self.state_path = Path(state_path)
         self.on_event = on_event
         self.confirm_fn = confirm_fn or self._default_confirm
+
+    def _load_state(self) -> dict[str, Any]:
+        if not self.dry_run and self.state_path.is_file():
+            try:
+                import json
+                return json.loads(self.state_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+        return {"completed": []}
+
+    def _save_state(self, state: dict[str, Any]) -> None:
+        if self.dry_run:
+            return
+        try:
+            import json
+            import time
+            state["last_updated"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            self.state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        except Exception as e:
+            logger.warning("Could not persist setup_state.json: %s", e)
 
     def _emit(self, event_type: str, data: dict[str, Any]) -> None:
         if self.on_event:
@@ -282,13 +305,32 @@ class SetupExecutor:
         return res
 
     def execute_plan(self, plan: SetupActionPlan) -> list[ExecutionResult]:
-        """Execute all pending items in the setup plan in order."""
+        """Execute all pending items in the setup plan in order with idempotent resume."""
+        state = self._load_state()
+        completed_set = set(state.get("completed", []))
+
         results: list[ExecutionResult] = []
         for item in plan.items:
-            res = self.execute_item(item)
+            # Check if previously completed in setup_state.json
+            if item.id in completed_set and (not item.destination_path or Path(item.destination_path).is_file()):
+                res = ExecutionResult(
+                    item_id=item.id,
+                    success=True,
+                    skipped=True,
+                    message=f"Already completed (from setup_state.json): {item.title}",
+                )
+                self._emit("item_complete", res.to_dict())
+            else:
+                res = self.execute_item(item)
+                if res.success and not res.skipped:
+                    completed_set.add(item.id)
+
             results.append(res)
             # If a blocking item failed, halt execution
             if item.blocking and not res.success and not res.skipped:
                 logger.warning("Haulting setup: blocking item '%s' failed", item.title)
                 break
+
+        state["completed"] = sorted(completed_set)
+        self._save_state(state)
         return results
