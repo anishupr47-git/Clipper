@@ -1,0 +1,265 @@
+{
+  "version": "1.0",
+  "tiers": {
+    "T0": {
+      "name": "T0: CPU-only / Low-End (<4GB VRAM)",
+      "description": "System running on CPU or entry-level integrated graphics. Uses quantized 3B models and int8 transcription.",
+      "min_vram_gb": 0.0,
+      "modes": {
+        "fast": {
+          "whisper_model": "tiny",
+          "whisper_compute_type": "int8",
+          "whisper_device": "cpu",
+          "ollama_model": "llama3.2:1b",
+          "encoder_preset": "ultrafast",
+          "resolution": "720x1280",
+          "face_tracking": false,
+          "max_workers": 1,
+          "est_vram_mb": 0,
+          "est_ram_gb": 4.5,
+          "est_time_per_10min": "~8-12 minutes (estimate)",
+          "download_size_gb": 1.5,
+          "description": "Ultra-lightweight pipeline for low-power CPUs."
+        },
+        "balanced": {
+          "whisper_model": "base",
+          "whisper_compute_type": "int8",
+          "whisper_device": "cpu",
+          "ollama_model": "llama3.2:3b",
+          "encoder_preset": "veryfast",
+          "resolution": "720x1280",
+          "face_tracking": false,
+          "max_workers": 1,
+          "est_vram_mb": 0,
+          "est_ram_gb": 6.0,
+          "est_time_per_10min": "~10-15 minutes (estimate)",
+          "download_size_gb": 2.5,
+          "description": "Recommended default for CPU-only systems. Good balance of coherence and CPU load."
+        },
+        "best": {
+          "whisper_model": "small",
+          "whisper_compute_type": "int8",
+          "whisper_device": "cpu",
+          "ollama_model": "qwen2.5:3b-instruct-q4_K_M",
+          "encoder_preset": "faster",
+          "resolution": "1080x1920",
+          "face_tracking": false,
+          "max_workers": 1,
+          "est_vram_mb": 0,
+          "est_ram_gb": 7.5,
+          "est_time_per_10min": "~15-22 minutes (estimate)",
+          "download_size_gb": 3.0,
+          "description": "Highest quality CPU fallback with 1080p rendering."
+        }
+      }
+    },
+    "T1": {
+      "name": "T1: Entry GPU (4–6GB VRAM)",
+      "description": "GTX 1060, RTX 3050 Laptop, RX 6500, Apple base M1/M2 (8GB-16GB). Suitable for 3B-7B models with strict VRAM headroom.",
+      "min_vram_gb": 4.0,
+      "modes": {
+        "fast": {
+          "whisper_model": "base",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "llama3.2:3b",
+          "encoder_preset": "p2",
+          "resolution": "720x1280",
+          "face_tracking": false,
+          "max_workers": 1,
+          "est_vram_mb": 2500,
+          "est_ram_gb": 6.0,
+          "est_time_per_10min": "~3-5 minutes (estimate)",
+          "download_size_gb": 2.5,
+          "description": "Fast 720p processing fitting easily in 4GB VRAM."
+        },
+        "balanced": {
+          "whisper_model": "small",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p4",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 1,
+          "est_vram_mb": 4200,
+          "est_ram_gb": 8.0,
+          "est_time_per_10min": "~4-6 minutes (estimate)",
+          "download_size_gb": 5.2,
+          "description": "Default entry GPU profile with 7B LLM and 1080p face tracking."
+        },
+        "best": {
+          "whisper_model": "medium",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p5",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 1,
+          "est_vram_mb": 4800,
+          "est_ram_gb": 10.0,
+          "est_time_per_10min": "~6-8 minutes (estimate)",
+          "download_size_gb": 6.5,
+          "description": "Medium Whisper + 7B LLM with higher quality encode."
+        }
+      }
+    },
+    "T2": {
+      "name": "T2: Mid-Range GPU (8GB VRAM)",
+      "description": "RTX 3070, RTX 4060, RX 6600/7600, Apple M2 Pro (16GB). Sweet spot for high performance 7B/8B inference and fast encoding.",
+      "min_vram_gb": 8.0,
+      "modes": {
+        "fast": {
+          "whisper_model": "small",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p3",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 2,
+          "est_vram_mb": 4500,
+          "est_ram_gb": 8.0,
+          "est_time_per_10min": "~2-3 minutes (estimate)",
+          "download_size_gb": 5.2,
+          "description": "High-throughput 1080p pipeline."
+        },
+        "balanced": {
+          "whisper_model": "medium",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p4",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 2,
+          "est_vram_mb": 5800,
+          "est_ram_gb": 10.0,
+          "est_time_per_10min": "~3-4 minutes (estimate)",
+          "download_size_gb": 6.5,
+          "description": "Recommended default sweet spot: medium Whisper + Qwen 7B + NVENC 1080p."
+        },
+        "best": {
+          "whisper_model": "large-v3-turbo",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p6",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 2,
+          "est_vram_mb": 6500,
+          "est_ram_gb": 12.0,
+          "est_time_per_10min": "~4-5 minutes (estimate)",
+          "download_size_gb": 7.5,
+          "description": "Large-v3-turbo Whisper + high-quality 2-pass NVENC."
+        }
+      }
+    },
+    "T3": {
+      "name": "T3: High-End GPU (12GB VRAM)",
+      "description": "RTX 3080/4070, RX 6700 XT/7700 XT, Apple M3 Max (36GB+). Ample headroom for 14B models and concurrent tasks.",
+      "min_vram_gb": 12.0,
+      "modes": {
+        "fast": {
+          "whisper_model": "medium",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p4",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 2,
+          "est_vram_mb": 5800,
+          "est_ram_gb": 12.0,
+          "est_time_per_10min": "~1.5-2.5 minutes (estimate)",
+          "download_size_gb": 6.5,
+          "description": "Ultra-fast execution on 12GB hardware."
+        },
+        "balanced": {
+          "whisper_model": "large-v3-turbo",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:14b-instruct-q4_K_M",
+          "encoder_preset": "p5",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 2,
+          "est_vram_mb": 9500,
+          "est_ram_gb": 14.0,
+          "est_time_per_10min": "~2.5-3.5 minutes (estimate)",
+          "download_size_gb": 11.0,
+          "description": "Recommended default for 12GB: large-v3-turbo Whisper + 14B LLM for superior reasoning."
+        },
+        "best": {
+          "whisper_model": "large-v3-turbo",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:14b-instruct-q4_K_M",
+          "encoder_preset": "p6",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 3,
+          "est_vram_mb": 10000,
+          "est_ram_gb": 16.0,
+          "est_time_per_10min": "~3-4 minutes (estimate)",
+          "download_size_gb": 11.0,
+          "description": "Maximum precision 14B model with high-bitrate multi-pass encode."
+        }
+      }
+    },
+    "T4": {
+      "name": "T4: Enthusiast GPU (16GB+ VRAM)",
+      "description": "RTX 4080, RTX 4090 (24GB), workstation GPUs, Apple Mac Studio (64GB+). Maximum speed and quality with full parallel capacity.",
+      "min_vram_gb": 16.0,
+      "modes": {
+        "fast": {
+          "whisper_model": "medium",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:7b-instruct-q4_K_M",
+          "encoder_preset": "p4",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 4,
+          "est_vram_mb": 6000,
+          "est_ram_gb": 14.0,
+          "est_time_per_10min": "~1-1.5 minutes (estimate)",
+          "download_size_gb": 6.5,
+          "description": "Blazing fast parallel clipping pipeline."
+        },
+        "balanced": {
+          "whisper_model": "large-v3-turbo",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:14b-instruct-q4_K_M",
+          "encoder_preset": "p5",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 3,
+          "est_vram_mb": 10500,
+          "est_ram_gb": 16.0,
+          "est_time_per_10min": "~1.5-2.5 minutes (estimate)",
+          "download_size_gb": 11.0,
+          "description": "Recommended enthusiast profile: large-v3-turbo Whisper + 14B LLM with ample VRAM headroom."
+        },
+        "best": {
+          "whisper_model": "large-v3-turbo",
+          "whisper_compute_type": "float16",
+          "whisper_device": "cuda",
+          "ollama_model": "qwen2.5:32b-instruct-q4_K_M",
+          "encoder_preset": "p7",
+          "resolution": "1080x1920",
+          "face_tracking": true,
+          "max_workers": 3,
+          "est_vram_mb": 20000,
+          "est_ram_gb": 24.0,
+          "est_time_per_10min": "~3-4 minutes (estimate)",
+          "download_size_gb": 22.0,
+          "description": "Pinnacle quality: large-v3-turbo + 32B LLM reasoning on 24GB+ VRAM."
+        }
+      }
+    }
+  }
+}
