@@ -706,6 +706,44 @@ async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
     return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
 
 
+class CaptionStyleRequest(BaseModel):
+    style: str
+
+
+@app.get("/api/caption-styles")
+async def api_caption_styles() -> JSONResponse:
+    """Return available built-in and custom caption style templates."""
+    from autoclipper.caption_styles import list_caption_styles
+
+    styles = list_caption_styles()
+    return JSONResponse({"styles": styles})
+
+
+@app.post("/api/clip/{video_id}/{idx}/style")
+async def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> JSONResponse:
+    """Switch caption style and re-render captions only without re-cutting video."""
+    from autoclipper.editor import rerender_clip_captions
+
+    cfg = _get_config()
+    try:
+        out_p = rerender_clip_captions(
+            video_id=video_id,
+            clip_idx=idx,
+            style_name=req.style,
+            cfg=cfg,
+        )
+        return JSONResponse({
+            "ok": True,
+            "video_id": video_id,
+            "idx": idx,
+            "style": req.style,
+            "output_path": str(out_p),
+        })
+    except Exception as exc:
+        logger.exception("Caption style re-render failed for %s clip %d: %s", video_id, idx, exc)
+        raise HTTPException(500, f"Caption style switch failed: {exc}")
+
+
 @app.post("/api/cancel/{job_id}")
 async def api_cancel(job_id: str) -> JSONResponse:
     """Cancel a running pipeline job."""
