@@ -6,15 +6,15 @@ Governed by PLAN.md §6.16.
 """
 
 import logging
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Any
+from pathlib import Path
+
 import httpx
+import yaml
 from rich.console import Console
 from rich.table import Table
-import yaml
 
 from autoclipper.config import Config, load_config
 from autoclipper.housekeeping import free_gb, vram_used_mb
