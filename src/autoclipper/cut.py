@@ -7,7 +7,9 @@ Governed by PLAN.md §6.9, MODULES.md §2.13, and FIX.md A4.
 
 import logging
 from pathlib import Path
+
 import yt_dlp
+
 from autoclipper.models import Candidate
 from autoclipper.safety import run
 
@@ -74,7 +76,7 @@ def cut_segment(
             "force_keyframes_at_cuts": True,
             "merge_output_format": "mp4",
         }
-        
+
         last_err = None
         for attempt in range(2):
             try:
