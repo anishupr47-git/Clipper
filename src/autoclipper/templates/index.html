@@ -544,22 +544,41 @@ function createClipCards(count) {
             <span id="caption-edit-status-${i}" style="font-size:10px;color:#888;">Edit words or typos; changes persist into the final render.</span>
           </div>
         </div>
-        <div class="clip-reframe-box" id="reframe-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:#181818;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:6px;">
+        <div class="clip-reframe-box" id="reframe-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:#151515;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Manual Crop Reframe</span>
+            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">Streamer & Precision Framing</span>
             <div style="display:flex;gap:6px;">
               <button class="btn-sm" id="reset-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetReframe(${i})">Auto Track</button>
-              <button class="btn-sm red" id="save-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyReframe(${i})">Apply Reframe</button>
+              <button class="btn-sm red" id="save-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyReframe(${i})">⚡ Re-Render</button>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span style="font-size:10px;color:#888;">Left</span>
-            <input type="range" id="reframe-slider-${i}" min="0.1" max="0.9" step="0.02" value="0.5" style="flex:1;" oninput="document.getElementById('reframe-val-${i}').textContent = Math.round(this.value * 100) + '%'">
-            <span style="font-size:10px;color:#888;">Right</span>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <label style="font-size:10px;color:#888;font-weight:700;">Layout Strategy</label>
+            <select id="reframe-layout-${i}" onchange="updateReframeCanvas(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;outline:none;">
+              <option value="dual_stack" selected>🎮 Streamer Dual-Stack (Webcam Top + Game Bottom)</option>
+              <option value="full_fit">📺 Screen Record Fit (Zero Crop / Ambient Blur)</option>
+              <option value="pip">🖼️ Picture-in-Picture (Corner Reaction Box)</option>
+              <option value="center_track">🎯 Center Crop / Face Track Focus</option>
+            </select>
+          </div>
+          <canvas id="reframe-canvas-${i}" width="280" height="44" style="width:100%;height:44px;background:#0d0d0d;border:1px solid #262626;border-radius:3px;margin:2px 0;"></canvas>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <span style="font-size:10px;color:#888;width:55px;">Zoom</span>
+            <input type="range" id="reframe-zoom-${i}" min="0.7" max="2.5" step="0.05" value="1.0" style="flex:1;" oninput="document.getElementById('reframe-zoom-val-${i}').textContent = parseFloat(this.value).toFixed(2) + 'x'; updateReframeCanvas(${i});">
+            <span id="reframe-zoom-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:38px;text-align:right;">1.00x</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <span style="font-size:10px;color:#888;width:55px;">Pan X</span>
+            <input type="range" id="reframe-slider-${i}" min="0.1" max="0.9" step="0.02" value="0.5" style="flex:1;" oninput="document.getElementById('reframe-val-${i}').textContent = Math.round(this.value * 100) + '%'; updateReframeCanvas(${i});">
             <span id="reframe-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:38px;text-align:right;">50%</span>
           </div>
+          <div id="reframe-split-row-${i}" style="display:flex;gap:10px;align-items:center;">
+            <span style="font-size:10px;color:#888;width:55px;">Cam Split</span>
+            <input type="range" id="reframe-split-${i}" min="0.25" max="0.50" step="0.05" value="0.35" style="flex:1;" oninput="document.getElementById('reframe-split-val-${i}').textContent = Math.round(this.value * 100) + '%'; updateReframeCanvas(${i});">
+            <span id="reframe-split-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:38px;text-align:right;">35%</span>
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span id="reframe-status-${i}" style="font-size:10px;color:#888;">Adjust crop center if face tracking framed incorrectly.</span>
+            <span id="reframe-status-${i}" style="font-size:10px;color:#888;">Live framing controls; re-renders in ~4s using GPU cache.</span>
           </div>
         </div>
         <div class="clip-actions">
@@ -1221,52 +1240,161 @@ async function runManualClip() {
   }
 }
 
-// ── Manual Crop Reframe ──────────────────────────────────────────────────
+// ── Streamer Precision Framing & Live Visualizer ────────────────────────
+function updateReframeCanvas(i) {
+  const canvas = document.getElementById(`reframe-canvas-${i}`);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const layoutEl = document.getElementById(`reframe-layout-${i}`);
+  const zoomEl = document.getElementById(`reframe-zoom-${i}`);
+  const panEl = document.getElementById(`reframe-slider-${i}`);
+  const splitEl = document.getElementById(`reframe-split-${i}`);
+
+  const layout = layoutEl ? layoutEl.value : 'dual_stack';
+  const zoom = zoomEl ? parseFloat(zoomEl.value) : 1.0;
+  const panX = panEl ? parseFloat(panEl.value) : 0.5;
+  const split = splitEl ? parseFloat(splitEl.value) : 0.35;
+
+  const splitRow = document.getElementById(`reframe-split-row-${i}`);
+  if (splitRow) splitRow.style.display = layout === 'dual_stack' ? 'flex' : 'none';
+
+  // 1. Draw 16:9 source background outline
+  ctx.fillStyle = '#1c1c1c';
+  ctx.fillRect(4, 4, w - 8, h - 8);
+  ctx.strokeStyle = '#333';
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  if (layout === 'dual_stack') {
+    // Streamer webcam box (top-left)
+    ctx.fillStyle = 'rgba(0, 220, 255, 0.4)';
+    ctx.fillRect(8, 6, (w - 8) * 0.32, (h - 8) * 0.5);
+    ctx.strokeStyle = '#00dcff';
+    ctx.strokeRect(8, 6, (w - 8) * 0.32, (h - 8) * 0.5);
+
+    // Gameplay viewport box
+    const gw = (w - 8) / zoom;
+    const gx = Math.max(4, Math.min(w - 4 - gw, 4 + (w - 8) * panX - gw / 2));
+    ctx.fillStyle = 'rgba(229, 9, 20, 0.35)';
+    ctx.fillRect(gx, 6, gw, h - 12);
+    ctx.strokeStyle = '#e50914';
+    ctx.strokeRect(gx, 6, gw, h - 12);
+
+    ctx.fillStyle = '#fff';
+    ctx.font = '9px monospace';
+    ctx.fillText(`CAM ${Math.round(split*100)}% | GAME ${Math.round((1-split)*100)}%`, 14, h - 8);
+  } else if (layout === 'full_fit') {
+    ctx.fillStyle = 'rgba(34, 197, 94, 0.3)';
+    ctx.fillRect(4, 4, w - 8, h - 8);
+    ctx.strokeStyle = '#22c55e';
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = '#fff';
+    ctx.font = '9px monospace';
+    ctx.fillText('SCREEN RECORD: 100% VISIBLE (AMBIENT BLUR)', 12, h / 2 + 3);
+  } else if (layout === 'pip') {
+    ctx.fillStyle = 'rgba(229, 9, 20, 0.2)';
+    ctx.fillRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = 'rgba(0, 220, 255, 0.5)';
+    ctx.fillRect(8, 8, 44, 24);
+    ctx.strokeStyle = '#00dcff';
+    ctx.strokeRect(8, 8, 44, 24);
+    ctx.fillStyle = '#fff';
+    ctx.font = '9px monospace';
+    ctx.fillText('PiP REACTION', 58, 24);
+  } else {
+    const cw = ((w - 8) * 0.56) / zoom;
+    const cx = Math.max(4, Math.min(w - 4 - cw, 4 + (w - 8) * panX - cw / 2));
+    ctx.fillStyle = 'rgba(229, 9, 20, 0.35)';
+    ctx.fillRect(cx, 6, cw, h - 12);
+    ctx.strokeStyle = '#e50914';
+    ctx.strokeRect(cx, 6, cw, h - 12);
+    ctx.fillStyle = '#fff';
+    ctx.font = '9px monospace';
+    ctx.fillText(`CROP: ${Math.round(panX*100)}% | ZOOM: ${zoom.toFixed(2)}x`, 14, h - 8);
+  }
+}
+
 async function toggleReframeEditor(i) {
   const box = document.getElementById(`reframe-box-${i}`);
   if (!box) return;
   const isOpening = box.style.display === 'none' || box.style.display === '';
   box.style.display = isOpening ? 'flex' : 'none';
 
-  if (isOpening && videoId) {
-    try {
-      const res = await fetch(`/api/clip/${videoId}/${i}/reframe`);
-      if (res.ok) {
-        const data = await res.json();
-        const slider = document.getElementById(`reframe-slider-${i}`);
-        const valEl = document.getElementById(`reframe-val-${i}`);
-        if (slider && data.cx !== undefined) {
-          slider.value = data.cx;
-          if (valEl) valEl.textContent = Math.round(data.cx * 100) + '%';
+  if (isOpening) {
+    if (videoId) {
+      try {
+        const res = await fetch(`/api/clip/${videoId}/${i}/reframe`);
+        if (res.ok) {
+          const data = await res.json();
+          const slider = document.getElementById(`reframe-slider-${i}`);
+          const valEl = document.getElementById(`reframe-val-${i}`);
+          const zoomEl = document.getElementById(`reframe-zoom-${i}`);
+          const zoomValEl = document.getElementById(`reframe-zoom-val-${i}`);
+          const layoutEl = document.getElementById(`reframe-layout-${i}`);
+          const splitEl = document.getElementById(`reframe-split-${i}`);
+          const splitValEl = document.getElementById(`reframe-split-val-${i}`);
+
+          if (slider && data.cx !== undefined) {
+            slider.value = data.cx;
+            if (valEl) valEl.textContent = Math.round(data.cx * 100) + '%';
+          }
+          if (zoomEl && data.zoom !== undefined) {
+            zoomEl.value = data.zoom;
+            if (zoomValEl) zoomValEl.textContent = parseFloat(data.zoom).toFixed(2) + 'x';
+          }
+          if (layoutEl && data.layout) {
+            layoutEl.value = data.layout;
+          }
+          if (splitEl && data.split_ratio !== undefined) {
+            splitEl.value = data.split_ratio;
+            if (splitValEl) splitValEl.textContent = Math.round(data.split_ratio * 100) + '%';
+          }
         }
+      } catch (e) {
+        console.debug('Failed loading reframe status', e);
       }
-    } catch (e) {
-      console.debug('Failed loading reframe status', e);
     }
+    updateReframeCanvas(i);
   }
 }
 
 async function applyReframe(i) {
   const slider = document.getElementById(`reframe-slider-${i}`);
+  const zoomEl = document.getElementById(`reframe-zoom-${i}`);
+  const layoutEl = document.getElementById(`reframe-layout-${i}`);
+  const splitEl = document.getElementById(`reframe-split-${i}`);
   const btn = document.getElementById(`save-reframe-btn-${i}`);
   const statusEl = document.getElementById(`reframe-status-${i}`);
-  if (!slider || !btn) return;
+  if (!btn) return;
 
-  const cxVal = parseFloat(slider.value);
+  const cxVal = slider ? parseFloat(slider.value) : 0.5;
+  const zoomVal = zoomEl ? parseFloat(zoomEl.value) : 1.0;
+  const layoutVal = layoutEl ? layoutEl.value : 'dual_stack';
+  const splitVal = splitEl ? parseFloat(splitEl.value) : 0.35;
+
   btn.disabled = true;
   btn.textContent = 'Reframing...';
-  if (statusEl) statusEl.textContent = 'Re-rendering clip with custom crop center...';
+  if (statusEl) statusEl.textContent = 'Re-rendering clip with precision streamer framing...';
 
   try {
     const res = await fetch(`/api/clip/${videoId}/${i}/reframe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cx: cxVal }),
+      body: JSON.stringify({
+        cx: cxVal,
+        cy: 0.5,
+        zoom: zoomVal,
+        layout: layoutVal,
+        split_ratio: splitVal,
+        mode: 'TRACK',
+      }),
     });
     const data = await res.json();
     if (res.ok && data.ok) {
       btn.textContent = 'Done!';
-      if (statusEl) statusEl.textContent = 'Reframe saved & re-rendered!';
+      if (statusEl) statusEl.textContent = 'Precision reframe saved & re-rendered!';
       const card = document.getElementById(`card-${i}`);
       if (card) {
         const video = card.querySelector('video');
@@ -1277,7 +1405,7 @@ async function applyReframe(i) {
       }
       setTimeout(() => {
         btn.disabled = false;
-        btn.textContent = 'Apply Reframe';
+        btn.textContent = '⚡ Re-Render';
       }, 2500);
     } else {
       throw new Error(data.detail || 'Failed to reframe clip');
