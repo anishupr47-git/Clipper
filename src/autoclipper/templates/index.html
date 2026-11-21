@@ -473,7 +473,20 @@ function createClipCards(count) {
           </div>
           <button class="btn-sm" id="copy-cta-btn-${i}" style="padding:4px 8px;font-size:10px;" onclick="copyCTA(${i})">Copy CTA</button>
         </div>
+        <div class="clip-trim-box" id="trim-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:#181818;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Trim Handles (Seconds)</span>
+            <button class="btn-sm red" id="apply-trim-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyTrim(${i})">Re-render Clip</button>
+          </div>
+          <canvas id="waveform-canvas-${i}" width="260" height="32" style="width:100%;height:32px;background:#0d0d0d;border-radius:2px;margin:2px 0;"></canvas>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <label style="font-size:10px;color:#888;">Start: <input type="number" step="0.1" id="trim-start-${i}" style="width:65px;background:#222;border:1px solid #444;color:#fff;font-size:11px;padding:2px 4px;border-radius:3px;"></label>
+            <label style="font-size:10px;color:#888;">End: <input type="number" step="0.1" id="trim-end-${i}" style="width:65px;background:#222;border:1px solid #444;color:#fff;font-size:11px;padding:2px 4px;border-radius:3px;"></label>
+            <span id="trim-status-${i}" style="font-size:10px;color:#aaa;"></span>
+          </div>
+        </div>
         <div class="clip-actions">
+          <button class="btn-sm" onclick="toggleTrimEditor(${i})">Trim</button>
           <button class="btn-sm" onclick="copyCaption(${i})">Copy Caption</button>
           <button class="btn-sm" onclick="copyMeta(${i})">Copy All Meta</button>
           <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none" download>Download</a>
@@ -798,6 +811,115 @@ async function exportDiagnosticReport() {
     URL.revokeObjectURL(url);
   } catch (e) {
     alert('Failed to export diagnostic report: ' + e);
+  }
+}
+
+// ── Interactive Clip Trim & Waveform ──────────────────────────────────────
+const waveformsCache = {};
+
+async function toggleTrimEditor(i) {
+  const box = document.getElementById(`trim-box-${i}`);
+  if (!box) return;
+  const isOpening = box.style.display === 'none' || box.style.display === '';
+  box.style.display = isOpening ? 'flex' : 'none';
+
+  if (isOpening && clipsData && clipsData[i]) {
+    const c = clipsData[i];
+    const sInput = document.getElementById(`trim-start-${i}`);
+    const eInput = document.getElementById(`trim-end-${i}`);
+    if (sInput && eInput) {
+      if (!sInput.value) sInput.value = (c.start !== undefined ? c.start : 0).toFixed(1);
+      if (!eInput.value) eInput.value = (c.end !== undefined ? c.end : (c.duration || 30)).toFixed(1);
+    }
+
+    // Load waveform if not cached
+    if (!waveformsCache[i] && videoId) {
+      try {
+        const res = await fetch(`/api/clip/${videoId}/${i}/waveform`);
+        if (res.ok) {
+          const data = await res.json();
+          waveformsCache[i] = data.peaks || [];
+          drawWaveform(i, waveformsCache[i]);
+        }
+      } catch (e) {
+        console.error('Failed to load waveform', e);
+      }
+    } else if (waveformsCache[i]) {
+      drawWaveform(i, waveformsCache[i]);
+    }
+  }
+}
+
+function drawWaveform(i, peaks) {
+  const canvas = document.getElementById(`waveform-canvas-${i}`);
+  if (!canvas || !peaks || !peaks.length) return;
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const barW = Math.max(1, w / peaks.length - 1);
+  ctx.fillStyle = '#e50914';
+  for (let idx = 0; idx < peaks.length; idx++) {
+    const barH = Math.max(2, peaks[idx] * (h - 4));
+    const x = idx * (barW + 1);
+    const y = (h - barH) / 2;
+    ctx.fillRect(x, y, barW, barH);
+  }
+}
+
+async function applyTrim(i) {
+  const sInput = document.getElementById(`trim-start-${i}`);
+  const eInput = document.getElementById(`trim-end-${i}`);
+  const btn = document.getElementById(`apply-trim-btn-${i}`);
+  const statusEl = document.getElementById(`trim-status-${i}`);
+  if (!sInput || !eInput || !btn) return;
+
+  const startVal = parseFloat(sInput.value);
+  const endVal = parseFloat(eInput.value);
+  if (isNaN(startVal) || isNaN(endVal) || endVal <= startVal) {
+    if (statusEl) statusEl.textContent = 'Invalid times';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Trimming...';
+  if (statusEl) statusEl.textContent = 'Re-rendering clip...';
+
+  try {
+    const res = await fetch(`/api/clip/${videoId}/${i}/trim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ start: startVal, end: endVal }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (statusEl) statusEl.textContent = 'Trim saved!';
+      btn.textContent = 'Done!';
+      // Reload clip video in player
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const video = card.querySelector('video');
+        if (video) {
+          video.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          video.load();
+        }
+        const durEl = card.querySelector('.clip-dur');
+        if (durEl) durEl.textContent = fmtDur(endVal - startVal);
+      }
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = 'Re-render Clip';
+        if (statusEl) statusEl.textContent = '';
+      }, 2500);
+    } else {
+      throw new Error(data.detail || 'Trim re-render failed');
+    }
+  } catch (err) {
+    console.error('Trim error', err);
+    if (statusEl) statusEl.textContent = 'Error: ' + err.message;
+    btn.disabled = false;
+    btn.textContent = 'Retry';
   }
 }
 
