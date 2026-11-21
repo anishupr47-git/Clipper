@@ -1,0 +1,23 @@
+{
+  "name": "podcast",
+  "label": "Podcast & Longform Conversation",
+  "description": "High-contrast dynamic framing, energetic hook banner, and bold yellow captions with emoji reactions.",
+  "aspect_ratio": "9:16",
+  "framing_pref": "auto",
+  "caption_style": "yellow_impact",
+  "banner_style": "enabled",
+  "banner_visibility": "hook",
+  "custom_banner_text": null,
+  "cta_text": "SUBSCRIBE FOR FULL EPISODES",
+  "cta_visibility": "end",
+  "cta_video_mode": "append",
+  "cta_audio_mode": "mute",
+  "zoom_intensity": "low",
+  "enable_keyword_highlights": true,
+  "enable_emojis": true,
+  "progress_bar": true,
+  "progress_bar_color": "#e50914",
+  "progress_bar_height": 8,
+  "watermark_position": "top-right",
+  "watermark_opacity": 0.85
+}
