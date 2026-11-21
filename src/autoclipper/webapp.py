@@ -535,9 +535,13 @@ async def api_clip(video_id: str, idx: int) -> FileResponse:
 
 @app.get("/api/thumb/{video_id}/{idx}")
 async def api_thumb(video_id: str, idx: int) -> FileResponse:
-    """Return a contact-sheet JPEG or a placeholder."""
+    """Return individual clip cover thumbnail JPEG, contact-sheet JPEG, or 404."""
     cfg = _get_config()
-    sheet = cfg.resolved_output_dir / video_id / "contact_sheet.jpg"
+    out_dir = cfg.resolved_output_dir / video_id
+    clip_thumb = out_dir / f"thumbnail_{idx}.jpg"
+    if clip_thumb.is_file():
+        return FileResponse(str(clip_thumb), media_type="image/jpeg")
+    sheet = out_dir / "contact_sheet.jpg"
     if sheet.is_file():
         return FileResponse(str(sheet), media_type="image/jpeg")
     raise HTTPException(404, "thumbnail not ready")
