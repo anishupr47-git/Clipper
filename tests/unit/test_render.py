@@ -112,3 +112,34 @@ def test_render_clip_command_structure(tmp_path: Path):
         assert "+faststart" in cmd
         assert "-shortest" in cmd
         assert "1080:1920" in "".join(cmd) or "1080x1920" in "".join(cmd)
+
+
+@pytest.mark.parametrize("aspect,expected_dim", [
+    ("16:9", "1920:1080"),
+    ("1:1", "1080:1080"),
+    ("4:5", "1080:1350"),
+])
+def test_render_clip_aspect_ratios(tmp_path: Path, aspect: str, expected_dim: str):
+    cfg = Config(app_home=tmp_path)
+    cut_file = tmp_path / f"cut_{aspect.replace(':', '_')}.mp4"
+    cut_file.write_bytes(b"data")
+    out_file = tmp_path / f"clip_{aspect.replace(':', '_')}.mp4"
+
+    mock_stats = {
+        "input_i": "-22.0",
+        "input_tp": "-2.0",
+        "input_lra": "8.0",
+        "input_thresh": "-32.0",
+        "target_offset": "0.0",
+    }
+
+    with patch("autoclipper.render.run") as mock_run, \
+         patch("autoclipper.render.analyze_loudness", return_value=mock_stats), \
+         patch("autoclipper.render.verify_output", return_value=VerifyResult(ok=True, errors=[])):
+        mock_run.return_value.returncode = 0
+        res = render_clip(cut_file, None, out_file, cfg, aspect_ratio=aspect)
+        assert res == out_file
+        cmd = mock_run.call_args[0][0]
+        cmd_str = " ".join(cmd)
+        assert expected_dim in cmd_str
+
