@@ -95,9 +95,18 @@ def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
     model_name = kwargs.get("model_name", "large-v3-turbo")
     language = kwargs.get("language", "en")
 
-    cuda_count = ctranslate2.get_cuda_device_count()
-    device = "cuda" if cuda_count > 0 else "cpu"
-    compute_type = "float16" if device == "cuda" else "int8"
+    req_device = kwargs.get("device", "auto")
+    if req_device in ("cuda", "cpu"):
+        device = req_device
+    else:
+        cuda_count = ctranslate2.get_cuda_device_count()
+        device = "cuda" if cuda_count > 0 else "cpu"
+
+    req_compute = kwargs.get("compute_type", "auto")
+    if req_compute and req_compute != "auto":
+        compute_type = req_compute
+    else:
+        compute_type = "float16" if device == "cuda" else "int8"
 
     try:
         model = WhisperModel(model_name, device=device, compute_type=compute_type)
@@ -169,6 +178,8 @@ def transcribe(
         "model_name": cfg.whisper_model,
         "language": cfg.language,
         "ranges": merged_ranges,
+        "device": getattr(cfg, "whisper_device", "auto"),
+        "compute_type": getattr(cfg, "whisper_compute_type", "auto"),
     }
 
     raw_words = run_isolated(_transcribe_worker, worker_args)
