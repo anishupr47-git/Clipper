@@ -36,7 +36,7 @@ Supported operations and allowed values:
 - rerender: clip_id string
 
 Return ONLY a valid JSON object matching this schema:
-{"actions": [{"op": "operation_name", "value": "allowed_value"}]}
+{{"actions": [{{"op": "operation_name", "value": "allowed_value"}}]}}
 
 User Request: {user_prompt}
 """
