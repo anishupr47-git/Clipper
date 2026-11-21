@@ -16,6 +16,7 @@ from typing import Any
 import cv2
 from pydantic import BaseModel
 
+from autoclipper.audio_polish import build_audio_polish_filters
 from autoclipper.config import Config
 from autoclipper.encoders import BaseVideoEncoder, get_encoder
 from autoclipper.models import FramePlan
@@ -431,9 +432,19 @@ def render_clip(
         for f in fonts_src.glob("*.ttf"):
             shutil.copy2(f, fonts_dst / f.name)
 
-    # 1. Loudness Analysis Pass
-    stats = analyze_loudness(cut_p)
-    loud_filter = build_loudnorm_filter(stats)
+    # 1. Loudness Analysis Pass & Audio Polish
+    stats = None
+    if getattr(cfg, "audio_loudnorm", True):
+        stats = analyze_loudness(cut_p)
+
+    audio_filter = build_audio_polish_filters(
+        stats=stats,
+        denoise=getattr(cfg, "audio_denoise", False),
+        target_i=getattr(cfg, "audio_target_lufs", -14.0),
+        target_tp=getattr(cfg, "audio_target_tp", -1.5),
+        target_lra=getattr(cfg, "audio_target_lra", 11.0),
+        enable_loudnorm=getattr(cfg, "audio_loudnorm", True),
+    )
 
     # 2. Check if CTA video stacked mode is active
     has_stacked_cta = (
@@ -474,7 +485,7 @@ def render_clip(
         "-y",
         "-i", str(cut_p),
         *video_filter_args,
-        "-af", loud_filter,
+        "-af", audio_filter,
         *enc_args,
         "-r", "30",
         "-c:a", "aac",
@@ -500,6 +511,15 @@ def render_clip(
             vcodec=active_encoder.name,
             quality=quality,
         )
+
+    # 5. Measure after-render loudness if loudnorm is active
+    if getattr(cfg, "audio_loudnorm", True):
+        try:
+            after_stats = analyze_loudness(out_p)
+            before_i = stats.get("input_i") if stats else "N/A"
+            logger.info("Audio polish applied: before=%s LUFS -> after=%s LUFS", before_i, after_stats.get("input_i"))
+        except Exception as e:
+            logger.debug("Could not measure after-render loudness: %s", e)
 
     verify = verify_output(
         out_p,
