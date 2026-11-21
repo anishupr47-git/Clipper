@@ -10,19 +10,10 @@ import re
 import subprocess
 import numpy as np
 
-from autoclipper.models import Candidate, Word
+from autoclipper.models import Candidate, Word, WEIGHTS
 from autoclipper.safety import run
 
 logger = logging.getLogger(__name__)
-
-# Locked weights from PLAN.md §7.3 and LLM_PLAYBOOK.md §4
-WEIGHTS = {
-    "llm": 0.45,
-    "heat": 0.20,
-    "energy": 0.15,
-    "heur": 0.10,
-    "agree": 0.10,
-}
 
 
 def squash_energy_zscore(z: float) -> float:
