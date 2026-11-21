@@ -304,6 +304,7 @@ def trim_and_rerender_clip(
             font_name=getattr(config, "caption_font", "Montserrat ExtraBold"),
             font_size=getattr(config, "caption_size", None),
             aspect_ratio="9:16",
+            style=caption_style,
         )
 
     # 7. Render Finalized Clip (Stage 9)
@@ -344,4 +345,67 @@ def trim_and_rerender_clip(
             logger.debug("Failed updating metadata for trimmed clip: %s", m_err)
 
     logger.info("Successfully re-rendered trimmed clip %d: %.1fs - %.1fs", clip_idx, snapped_start, snapped_end)
+    return final_out_p
+
+
+def rerender_clip_captions(
+    video_id: str,
+    clip_idx: int,
+    style_name: str,
+    cfg: Config | None = None,
+) -> Path:
+    """Re-render subtitles only using the specified style template without re-cutting video.
+
+    AC: switching style re-renders captions only.
+    """
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    out_dir = (config.resolved_output_dir / video_id).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    cut_file = work_dir / f"cut_{clip_idx}.mp4"
+    if not cut_file.is_file():
+        raise FileNotFoundError(f"Existing cut video not found at {cut_file}")
+
+    # Load active words
+    words, _ = get_clip_words(video_id, clip_idx, cfg=config)
+    if not words:
+        raise ValueError(f"No word timestamps found for {video_id} clip {clip_idx}")
+
+    # Read start timestamp from metadata or words
+    t0 = words[0].s
+    meta_json = out_dir / "upload_metadata.json"
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if clip_idx < len(mdata):
+                t0 = float(mdata[clip_idx].get("start", words[0].s))
+        except Exception:
+            pass
+
+    # Re-generate captions only
+    ass_path = work_dir / f"captions_{clip_idx}.ass"
+    ass_file = generate_ass(
+        words=words,
+        t0=max(0.0, t0 - 0.15),
+        out_path=ass_path,
+        aspect_ratio="9:16",
+        style=style_name,
+    )
+
+    frame_plan = plan(cut_file, config)
+    work_clip_p = work_dir / f"clip_{clip_idx}.mp4"
+    final_out_p = out_dir / f"clip_{clip_idx}.mp4"
+
+    render_clip(
+        cut_path=cut_file,
+        ass_path=ass_file,
+        out_path=work_clip_p,
+        cfg=config,
+        plan=frame_plan,
+        aspect_ratio="9:16",
+    )
+
+    shutil.copy2(work_clip_p, final_out_p)
+    logger.info("Successfully re-rendered captions for clip %d with style '%s'", clip_idx, style_name)
     return final_out_p
