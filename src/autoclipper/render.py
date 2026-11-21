@@ -215,6 +215,13 @@ def _build_filter_complex(
     cta_visibility: str,
     clip_duration: float,
     ass_path: Path | str | None,
+    watermark_path: Path | str | None = None,
+    watermark_position: str = "top-right",
+    watermark_opacity: float = 0.85,
+    watermark_scale: float = 0.15,
+    progress_bar: bool = False,
+    progress_bar_color: str = "#e50914",
+    progress_bar_height: int = 8,
 ) -> tuple[list[str], str]:
     """Assemble FFmpeg filter_complex graph adapting to aspect ratio and overlay layers."""
     extra_inputs: list[str] = []
@@ -275,6 +282,39 @@ def _build_filter_complex(
         fc_parts.append(f"[{curr_label}][{next_idx}:v]overlay=(main_w-overlay_w)/2:{c_y}{enable_cta}[{next_label}]")
         curr_label = next_label
         next_idx += 1
+
+    # Watermark overlay (Task 3.5)
+    wm_p = Path(watermark_path).resolve() if watermark_path and Path(watermark_path).is_file() else None
+    if wm_p:
+        from autoclipper.overlays import build_watermark_filter_chain
+
+        extra_inputs.extend(["-i", str(wm_p)])
+        next_label = f"v{next_idx}"
+        wm_chain = build_watermark_filter_chain(
+            input_label=curr_label,
+            watermark_idx=next_idx,
+            output_label=next_label,
+            position=watermark_position,
+            opacity=watermark_opacity,
+            scale=watermark_scale,
+            target_w=target_w,
+        )
+        fc_parts.append(wm_chain)
+        curr_label = next_label
+        next_idx += 1
+
+    # Progress bar overlay (Task 3.5)
+    if progress_bar:
+        from autoclipper.overlays import build_progress_bar_filter
+
+        pb_filter = build_progress_bar_filter(
+            duration=clip_duration,
+            color=progress_bar_color,
+            height=progress_bar_height,
+        )
+        next_label = "v_pb"
+        fc_parts.append(f"[{curr_label}]{pb_filter}[{next_label}]")
+        curr_label = next_label
 
     if ass_path and Path(ass_path).is_file():
         ass_name = Path(ass_path).name
@@ -466,6 +506,13 @@ def render_clip(
         cta_visibility=cta_visibility,
         clip_duration=clip_duration,
         ass_path=ass_path,
+        watermark_path=getattr(cfg, "watermark_path", None),
+        watermark_position=getattr(cfg, "watermark_position", "top-right"),
+        watermark_opacity=getattr(cfg, "watermark_opacity", 0.85),
+        watermark_scale=getattr(cfg, "watermark_scale", 0.15),
+        progress_bar=getattr(cfg, "progress_bar", False),
+        progress_bar_color=getattr(cfg, "progress_bar_color", "#e50914"),
+        progress_bar_height=getattr(cfg, "progress_bar_height", 8),
     )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
@@ -529,5 +576,17 @@ def render_clip(
     )
     if not verify.ok:
         logger.warning("Rendered clip failed contract check: %s", verify.errors)
+
+    # 6. Extract sharpest cover thumbnail frame if enabled (Task 3.5)
+    if getattr(cfg, "auto_thumbnail", True):
+        try:
+            from autoclipper.overlays import extract_cover_thumbnail
+
+            thumb_name = out_p.stem.replace("clip_", "thumbnail_") + ".jpg"
+            if not thumb_name.startswith("thumbnail_"):
+                thumb_name = f"thumbnail_{out_p.stem}.jpg"
+            extract_cover_thumbnail(out_p, out_p.parent / thumb_name)
+        except Exception as exc:
+            logger.debug("Automatic thumbnail extraction skipped: %s", exc)
 
     return out_p
