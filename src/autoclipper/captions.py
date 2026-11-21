@@ -51,6 +51,8 @@ def generate_ass(
     aspect_ratio: str = "9:16",
     is_stacked: bool = False,
     style: CaptionStyle | str | None = None,
+    enable_keyword_highlights: bool = False,
+    enable_emojis: bool = False,
 ) -> Path:
     """Generate word-by-word highlighted .ass subtitle script adapted to platform aspect ratio and chosen style."""
     target_path = Path(out_path).resolve()
@@ -137,8 +139,20 @@ def generate_ass(
     clean_hl = highlight_color.replace("&H", "").replace("&", "")
     clean_prim = primary_color.replace("&H", "").replace("&", "")
 
+    emoji_table = None
+    if enable_emojis:
+        from autoclipper.highlighting import load_emoji_table
+
+        emoji_table = load_emoji_table()
+
     # 5. Generate dialogue event for each word within its chunk
     for chunk in chunks:
+        chunk_keywords: set[str] = set()
+        if enable_keyword_highlights:
+            from autoclipper.highlighting import extract_keywords_heuristic
+
+            chunk_keywords = extract_keywords_heuristic(chunk, max_keywords=2, emoji_table=emoji_table)
+
         for active_idx, active_word in enumerate(chunk):
             start_str = format_ass_time(active_word.s)
             end_str = format_ass_time(active_word.e)
@@ -146,14 +160,30 @@ def generate_ass(
             # Assemble chunk text with active word highlighted
             parts: list[str] = []
             for idx, word_token in enumerate(chunk):
+                raw_w = word_token.w
+                clean_w = raw_w.strip(".,!?:;\"'()[]{}").lower()
+                is_kw = clean_w in chunk_keywords
+
+                suffix = ""
+                if enable_emojis and emoji_table and is_kw:
+                    from autoclipper.highlighting import lookup_emoji
+
+                    em = lookup_emoji(clean_w, emoji_table)
+                    if em:
+                        suffix = f" {em}"
+
+                display_w = raw_w + suffix
+
                 if idx == active_idx:
                     parts.append(
                         rf"{{\c&H{clean_hl}&\fscx115\fscy115\t(0,80,\fscx100\fscy100)}}"
-                        + word_token.w
+                        + display_w
                         + rf"{{\c&H{clean_prim}&}}"
                     )
+                elif is_kw:
+                    parts.append(rf"{{\c&H{clean_hl}&\b1}}" + display_w + rf"{{\c&H{clean_prim}&\b0}}")
                 else:
-                    parts.append(word_token.w)
+                    parts.append(raw_w)
 
             chunk_text = " ".join(parts)
             line = f"Dialogue: 0,{start_str},{end_str},Cap,,0,0,0,,{chunk_text}"
