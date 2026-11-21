@@ -1342,3 +1342,33 @@ async def api_commands_parse(payload: dict[str, Any]) -> JSONResponse:
         "actions": actions,
         "summary": summary,
     })
+
+
+@app.post("/api/batch")
+async def api_batch_enqueue(payload: dict[str, Any]) -> JSONResponse:
+    """Enqueue a playlist, directory of videos, or batch list of URLs into SQLite queue."""
+    from autoclipper.batch import enqueue_batch, expand_batch_input
+
+    target = str(payload.get("target", "")).strip()
+    sources = payload.get("sources")
+    preset = payload.get("preset")
+
+    if not target and not sources:
+        raise HTTPException(400, "Provide 'target' (playlist URL/folder/file) or 'sources' list.")
+
+    cfg = _get_config()
+    if sources and isinstance(sources, list):
+        items = [str(s).strip() for s in sources if str(s).strip()]
+    else:
+        items = expand_batch_input(target, max_items=int(payload.get("max_items", 50)))
+
+    if not items:
+        raise HTTPException(400, f"No valid video sources found in target: {target}")
+
+    job_ids = enqueue_batch(items, cfg=cfg, preset_name=preset, queue=_QUEUE)
+    return JSONResponse({
+        "status": "enqueued",
+        "job_ids": job_ids,
+        "count": len(job_ids),
+        "items": items,
+    })
