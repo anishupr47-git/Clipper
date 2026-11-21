@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Gate 3 Review & Sign-Off (`docs/GATE_REPORT_3.md`)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Phase 3 Complete (Tasks 3.1 → 3.8 Complete) -> Gate 3 Sign-Off
+- **Current Phase:** Phase 4 (Automation)
+- **Active Task:** Task 4.2 (Job Queue, Cache, and Resume Engine)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Phase 4 In Progress (Task 4.1 Complete -> Task 4.2 Next)
 
 ---
 
 ## Task Log
+
+### Phase 4: Automation
+- [x] **Task 4.1: Presets & Brand Kits**
+  - **Date:** 2026-11-21
+  - **Commits:** `47990cb`, `33a99c2`, `3d68dcb`, `b140895`, `19750ca`, `7fd963f`, `b6cc468`, `bdc3eed`, `b390754`
+  - **What changed:** Built unified brand kit and preset architecture in `src/autoclipper/presets.py` (`Preset`, `load_presets`, `get_preset`, `export_preset`, `import_preset`, `apply_preset_to_config`). Created 4 comprehensive built-in presets in `data/presets/`: `podcast.json` (9:16 vertical, karaoke yellow caption, subtle punch-in zoom, bottom progress bar), `gaming.json` (9:16 vertical, bold neon glow captions, high punch-in zoom, top-right watermark, fast-paced cut bounds), `interview.json` (1:1 square, news lower 3rd caption, subdued zoom, clean aesthetic), and `lecture.json` (16:9 landscape, minimal clean subtitles, off zoom, structured presentation). Added `--preset` / `-p` CLI parameter to `autoclipper run`. Added `/api/presets`, `/api/preset/{name}`, and `/api/preset/import` endpoints to `src/autoclipper/webapp.py`. Enhanced web UI in `index.html` with Brand Kit & One-Click Preset dropdown selector, responsive card layout constraints (`max-width: 380px`), and instant preset switching.
+  - **How verified:** 5 unit tests in `tests/unit/test_presets.py` passing in 0.32s, verifying built-in preset loading, name fallback, config application overrides, JSON import/export roundtrips, and FastAPI endpoints. Total 342 unit tests passing.
 
 ### Phase 3: Editing Experience
 - [x] **Task 3.8: Keyword and Emoji Highlighting**
