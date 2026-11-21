@@ -6,8 +6,8 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 1A (System Check, Review & Guided Setup Engine)
-- **Active Task:** Task 1.7 (Wizard Surfaces: CLI & Web UI)
-- **Gate Status:** Gate 0 Passed -> Proceeding to Gate 1A
+- **Active Task:** Gate 1A (Phase 1A Verification & Approval)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Ready for Approval
 
 ---
 
@@ -50,8 +50,11 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
   - **What changed:** Implemented `src/autoclipper/setup/verify.py` performing rapid synthetic smoke tests for hardware video encoding with automatic fallback to `libx264`, libass animated subtitles burn-in, synthetic 16kHz mono audio generation for Whisper ASR, Ollama structured JSON inference with instant VRAM unload (`keep_alive=0`), and OpenCV YuNet face detection. Measured and persisted throughput benchmarks to `data/calibration.json`.
   - **How verified:** 6 unit tests in `tests/unit/test_setup_verify.py` passing in 0.17s.
 
-- [ ] **Task 1.7: Wizard Surfaces (CLI & Web UI)**
-  - **What's left:** Integrate `autoclipper setup` and `autoclipper diag` subcommands into `src/autoclipper/cli.py`, add setup endpoints and web page in `src/autoclipper/webapp.py` and `templates/index.html`.
+- [x] **Task 1.7: Wizard Surfaces (CLI & Web UI)**
+  - **Date:** 2026-11-21
+  - **Commits:** `d2fa544`, `7ed54ba`, `6051fb4`, `146bc03`, `5bf669d`
+  - **What changed:** Added `autoclipper setup` (with `--check`, `--plan`, `--yes`, `--dry-run`, `--mode`, `--json`, `--offline`, `--verify`) and `autoclipper diag` (with path/username sanitization) to `src/autoclipper/cli.py`. Added `/api/setup/*` routes to `src/autoclipper/webapp.py`. Added interactive setup scorecard, hardware profile switcher, and one-click diagnostic actions in `src/autoclipper/templates/index.html`.
+  - **How verified:** 7 unit tests in `tests/unit/test_cli_setup.py` passing in 13.3s. Full suite green.
 
 ### Phase 0: Audit & Foundation
 - [x] **Task 0.1: Codebase Audit (`docs/AUDIT.md`)**
