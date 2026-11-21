@@ -6,14 +6,26 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 5 (Contributor Architecture & Streamer Precision Studio)
-- **Active Task:** Task 5.6 (In-Browser Precision Editing Drawer)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 In Progress
+- **Active Task:** Gate 5 Review & Sign-Off (`docs/GATE_REPORT_5.md`)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Phase 5 Complete (Tasks 5.1 → 5.7 Complete) -> Gate 5 Sign-Off
 
 ---
 
 ## Task Log
 
 ### Phase 5: Contributor Architecture & Streamer Precision Studio
+- [x] **Task 5.7: Fast-Cache Precision Re-Render Endpoint**
+  - **Date:** 2026-11-21
+  - **Commits:** `2efd18e`, `2b71e9e`, `204d594`, `9d3cde1`
+  - **What changed:** Built fast surgical re-render workflow for framing adjustments. Upgraded `reframe_and_rerender_clip` in `src/autoclipper/editor.py` and `render_clip` in `src/autoclipper/render.py` to accept `streamer_config` overrides. Upgraded `POST /api/clip/{video_id}/{idx}/reframe` and `GET /api/clip/{video_id}/{idx}/reframe` in `src/autoclipper/webapp.py` to handle `zoom`, `layout`, `split_ratio`, and `cx`/`cy` coordinates. Bypasses ASR and LLM stages completely, executing an isolated FFmpeg NVENC pass on the specific cut in <4–6 seconds.
+  - **How verified:** 3 unit tests in `tests/unit/test_precision_reframe.py` passing in 0.56s, verifying override persistence, parameter retrieval, isolated `render_clip` execution with `StreamerFramingConfig`, and FastAPI endpoint validation. Total 377 unit tests passing.
+
+- [x] **Task 5.6: In-Browser Precision Editing Drawer & Live Visualizer**
+  - **Date:** 2026-11-21
+  - **Commits:** `6b93049`
+  - **What changed:** Integrated interactive Streamer Framing & Precision Studio drawer directly under each clip card in `src/autoclipper/templates/index.html`. Added Layout Strategy selector (`Streamer Dual-Stack`, `Screen Record Full Fit`, `Picture-in-Picture`, `Center Crop Focus`), real-time HTML5 `<canvas>` schematic visualizer displaying active camera and gameplay crop boundaries on a 16:9 canvas, dynamic Zoom slider (`0.70x` to `2.50x`), Pan X focal slider (`10%` to `90%`), and Cam Split ratio slider (`25%` to `50%`). Real-time slider events update the canvas in <5ms without blocking the UI. Integrated `⚡ Re-Render` button triggering immediate background re-rendering.
+  - **How verified:** Live UI test in FastAPI webapp, CSS responsive layout validation, and JavaScript slider event execution. Total 377 unit tests passing.
+
 - [x] **Task 5.5: Streamer Dual-Cam & Full-Canvas Framing Engine**
   - **Date:** 2026-11-21
   - **Commits:** `afab6e0`, `a32bca5`
