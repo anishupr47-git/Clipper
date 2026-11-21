@@ -5,7 +5,6 @@ VRAM, Ollama, Deno, disk space, sources allowlist, and model assets.
 Governed by PLAN.md §6.16.
 """
 
-import hashlib
 import logging
 from pathlib import Path
 import shutil
