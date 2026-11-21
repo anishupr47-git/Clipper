@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 2 (Clip Quality)
-- **Active Task:** Task 2.3 (Scoring Engine with Configurable Weights & Metadata Scoring)
+- **Active Task:** Task 2.4 (Audio Polish: Loudness Normalization, Denoise, Silence Trimming)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Advancing Phase 2 Tasks (2.1 → 2.5)
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 2: Clip Quality
+- [x] **Task 2.3: Scoring Engine with Configurable Weights & Metadata Scoring**
+  - **Date:** 2026-11-21
+  - **Commits:** `51eb05c`, `94a6ecb`, `e875215`, `6682c88`, `5698ced`, `016eb41`, `33617c9`, `0bed8ec`
+  - **What changed:** Implemented `src/autoclipper/scoring.py` with `calculate_candidate_score`, `rank_candidates`, and `format_clip_score_meta`. Extended `Clip` model in `src/autoclipper/models.py` with `score: float` and `reason: str`. Added `scoring_weights` dictionary to `Config` in `src/autoclipper/config.py`. Updated `package_clips` in `src/autoclipper/package.py` to write `score` and `reason` into `upload_metadata.json`. Wired `score` and `reason` into `cli.py` and `webapp.py` job metadata, and enhanced `index.html` with a prominent score badge (e.g. `92% Score`) and viral reason tooltip/description.
+  - **How verified:** 5 unit tests in `tests/unit/test_scoring.py` passing in 0.20s, verifying configurable weight calculations, ranking sensitivity to comedy vs. action weights, LLM-only fallback mode, metadata formatting, and `upload_metadata.json` score inclusion. Total 285 unit tests passing.
+
 - [x] **Task 2.2: Audio Signals (Peaks, Laughter) & Scene-Change Signal**
   - **Date:** 2026-11-21
   - **Commits:** `a89a7d8`, `92d762e`, `0342820`, `c329d97`, `87faa6b`
