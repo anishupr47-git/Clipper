@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Dict
 import logging
 import re
+import subprocess
 import numpy as np
 
 from autoclipper.models import Candidate, Word
@@ -125,9 +126,15 @@ def extract_audio_rms_segment(
         "-",
     ]
     try:
-        res = run(cmd, timeout=30)
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        )
         if res.returncode == 0 and res.stdout:
-            data = np.frombuffer(res.stdout.encode("latin1"), dtype=np.int16)
+            data = np.frombuffer(res.stdout, dtype=np.int16)
             if len(data) > 0:
                 rms = np.sqrt(np.mean(data.astype(np.float64) ** 2))
                 return float(rms)
