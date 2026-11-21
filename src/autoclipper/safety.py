@@ -325,9 +325,12 @@ def run(
             )
         else:
             try:
-                pgid = os.getpgid(proc.pid)
-                os.killpg(pgid, signal.SIGKILL)
-            except ProcessLookupError:
+                if hasattr(os, "getpgid") and hasattr(os, "killpg"):
+                    pgid = os.getpgid(proc.pid)
+                    os.killpg(pgid, signal.SIGKILL)
+                else:
+                    proc.kill()
+            except (ProcessLookupError, OSError):
                 pass
         proc.kill()
         proc.communicate()
