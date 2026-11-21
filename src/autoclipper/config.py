@@ -77,6 +77,10 @@ class Config(BaseSettings):
     zoom_intensity: str = "off"  # "off" | "low" | "med" | "high"
     zoom_min_gap: float = 5.0
 
+    # Keyword & Emoji Highlighting settings (PLAN Phase 3 Task 3.8)
+    enable_keyword_highlights: bool = False
+    enable_emojis: bool = False
+
     vram_baseline_mb: int = 1500
     rate_limit_requests_per_s: float = 0.333
     rate_limit_capacity: int = 2
