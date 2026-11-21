@@ -59,10 +59,24 @@ def run(
     unlisted_ok: bool = typer.Option(False, "--unlisted-ok", help="Allow processing unlisted creator content for local testing"),
     debug_zones: bool = typer.Option(False, "--debug-zones", help="Overlay safe zone and face detection bounding boxes"),
     crf: int = typer.Option(18, "--crf", help="FFmpeg constant rate factor"),
+    preset: str | None = typer.Option(None, "--preset", "-p", help="Brand kit preset name: podcast, gaming, interview, lecture"),
     config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Execute end-to-end pipeline: Ingest -> Transcribe -> Moment Selection -> Framing -> Render."""
     cfg = load_config(config)
+    if preset:
+        from autoclipper.presets import apply_preset_to_config, get_preset
+
+        pr = get_preset(preset)
+        cfg = apply_preset_to_config(pr, cfg)
+        if aspect_ratio == "9:16":
+            aspect_ratio = pr.aspect_ratio
+        if caption_style == "karaoke":
+            caption_style = pr.caption_style
+        if banner_style == "enabled":
+            banner_style = pr.banner_style
+        if not cta_text and pr.cta_text:
+            cta_text = pr.cta_text
     console.print(f"[bold cyan]AutoClipper run initialized:[/bold cyan] {url_or_path} (top {top})")
 
     # Step 0: Startup sweep
