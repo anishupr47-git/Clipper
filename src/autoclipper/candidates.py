@@ -10,7 +10,8 @@ import re
 
 from autoclipper.config import Config
 from autoclipper.llm import OllamaLLM
-from autoclipper.models import WEIGHTS, Candidate, Sentence
+from autoclipper.models import WEIGHTS, Candidate, Sentence, Word
+from autoclipper.snapping import snap_to_word_boundaries
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +89,7 @@ def extract_candidates(
     heatmap_peaks: list[tuple[float, float, float]] | None = None,
     energy_scores: list[float] | None = None,
     llm_only: bool | None = None,
+    words: list[Word] | None = None,
 ) -> list[Candidate]:
     """Prompt local LLM with sentence IDs and extract candidate moments."""
     if not sentences:
@@ -134,6 +136,22 @@ def extract_candidates(
 
         start_s = id_map[start_id].s
         end_s = id_map[end_id].e
+
+        # Apply boundary snapping and duration constraint enforcement
+        if words:
+            start_s, end_s = snap_to_word_boundaries(
+                start_s,
+                end_s,
+                words=words,
+                min_dur=cfg.min_dur,
+                max_dur=cfg.max_dur,
+            )
+        else:
+            dur = end_s - start_s
+            if dur < cfg.min_dur:
+                end_s = start_s + cfg.min_dur
+            elif dur > cfg.max_dur:
+                end_s = start_s + cfg.max_dur
         moment_text = " ".join(id_map[i].text for i in range(start_id, end_id + 1) if i in id_map)
 
         # Normalize score to 0.0 - 1.0
