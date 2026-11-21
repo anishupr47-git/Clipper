@@ -1,0 +1,277 @@
+"""Interactive editor and surgical re-rendering engine for AutoClipper.
+
+Supports clip trimming (adjust start/end bounds with word snapping), waveform
+extraction, caption edits, style template re-renders, and manual crop re-framing
+WITHOUT re-running heavy upstream ingest, transcribe, or LLM stages.
+
+Governed by PLAN.md §4.3 and Phase 3 Tasks 3.1, 3.2, 3.3, and 3.6.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+import shutil
+import wave
+from pathlib import Path
+
+from autoclipper.captions import generate_ass
+from autoclipper.config import Config, load_config
+from autoclipper.cut import cut_segment
+from autoclipper.models import Candidate, FramePlan, Word
+from autoclipper.render import render_clip
+from autoclipper.safety import run
+from autoclipper.snapping import snap_to_word_boundaries
+from autoclipper.track import plan
+
+logger = logging.getLogger(__name__)
+
+
+def load_transcribed_words(work_dir: Path | str) -> list[Word]:
+    """Retrieve word-level transcript from work_dir cache or json dump."""
+    work_path = Path(work_dir).resolve()
+
+    # 1. Try direct transcribe.json (cache envelope or raw list)
+    t_file = work_path / "transcribe.json"
+    if t_file.is_file():
+        try:
+            raw = json.loads(t_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "data" in raw and "words" in raw["data"]:
+                return [Word(**w) for w in raw["data"]["words"]]
+            if isinstance(raw, dict) and "words" in raw:
+                return [Word(**w) for w in raw["words"]]
+            if isinstance(raw, list):
+                return [Word(**w) for w in raw]
+        except Exception as exc:
+            logger.debug("Failed reading transcribe.json: %s", exc)
+
+    # 2. Search for any cached words inside work_dir
+    for candidate_file in work_path.glob("*.json"):
+        if candidate_file.name == "transcribe.json":
+            continue
+        try:
+            data = json.loads(candidate_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "data" in data and "words" in data["data"]:
+                return [Word(**w) for w in data["data"]["words"]]
+        except Exception:
+            continue
+
+    return []
+
+
+def compute_waveform_peaks(
+    media_path: Path | str,
+    num_points: int = 100,
+    work_dir: Path | str | None = None,
+) -> list[float]:
+    """Extract downsampled audio waveform amplitude envelope normalized to [0.0, 1.0]."""
+    media_p = Path(media_path).resolve()
+    if not media_p.is_file():
+        return [0.1] * num_points
+
+    # Extract 16kHz mono WAV slice using ffmpeg
+    wav_target = (Path(work_dir) if work_dir else media_p.parent) / f"temp_wave_{media_p.stem}.wav"
+    try:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(media_p),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-t",
+            "60",
+            str(wav_target),
+        ]
+        run(cmd, timeout=30)
+
+        if not wav_target.is_file() or wav_target.stat().st_size < 100:
+            return [0.1] * num_points
+
+        with wave.open(str(wav_target), "rb") as wf:
+            n_frames = wf.getnframes()
+            if n_frames == 0:
+                return [0.1] * num_points
+            raw_bytes = wf.readframes(n_frames)
+
+        import struct
+
+        n_samples = len(raw_bytes) // 2
+        if n_samples == 0:
+            return [0.1] * num_points
+
+        samples = struct.unpack(f"<{n_samples}h", raw_bytes[: n_samples * 2])
+        chunk_size = max(1, n_samples // num_points)
+        peaks: list[float] = []
+
+        for i in range(0, min(n_samples, chunk_size * num_points), chunk_size):
+            chunk = samples[i : i + chunk_size]
+            if not chunk:
+                continue
+            # RMS amplitude of chunk
+            sq_sum = sum(s * s for s in chunk)
+            rms = math.sqrt(sq_sum / len(chunk)) / 32768.0
+            peaks.append(round(min(1.0, rms * 3.5), 3))
+
+        # Pad or trim to exact num_points
+        if len(peaks) < num_points:
+            peaks.extend([0.05] * (num_points - len(peaks)))
+        return peaks[:num_points]
+    except Exception as exc:
+        logger.debug("Waveform extraction failed: %s", exc)
+        return [0.1] * num_points
+    finally:
+        if wav_target.is_file():
+            try:
+                wav_target.unlink()
+            except OSError:
+                pass
+
+
+def find_source_video_file(work_dir: Path) -> Path | None:
+    """Locate full or partial source video inside work directory."""
+    for ext in ("mp4", "mkv", "mov", "webm"):
+        matches = list(work_dir.glob(f"source*.{ext}"))
+        if matches and matches[0].stat().st_size > 0:
+            return matches[0]
+
+    # Look for raw downloaded section
+    matches = list(work_dir.glob("raw_section_*.mp4"))
+    if matches and matches[0].stat().st_size > 0:
+        return matches[0]
+
+    return None
+
+
+def trim_and_rerender_clip(
+    video_id: str,
+    clip_idx: int,
+    new_start: float,
+    new_end: float,
+    cfg: Config | None = None,
+    custom_words: list[Word] | None = None,
+    caption_style: str | None = None,
+    reframe_cx: float | None = None,
+) -> Path:
+    """Surgically re-render a single clip with adjusted trim bounds using cached upstream artifacts.
+
+    AC: trimmed clip re-renders without re-running upstream stages.
+    """
+    config = cfg or load_config()
+    work_dir = (config.resolved_work_dir / video_id).resolve()
+    out_dir = (config.resolved_output_dir / video_id).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if not work_dir.is_dir():
+        raise FileNotFoundError(f"Work directory for video '{video_id}' not found: {work_dir}")
+
+    # 1. Load cached transcript
+    words = custom_words if custom_words is not None else load_transcribed_words(work_dir)
+
+    # 2. Snap boundaries to word timings to guarantee no mid-word cuts
+    if words:
+        snapped_start, snapped_end = snap_to_word_boundaries(
+            new_start,
+            new_end,
+            words=words,
+            min_dur=config.min_dur,
+            max_dur=config.max_dur,
+            pad_start_s=0.15,
+            pad_end_s=0.30,
+        )
+    else:
+        snapped_start = max(0.0, new_start)
+        snapped_end = max(snapped_start + config.min_dur, new_end)
+
+    # 3. Locate source video
+    source_file = find_source_video_file(work_dir)
+    existing_cut = work_dir / f"cut_{clip_idx}.mp4"
+
+    # If full source is not found, existing cut can be re-trimmed or used as source
+    effective_source = source_file or existing_cut
+    if not effective_source or not effective_source.is_file():
+        raise FileNotFoundError(f"No source video artifact found in {work_dir} to cut from.")
+
+    # 4. Surgical Cut (Stage 6) using existing source video
+    cand = Candidate(
+        start=snapped_start,
+        end=snapped_end,
+        text="",
+        reason="Trimmed by user",
+        llm=0.85,
+    )
+
+    # Cut segment directly
+    cut_file = cut_segment(
+        source_path=effective_source,
+        work_dir=work_dir,
+        candidate=cand,
+        clip_idx=clip_idx,
+        source_duration=snapped_end + 10.0,
+        words=words if words else None,
+    )
+
+    # 5. Framing / Face tracking (Stage 7)
+    frame_plan: FramePlan = plan(cut_file, config)
+    if reframe_cx is not None:
+        # Override crop center if specified by user
+        for step in frame_plan.steps:
+            step.cx = int(reframe_cx)
+
+    # 6. Captions generation (Stage 8)
+    burn_captions = caption_style != "none"
+    ass_file: Path | None = None
+    if burn_captions and words:
+        ass_path = work_dir / f"captions_{clip_idx}.ass"
+        ass_file = generate_ass(
+            words,
+            t0=max(0.0, snapped_start - 0.15),
+            out_path=ass_path,
+            font_name=getattr(config, "caption_font", "Montserrat ExtraBold"),
+            font_size=getattr(config, "caption_size", None),
+            aspect_ratio="9:16",
+        )
+
+    # 7. Render Finalized Clip (Stage 9)
+    work_clip_p = work_dir / f"clip_{clip_idx}.mp4"
+    clip_dur = round(snapped_end - snapped_start, 1)
+
+    # Preserve banner/CTA overlays if present
+    banner_p = work_dir / f"banner_{clip_idx}.png"
+    cta_p = work_dir / f"cta_{clip_idx}.png"
+
+    render_clip(
+        cut_path=cut_file,
+        ass_path=ass_file,
+        out_path=work_clip_p,
+        cfg=config,
+        plan=frame_plan,
+        banner_rgba=banner_p if banner_p.is_file() else None,
+        cta_rgba=cta_p if cta_p.is_file() else None,
+        clip_duration=clip_dur,
+        aspect_ratio="9:16",
+    )
+
+    # Copy to output directory
+    final_out_p = out_dir / f"clip_{clip_idx}.mp4"
+    shutil.copy2(work_clip_p, final_out_p)
+
+    # 8. Update upload_metadata.json
+    meta_json = out_dir / "upload_metadata.json"
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if isinstance(mdata, list) and clip_idx < len(mdata):
+                mdata[clip_idx]["start"] = snapped_start
+                mdata[clip_idx]["end"] = snapped_end
+                mdata[clip_idx]["duration"] = clip_dur
+                meta_json.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
+        except Exception as m_err:
+            logger.debug("Failed updating metadata for trimmed clip: %s", m_err)
+
+    logger.info("Successfully re-rendered trimmed clip %d: %.1fs - %.1fs", clip_idx, snapped_start, snapped_end)
+    return final_out_p
