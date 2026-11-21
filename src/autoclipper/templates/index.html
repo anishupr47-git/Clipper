@@ -532,8 +532,27 @@ function createClipCards(count) {
             <span id="caption-edit-status-${i}" style="font-size:10px;color:#888;">Edit words or typos; changes persist into the final render.</span>
           </div>
         </div>
+        <div class="clip-reframe-box" id="reframe-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:#181818;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Manual Crop Reframe</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" id="reset-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetReframe(${i})">Auto Track</button>
+              <button class="btn-sm red" id="save-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyReframe(${i})">Apply Reframe</button>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span style="font-size:10px;color:#888;">Left</span>
+            <input type="range" id="reframe-slider-${i}" min="0.1" max="0.9" step="0.02" value="0.5" style="flex:1;" oninput="document.getElementById('reframe-val-${i}').textContent = Math.round(this.value * 100) + '%'">
+            <span style="font-size:10px;color:#888;">Right</span>
+            <span id="reframe-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:38px;text-align:right;">50%</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span id="reframe-status-${i}" style="font-size:10px;color:#888;">Adjust crop center if face tracking framed incorrectly.</span>
+          </div>
+        </div>
         <div class="clip-actions">
           <button class="btn-sm" onclick="toggleTrimEditor(${i})">Trim</button>
+          <button class="btn-sm" onclick="toggleReframeEditor(${i})">Reframe</button>
           <button class="btn-sm" onclick="toggleCaptionEditor(${i})">Edit Captions</button>
           <button class="btn-sm" onclick="copyCaption(${i})">Copy Caption</button>
           <button class="btn-sm" onclick="copyMeta(${i})">Copy All Meta</button>
@@ -1181,6 +1200,108 @@ async function runManualClip() {
   } finally {
     btn.disabled = false;
     btn.textContent = 'Generate Clip';
+  }
+}
+
+// ── Manual Crop Reframe ──────────────────────────────────────────────────
+async function toggleReframeEditor(i) {
+  const box = document.getElementById(`reframe-box-${i}`);
+  if (!box) return;
+  const isOpening = box.style.display === 'none' || box.style.display === '';
+  box.style.display = isOpening ? 'flex' : 'none';
+
+  if (isOpening && videoId) {
+    try {
+      const res = await fetch(`/api/clip/${videoId}/${i}/reframe`);
+      if (res.ok) {
+        const data = await res.json();
+        const slider = document.getElementById(`reframe-slider-${i}`);
+        const valEl = document.getElementById(`reframe-val-${i}`);
+        if (slider && data.cx !== undefined) {
+          slider.value = data.cx;
+          if (valEl) valEl.textContent = Math.round(data.cx * 100) + '%';
+        }
+      }
+    } catch (e) {
+      console.debug('Failed loading reframe status', e);
+    }
+  }
+}
+
+async function applyReframe(i) {
+  const slider = document.getElementById(`reframe-slider-${i}`);
+  const btn = document.getElementById(`save-reframe-btn-${i}`);
+  const statusEl = document.getElementById(`reframe-status-${i}`);
+  if (!slider || !btn) return;
+
+  const cxVal = parseFloat(slider.value);
+  btn.disabled = true;
+  btn.textContent = 'Reframing...';
+  if (statusEl) statusEl.textContent = 'Re-rendering clip with custom crop center...';
+
+  try {
+    const res = await fetch(`/api/clip/${videoId}/${i}/reframe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cx: cxVal }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      btn.textContent = 'Done!';
+      if (statusEl) statusEl.textContent = 'Reframe saved & re-rendered!';
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const video = card.querySelector('video');
+        if (video) {
+          video.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          video.load();
+        }
+      }
+      setTimeout(() => {
+        btn.disabled = false;
+        btn.textContent = 'Apply Reframe';
+      }, 2500);
+    } else {
+      throw new Error(data.detail || 'Failed to reframe clip');
+    }
+  } catch (err) {
+    console.error('Reframe error:', err);
+    if (statusEl) statusEl.textContent = 'Error: ' + err.message;
+    btn.disabled = false;
+    btn.textContent = 'Retry';
+  }
+}
+
+async function resetReframe(i) {
+  const btn = document.getElementById(`reset-reframe-btn-${i}`);
+  const slider = document.getElementById(`reframe-slider-${i}`);
+  const valEl = document.getElementById(`reframe-val-${i}`);
+  const statusEl = document.getElementById(`reframe-status-${i}`);
+  if (!confirm('Reset framing to automated face tracking?')) return;
+
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = 'Resetting to auto face tracking...';
+
+  try {
+    const res = await fetch(`/api/clip/${videoId}/${i}/reframe/reset`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (slider) slider.value = 0.5;
+      if (valEl) valEl.textContent = '50%';
+      if (statusEl) statusEl.textContent = 'Reset complete! Re-rendered.';
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const video = card.querySelector('video');
+        if (video) {
+          video.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          video.load();
+        }
+      }
+    }
+  } catch (e) {
+    if (statusEl) statusEl.textContent = 'Reset error: ' + e.message;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
