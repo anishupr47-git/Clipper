@@ -799,6 +799,44 @@ async def api_caption_styles() -> JSONResponse:
     return JSONResponse({"styles": styles})
 
 
+@app.get("/api/presets")
+async def api_presets() -> JSONResponse:
+    """Return all available brand kit presets."""
+    from autoclipper.presets import load_presets
+
+    presets = load_presets()
+    return JSONResponse({"presets": [p.model_dump() for p in presets.values()]})
+
+
+@app.get("/api/preset/{name}")
+async def api_preset_get(name: str) -> JSONResponse:
+    """Return a single brand kit preset by name."""
+    from autoclipper.presets import get_preset
+
+    preset = get_preset(name)
+    return JSONResponse(preset.model_dump())
+
+
+class PresetImportRequest(BaseModel):
+    preset_data: dict[str, Any]
+
+
+@app.post("/api/preset/import")
+async def api_preset_import(req: PresetImportRequest) -> JSONResponse:
+    """Import and persist a shared brand kit preset."""
+    from autoclipper.presets import Preset, _resolve_presets_dir, export_preset
+
+    try:
+        preset = Preset(**req.preset_data)
+        dest_dir = _resolve_presets_dir()
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        export_preset(preset, dest_dir / f"{preset.name}.json")
+        return JSONResponse({"ok": True, "preset": preset.model_dump()})
+    except Exception as exc:
+        logger.exception("Failed importing preset: %s", exc)
+        raise HTTPException(400, f"Invalid preset payload: {exc}")
+
+
 @app.post("/api/clip/{video_id}/{idx}/style")
 async def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> JSONResponse:
     """Switch caption style and re-render captions only without re-cutting video."""
