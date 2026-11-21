@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 3 (Editing Experience)
-- **Active Task:** Task 3.6 (Manual Reframe)
+- **Active Task:** Task 3.7 (Auto Punch-In / Zoom)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Advancing Phase 3 Tasks (3.1 → 3.8)
 
 ---
@@ -14,6 +14,11 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 3: Editing Experience
+- [x] **Task 3.6: Manual Reframe (Adjust Crop Center with Override Persistence)**
+  - **Date:** 2026-11-21
+  - **Commits:** `c8a1ef1`, `96cd810`, `459fe75`, `39d45f1`, `a420adb`
+  - **What changed:** Built manual crop reframe override engine in `src/autoclipper/editor.py`: `save_reframe_override`, `get_reframe_override`, `reset_reframe_override`, and `reframe_and_rerender_clip`. Persists user crop center in `work/<video_id>/reframe_<idx>.json` and overrides automated face tracking without re-cutting video. Updated `_build_filter_complex` and `render_clip` in `src/autoclipper/render.py` to support dynamic `crop_center_x` clamping within video boundaries. Added `/api/clip/{video_id}/{idx}/reframe` (GET/POST) and `/api/clip/{video_id}/{idx}/reframe/reset` (POST) to `src/autoclipper/webapp.py`. Enhanced `index.html` with an interactive Manual Crop Reframe panel featuring a horizontal slider (Left to Right), live percentage readout, single-click apply, and reset to automated tracking.
+  - **How verified:** 3 unit tests in `tests/unit/test_reframe.py` passing in 0.60s, verifying override persistence across reloads, single-clip surgical re-rendering with overridden crop center, reset behavior, and web endpoints. Total 324 unit tests passing.
 - [x] **Task 3.5: Logo/Watermark Overlay, Progress Bar Overlay, and Auto Cover Thumbnail**
   - **Date:** 2026-11-21
   - **Commits:** `7b15ffb`, `a6599c1`, `0da46ec`, `9c6efb0`, `301f29b`
