@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 8 (Smarter and Wider)
-- **Active Task:** Phase Gate 8 (Human Sign-off & Verification)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase Gate 8 Review
+- **Current Phase:** Phase 9 (Polish Pack)
+- **Active Task:** Task 9.2 (Sound Effects)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Gate 8 Passed -> Phase 9 In Progress
 
 ---
 
 ## Task Log
+
+### Phase 9: Polish Pack
+- [x] **Task 9.1: Background Music Library with Auto-Ducking**
+  - **Date:** 2026-11-22
+  - **Commits:** `c024ad1`, `9725d6e`, `1ac373e`
+  - **What changed:** Built `src/autoclipper/music.py` managing a royalty-free CC0 background music library and dynamic loudness-aware auto-ducking. Implemented `MusicLibrary` indexing bundled tracks and discovering local user audio files. Implemented `build_ducking_filtergraph` generating FFmpeg `sidechaincompress` filters to dynamically compress and duck music under speech (attack 100ms, release 800ms, configurable -14dB reduction) with smooth fadeouts and `amix`. Authored `docs/MUSIC_LICENSES.md` recording CC0 1.0 Universal terms for bundled tracks. Implemented `calculate_speech_intelligibility_margin` verifying speech stays $\ge 14$ dB above ducked music to guarantee speech clarity.
+  - **How verified:** 6 unit tests in `tests/unit/test_music.py` passing in 0.03s, verifying CC0 bundled catalog discovery, user local audio discovery, license manifest export, ducking filtergraph generation, disabled passthrough, and speech intelligibility margins. Total 455 unit tests passing.
 
 ### Phase 8: Smarter and Wider
 - [x] **Task 8.5: Learning from Accepted/Rejected Decisions**
