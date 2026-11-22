@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 10 (Content Profiles & Presets)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 9 Complete
+- **Active Task:** Step 11 (Audio Problem C1-C8 & End-to-End Pipeline Integration)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 10 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 10: AUTO Framing Selector, Content Profiles & Hysteresis Smoothing**
+  - **Date:** 2026-11-22
+  - **Commits:** `a98b51c`, `c5ba315`
+  - **What changed:** Built `auto_select_framing` and `smooth_framing_modes` in `src/autoclipper/framing.py`. Handles aspect ratio analysis (direct 9:16 vertical source pass-through without blur), facecam locator ladder execution for gaming/streamers (`FACECAM_STACK`), multi-speaker detection for podcasts and debates (`DUO_STACK`), central talking head detection for vlogs and education (`SMART_TRACK`), and safe `FULL_FIT` fallback (100% full stream preserved without crop) whenever scene details are unclear. Built temporal hysteresis smoothing merging short glitch runs (< 2.5s) to eliminate framing flicker.
+  - **How verified:** 5 unit tests in `tests/unit/test_framing_selector.py` passing in 0.10s, verifying 3-video fixture set (gaming facecam -> `FACECAM_STACK`, gameplay/IRL -> `FULL_FIT`, vertical short -> `FILL`), podcast duo stack, vlog smart track, user preference overrides, and rapid flicker elimination. Total 516 unit tests passing.
+
 - [x] **Framing Step 9: Layout Solver & Verified FACECAM_STACK Engine**
   - **Date:** 2026-11-22
   - **Commits:** `8fe53c1`, `46271a7`
