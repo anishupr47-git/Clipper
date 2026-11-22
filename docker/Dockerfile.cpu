@@ -1,0 +1,45 @@
+# AutoClipper CPU Container Definition (Task 6.2)
+# Optimized for pure CPU environments without dedicated NVIDIA GPU.
+
+FROM python:3.12-slim-bookworm
+
+LABEL maintainer="Anish Upreti"
+LABEL description="AutoClipper Local AI Clipping Studio - CPU Variant"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    AUTOCLIPPER_VIDEO_ENCODER=libx264 \
+    AUTOCLIPPER_WHISPER_DEVICE=cpu \
+    AUTOCLIPPER_WHISPER_COMPUTE_TYPE=int8 \
+    AUTOCLIPPER_ENCODER_PRESET=fast
+
+# Install system dependencies: ffmpeg, libass, fonts, ca-certificates
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    libass9 \
+    fonts-freefont-ttf \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy dependency specifications first for Docker layer caching
+COPY pyproject.toml /app/
+
+# Install dependencies and AutoClipper
+COPY . /app/
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir .
+
+# Create workspace and output directories
+RUN mkdir -p /app/work /app/output /app/assets /root/.cache
+
+EXPOSE 8000
+
+# Health check against Web Studio status endpoint
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -f http://127.0.0.1:8000/ || exit 1
+
+ENTRYPOINT ["uvicorn", "autoclipper.webapp:app", "--host", "0.0.0.0", "--port", "8000"]
