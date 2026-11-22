@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 7 (Automation at Scale)
-- **Active Task:** Task 7.2 (Multi-Platform Ingest Extension: Twitch, Kick, Rumble, X)
+- **Active Task:** Task 7.3 (Live-Stream Recording & Rolling Buffer Clipping)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Phase 7 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 7: Automation at Scale
+- [x] **Task 7.2: Multi-Platform Ingest Extension (Twitch, Kick, Rumble, X)**
+  - **Date:** 2026-11-22
+  - **Commits:** `2d7ecd5`, `2ef3bed`, `3701666`, `6374092`, `7b4406b`
+  - **What changed:** Built `src/autoclipper/platforms.py` adding support for Twitch VODs/Clips, Kick VODs, Rumble, X (Twitter), YouTube, and local media. Configured platform-tailored `yt-dlp` format selection (e.g. native HLS for Twitch, mp4 streams for Kick and X). Implemented friendly error translator `parse_platform_error` for subscriber-only VODs, 404/deleted broadcasts, and DRM-protected media. Built streamer chat velocity and viral token analyzer `analyze_chat_spikes` to pinpoint viral creator reactions from chat spikes ("LUL", "KEKW", "W", "CLIP IT"). Authored compatibility matrix in `docs/PLATFORMS.md` and integrated platform routing directly into `src/autoclipper/ingest.py`.
+  - **How verified:** 5 unit tests in `tests/unit/test_platforms.py` passing in 0.46s, verifying platform classification across 8 media types, tailored yt-dlp format options, friendly error parsing, chat spike scoring, and mocked Twitch VOD ingestion. Total 409 unit tests passing.
+
 - [x] **Task 7.1: Watch-Folder & Channel Ingest Mode**
   - **Date:** 2026-11-22
   - **Commits:** `a16c2fa`, `c97fc1c`, `7a5cd94`, `c65d34c`
