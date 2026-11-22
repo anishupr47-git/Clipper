@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 8 (Facecam Locator Ladder)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 7 Complete
+- **Active Task:** Step 9 (Layout Solver for FACECAM_STACK)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 8 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 8: Facecam Locator Ladder & Channel Profile Memory**
+  - **Date:** 2026-11-22
+  - **Commits:** `69fa2b2`, `bdbbbbf`
+  - **What changed:** Built `src/autoclipper/facecam.py` implementing the 5-step locator ladder for streamer webcams in any corner. Features user override handling (confidence 1.0), channel profile memory in `data/profiles.json` (confidence 0.95), corner prior + face detection with size (< 6% frame area), corner location, presence (>= 60%), and stability (standard deviation < 1.5% frame width) checks to reject central game characters and crowds (confidence 0.85), motion boundary variance detection for VTubers/avatars without physical face landmarks (confidence 0.75), and safe fallback to None (directing pipeline to `FULL_FIT`).
+  - **How verified:** 10 unit tests in `tests/unit/test_facecam.py` passing in 0.11s, verifying corner quadrant classification, preset coordinate generation, channel profile persistence, user override priority, YuNet corner face detection, rejection of central game characters and moving crowds, and VTuber motion variance detection. Total 506 unit tests passing.
+
 - [x] **Framing Step 7: UI Toolbar & Interactive Controls**
   - **Date:** 2026-11-22
   - **Commits:** `01fa871`
