@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 4 (Temporal Boundary Snapping)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 3 Complete
+- **Active Task:** Step 5 (Fidelity Verifier)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 4 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 4: Temporal Boundary Snapping, CFR Timing & Frame Accuracy**
+  - **Date:** 2026-11-22
+  - **Commits:** `72bb6db`, `a3d8c1d`
+  - **What changed:** Built `src/autoclipper/temporal.py` establishing temporal integrity. Implemented `snap_boundaries` with sentence-level alignment, silence priority ($\ge 300$ms), pre-roll ($0.15$s), post-roll ($0.40$s), mid-word protection, action tail extension (extending in $0.25$s steps up to $+1.5$s for acoustic punchlines/laughs/sound effects), VAD edge refinement ($\pm 0.3$s), and profile duration limits (podcast, gaming, irl). Built `build_cut_command` ensuring fast `-ss` seeking before `-i`, CFR mode `-fps_mode cfr`, and async audio resampling `aresample=async=1:first_pts=0`. Built `check_moment_iou`, `is_moment_duplicate`, and `register_posted_moment` maintaining `posted_moments.jsonl` registry to avoid repeating moments.
+  - **How verified:** 7 unit tests in `tests/unit/test_temporal.py` passing in 0.72s, including boundary snapping, mid-word protection, action tail extension, VAD edge refinement, IoU deduplication registry, and real FFmpeg cut test verifying exact 60 frames (+/- 1) for 2.0s duration at 30 fps with synchronized streams. Total 489 unit tests passing.
+
 - [x] **Framing Step 3: Static Filtergraph Builder (FULL_FIT, FILL) & Golden-Frame Verification**
   - **Date:** 2026-11-22
   - **Commits:** `1e0afdc`, `2e34e13`
