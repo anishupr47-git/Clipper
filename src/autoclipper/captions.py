@@ -67,6 +67,13 @@ def generate_ass(
         st = get_caption_style("karaoke")
 
     active_font = font_name or st.font_name
+    if words and not font_name:
+        sample_text = " ".join(w.w for w in words[:15])
+        from autoclipper.multilingual import ScriptType, resolve_font_for_text
+
+        resolved_font, script = resolve_font_for_text(sample_text, default_font=st.font_name)
+        if script != ScriptType.LATIN:
+            active_font = resolved_font
     primary_color = st.primary_color
     highlight_color = st.highlight_color
     outline_color = st.outline_color
