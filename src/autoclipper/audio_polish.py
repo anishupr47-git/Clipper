@@ -116,9 +116,14 @@ def build_audio_polish_filters(
     target_tp: float = -1.5,
     target_lra: float = 11.0,
     enable_loudnorm: bool = True,
+    enable_soft_limiter: bool = False,
 ) -> str:
-    """Build FFmpeg audio filter string combining noise reduction and EBU R128 loudnorm."""
+    """Build FFmpeg audio filter string combining limiter, noise reduction, and EBU R128 loudnorm."""
     filters: list[str] = []
+
+    # C3 Soft Limiter for streamer screaming / mic clipping protection
+    if enable_soft_limiter:
+        filters.append("alimiter=limit=-1.5dB:attack=5:release=50")
 
     if denoise and denoise_filter:
         filters.append(denoise_filter)
@@ -148,6 +153,27 @@ def build_audio_polish_filters(
         return "anull"
 
     return ",".join(filters)
+
+
+def is_dmca_muted_candidate(
+    silences: list[tuple[float, float]],
+    cand_start: float,
+    cand_end: float,
+    max_muted_fraction: float = 0.30,
+) -> bool:
+    """Catalog v3 §9 Problem C6: Reject moments falling in DMCA muted VOD stretches."""
+    cand_dur = max(0.1, cand_end - cand_start)
+    muted_seconds = 0.0
+
+    for s_start, s_end in silences:
+        # Overlap between candidate and silence interval
+        overlap = max(0.0, min(cand_end, s_end) - max(cand_start, s_start))
+        # Continuous silence >= 6.0s indicates DMCA muted chunk
+        if (s_end - s_start) >= 6.0:
+            muted_seconds += overlap
+
+    muted_fraction = muted_seconds / cand_dur
+    return bool(muted_fraction > max_muted_fraction)
 
 
 def trim_silence_from_words(
