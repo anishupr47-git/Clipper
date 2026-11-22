@@ -429,7 +429,12 @@ def _run_pipeline(
             pass
 
         # -- Step 10: cleanup
-        housekeeping.cleanup_after_render(work_dir=work_dir, roots=[cfg.resolved_work_dir], keep_source=cfg.keep_source)
+        housekeeping.cleanup_after_render(
+            work_dir=work_dir,
+            roots=[cfg.resolved_work_dir],
+            keep_source=cfg.keep_source,
+            keep_cuts=getattr(cfg, "keep_cuts", True),
+        )
 
         clips_payload = []
         for i, clip in enumerate(final_clips):
@@ -880,12 +885,135 @@ class CaptionStyleRequest(BaseModel):
 
 
 class ReframeRequest(BaseModel):
+    video_id: str = ""
+    idx: int = 0
     cx: float = 0.5
     cy: float = 0.5
+    pan_x: float | None = None
+    pan_y: float | None = None
     zoom: float = 1.0
-    layout: str = "dual_stack"
+    layout: str | None = None
     split_ratio: float = 0.35
-    mode: str = "TRACK"
+    mode: str | None = None
+    backdrop: str = "blur"
+    facecam_rect: list[int] | None = None
+    corner: str = "Auto"
+    apply_to_all: bool = False
+
+
+def _execute_reframe(video_id: str, idx: int, req: ReframeRequest) -> dict[str, Any]:
+    from autoclipper.editor import reframe_and_rerender_clip
+    import time
+
+    cfg = _get_config()
+    eff_cx = req.pan_x if req.pan_x is not None else req.cx
+    eff_cy = req.pan_y if req.pan_y is not None else req.cy
+    if req.layout:
+        eff_layout = req.layout
+    elif req.mode and req.mode != "TRACK":
+        eff_layout = req.mode
+    else:
+        eff_layout = "dual_stack"
+    eff_mode = req.mode if req.mode else eff_layout
+
+    layout_arg = eff_layout.lower()
+    if layout_arg in ("full_fit", "full", "fit"):
+        layout_arg = "full_fit"
+    elif layout_arg in ("facecam_stack", "dual_stack", "stack"):
+        layout_arg = "dual_stack"
+    elif layout_arg in ("fill", "cover"):
+        layout_arg = "fill"
+
+    t0 = time.perf_counter()
+    out_p = reframe_and_rerender_clip(
+        video_id=video_id,
+        clip_idx=idx,
+        cx=eff_cx,
+        cy=eff_cy,
+        zoom=req.zoom,
+        layout=layout_arg,
+        split_ratio=req.split_ratio,
+        mode=eff_mode,
+        cfg=cfg,
+    )
+    render_time_s = time.perf_counter() - t0
+
+    upscale = (1080.0 / 1920.0) * req.zoom if layout_arg == "full_fit" else req.zoom
+    warning_msg = "soft image" if upscale > 1.0 else None
+
+    framing_obj = {
+        "mode": eff_mode.upper(),
+        "auto_reason": "user override",
+        "zoom": round(req.zoom, 3),
+        "pan_x": round(eff_cx, 3),
+        "pan_y": round(eff_cy, 3),
+        "backdrop": req.backdrop,
+        "canvas": [1080, 1920],
+        "facecam_rect": req.facecam_rect,
+        "layout": layout_arg,
+        "corner": req.corner,
+    }
+
+    work_dir = (cfg.resolved_work_dir / video_id).resolve()
+    if work_dir.is_dir():
+        framing_file = work_dir / f"framing_{idx}.json"
+        try:
+            framing_file.write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    out_dir = (cfg.resolved_output_dir / video_id).resolve()
+    meta_json = out_dir / "upload_metadata.json"
+    if meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            if idx < len(mdata):
+                mdata[idx]["framing"] = framing_obj
+                meta_json.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+    if req.apply_to_all and meta_json.is_file():
+        try:
+            mdata = json.loads(meta_json.read_text(encoding="utf-8"))
+            for other_idx in range(len(mdata)):
+                if other_idx != idx:
+                    reframe_and_rerender_clip(
+                        video_id=video_id,
+                        clip_idx=other_idx,
+                        cx=eff_cx,
+                        cy=eff_cy,
+                        zoom=req.zoom,
+                        layout=layout_arg,
+                        split_ratio=req.split_ratio,
+                        mode=eff_mode,
+                        cfg=cfg,
+                    )
+                    if work_dir.is_dir():
+                        (work_dir / f"framing_{other_idx}.json").write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
+                    mdata[other_idx]["framing"] = framing_obj
+            meta_json.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
+        except Exception as apply_err:
+            logger.warning("apply_to_all failed on some clips: %s", apply_err)
+
+    return {
+        "ok": True,
+        "video_id": video_id,
+        "idx": idx,
+        "cx": eff_cx,
+        "cy": eff_cy,
+        "pan_x": eff_cx,
+        "pan_y": eff_cy,
+        "zoom": req.zoom,
+        "layout": layout_arg,
+        "mode": eff_mode,
+        "split_ratio": req.split_ratio,
+        "output_path": str(out_p),
+        "render_time_s": round(render_time_s, 2),
+        "framing": framing_obj,
+        "effective_upscale": round(upscale, 2),
+        "warning": warning_msg,
+    }
 
 
 @app.get("/api/clip/{video_id}/{idx}/reframe")
@@ -911,34 +1039,25 @@ async def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
 @app.post("/api/clip/{video_id}/{idx}/reframe")
 async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSONResponse:
     """Reframe clip crop center, zoom, and streamer layout and re-render only that clip."""
-    from autoclipper.editor import reframe_and_rerender_clip
-
-    cfg = _get_config()
     try:
-        out_p = reframe_and_rerender_clip(
-            video_id=video_id,
-            clip_idx=idx,
-            cx=req.cx,
-            cy=req.cy,
-            zoom=req.zoom,
-            layout=req.layout,
-            split_ratio=req.split_ratio,
-            mode=req.mode,
-            cfg=cfg,
-        )
-        return JSONResponse({
-            "ok": True,
-            "video_id": video_id,
-            "idx": idx,
-            "cx": req.cx,
-            "cy": req.cy,
-            "zoom": req.zoom,
-            "layout": req.layout,
-            "split_ratio": req.split_ratio,
-            "output_path": str(out_p),
-        })
+        res = _execute_reframe(video_id=video_id, idx=idx, req=req)
+        return JSONResponse(res)
     except Exception as exc:
         logger.exception("Manual reframe failed for %s clip %d: %s", video_id, idx, exc)
+        raise HTTPException(500, f"Manual reframe failed: {exc}")
+
+
+@app.post("/api/reframe")
+async def api_reframe(req: ReframeRequest) -> JSONResponse:
+    """Catalog v3 §5: Reframe clip via general POST /api/reframe endpoint."""
+    video_id = req.video_id
+    if not video_id:
+        raise HTTPException(400, "Missing video_id in reframe request")
+    try:
+        res = _execute_reframe(video_id=video_id, idx=req.idx, req=req)
+        return JSONResponse(res)
+    except Exception as exc:
+        logger.exception("Manual reframe failed for %s clip %d: %s", video_id, req.idx, exc)
         raise HTTPException(500, f"Manual reframe failed: {exc}")
 
 
