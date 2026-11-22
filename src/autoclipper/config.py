@@ -46,6 +46,7 @@ class Config(BaseSettings):
     min_free_gb: float = 15.0
     posted_grace_hours: float = 48.0
     keep_source: bool = True
+    keep_cuts: bool = True
     caption_font: str = "Montserrat ExtraBold"
     caption_size: int | None = None
     video_encoder: str = "auto"
