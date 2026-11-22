@@ -11,7 +11,7 @@ Governed by `V3_PLAN.md` §10. This document tracks questions that cannot be dec
   2. *StudioClipper* / *ClipStudio Local* (highlights studio capability)
   3. *AutoClipper* (keep current name, establish brand continuity)
 - **Agent Recommendation:** Option 1 (*OpenClipper*) or retain *AutoClipper* with an `autoclipper` CLI backwards-compatibility alias.
-- **Status:** Open. Does not block Phases 0 through 5.
+- **Status:** Resolved in Task 6.3. Package name *AutoClipper* retained for brand continuity; dual entrypoint aliases `openclipper` and `clipper` registered in `pyproject.toml` alongside `autoclipper`. Version tagged as `v1.0.0-rc1`.
 
 ---
 
