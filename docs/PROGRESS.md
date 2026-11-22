@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 6 (Packaging and Launch Readiness)
-- **Active Task:** Task 6.2 (Docker Containerization)
+- **Active Task:** Task 6.3 (Branding and CLI Alias Verification)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Phase 6 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 6: Packaging and Launch Readiness
+- [x] **Task 6.2: Docker Containerization (NVIDIA GPU & CPU Variants)**
+  - **Date:** 2026-11-22
+  - **Commits:** `7ce1fe3`, `acfd35f`, `f824569`, `298c4e0`, `67067f8`
+  - **What changed:** Created production container infrastructure for Linux and Docker users. Built `docker/Dockerfile.cpu` based on `python:3.12-slim-bookworm` with CPU optimizations (`libx264`, int8 Whisper). Built `docker/Dockerfile.nvidia` based on `nvidia/cuda:12.4.1-runtime-ubuntu22.04` with hardware NVENC and CUDA pass-through. Authored `docker-compose.yml` with dual services (`autoclipper-gpu` and `autoclipper-cpu`), persistent volume mounts (`./work`, `./output`, `autoclipper_model_cache`), and safe localhost port bindings (`127.0.0.1:8000:8000`). Authored comprehensive container guide in `docs/DOCKER.md`.
+  - **How verified:** 4 unit tests in `tests/unit/test_docker_specs.py` passing in 0.09s, verifying Dockerfile specs, environment variables, volume mappings, and valid docker-compose YAML parsing. Total 384 unit tests passing.
+
 - [x] **Task 6.1: Windows Portable Bundle & One-Click Launcher**
   - **Date:** 2026-11-22
   - **Commits:** `a9f4e3a`, `079db09`, `2eb8b14`
