@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 8 (Smarter and Wider)
-- **Active Task:** Task 8.2 (Translated Captions Engine)
+- **Active Task:** Task 8.3 (Speaker Diarization)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase 8 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 8: Smarter and Wider
+- [x] **Task 8.2: Translated Captions Engine**
+  - **Date:** 2026-11-22
+  - **Commits:** `202a549`, `6d7c101`, `daeeca1`
+  - **What changed:** Built `src/autoclipper/translation.py` providing local multi-language subtitle translation powered by local Ollama models with prompt-engineered strict translation (no conversational preamble). Implemented proportional token length timing interpolation (`interpolate_word_timings`) across sentence bounds $[s, e]$ for frame-accurate kinetic subtitle generation. Implemented `export_translated_tracks` producing translated JSON review files, SRT subtitles, WebVTT tracks, and styled ASS subtitles.
+  - **How verified:** 4 unit tests in `tests/unit/test_translation.py` passing in 0.22s, verifying word timing interpolation continuity, single sentence translation with preamble trimming, timeline preservation, and multi-format subtitle export. Total 428 unit tests passing.
+
 - [x] **Task 8.1: Verified Multilingual Captions & Font Shaping**
   - **Date:** 2026-11-22
   - **Commits:** `97155c4`, `8eebab1`, `e729c7e`, `7b803f7`
