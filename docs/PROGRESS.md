@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 7 (Automation at Scale)
-- **Active Task:** Task 7.3 (Live-Stream Recording & Rolling Buffer Clipping)
+- **Active Task:** Task 7.4 (Topic & Transcript Deep Search Engine)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Phase 7 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 7: Automation at Scale
+- [x] **Task 7.3: Live-Stream Recording & Rolling Buffer Clipping**
+  - **Date:** 2026-11-22
+  - **Commits:** `2403f83`, `f2237c1`, `847dc59`, `58fb3b2`, `66c81fa`
+  - **What changed:** Built `src/autoclipper/live.py` implementing the rolling ring buffer clipping engine for live broadcasts (YouTube Live, Twitch, Kick). Built `LiveStreamBuffer` enforcing hard disk capacity limits and rolling time windows (preventing unbounded disk growth). Added `LiveMarker` engine allowing creators and editors to drop instant highlight markers with configurable lookback windows (e.g. preceding 45 seconds). Implemented chunk concatenation and surgical vertical clip rendering. Wired `autoclipper live` command into `src/autoclipper/cli.py` with clear experimental labeling. Cleaned up CLI commands by deduplicating `doctor` and fixing top-level `import time`.
+  - **How verified:** 5 unit tests in `tests/unit/test_live.py` passing in 0.60s, verifying marker lookback intervals, rolling time-window purging, hard disk ceiling enforcement, overlapping chunk selection, and CLI help flags. Total 414 unit tests passing.
+
 - [x] **Task 7.2: Multi-Platform Ingest Extension (Twitch, Kick, Rumble, X)**
   - **Date:** 2026-11-22
   - **Commits:** `2d7ecd5`, `2ef3bed`, `3701666`, `6374092`, `7b4406b`
