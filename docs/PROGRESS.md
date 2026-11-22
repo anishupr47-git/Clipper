@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 8 (Smarter and Wider)
-- **Active Task:** Task 8.3 (Speaker Diarization)
+- **Active Task:** Task 8.4 (Multi-Speaker Layouts)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase 8 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 8: Smarter and Wider
+- [x] **Task 8.3: Speaker Diarization Engine with Local VAD Fallback**
+  - **Date:** 2026-11-22
+  - **Commits:** `e9d9d61`, `ec15032`
+  - **What changed:** Built `src/autoclipper/diarization.py` providing speaker diarization for podcasts, interviews, and multi-host broadcasts. Evaluates neural prerequisites (pyannote.audio + HF_TOKEN authorization) and falls back to a 100% offline, deterministic spectral VAD clustering engine using FFT spectral centroids, zero-crossing rates, and k-means clustering in pure numpy. Built audio-visual spatial fusion (`fuse_audiovisual_diarization`) correlating speaker turns with face track positions (left vs right screen).
+  - **How verified:** 7 unit tests in `tests/unit/test_diarization.py` passing in 0.09s, verifying neural prerequisite check and failure messages, spectral feature extraction across pitch frequencies, deterministic k-means, synthetic 2-speaker separation, timeline mapping, audio-visual spatial fusion, and missing file error handling. Total 435 unit tests passing.
+
 - [x] **Task 8.2: Translated Captions Engine**
   - **Date:** 2026-11-22
   - **Commits:** `202a549`, `6d7c101`, `daeeca1`
