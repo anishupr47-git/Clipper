@@ -197,7 +197,7 @@ Use the built-in **Brand Kit Presets** in Web Studio or add custom `.json` files
 
 ## 📄 License
 
-AutoClipper is licensed under the [MIT License](LICENSE).  
+AutoClipper is licensed under the [MIT License](docs/COPYRIGHT.md).  
 - **Typography:** Montserrat Font licensed under SIL Open Font License (OFL) 1.1.  
 - **Face Detection:** OpenCV Zoo YuNet licensed under Apache 2.0.  
 - **Inference Engines:** Faster-Whisper (MIT), Ollama / Qwen 2.5 (Apache 2.0), FFmpeg (LGPL/GPL).
