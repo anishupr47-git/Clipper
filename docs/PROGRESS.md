@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 7 (Automation at Scale)
-- **Active Task:** Gate 7 (Automation at Scale Verification & Approval)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 In Progress
+- **Current Phase:** Phase 8 (Smarter and Wider)
+- **Active Task:** Task 8.2 (Translated Captions Engine)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase 8 In Progress
 
 ---
 
 ## Task Log
+
+### Phase 8: Smarter and Wider
+- [x] **Task 8.1: Verified Multilingual Captions & Font Shaping**
+  - **Date:** 2026-11-22
+  - **Commits:** `97155c4`, `8eebab1`, `e729c7e`, `7b803f7`
+  - **What changed:** Built `src/autoclipper/multilingual.py` providing script detection across Devanagari, Arabic, CJK, and Latin, an honest ASR accuracy quality catalog across 11 languages (good/usable/untested), dynamic font resolution without tofu glyph boxes, and bidirectional right-to-left visual shaping (`shape_text_bidi`). Connected multilingual script detection directly into `src/autoclipper/captions.py` so that Nepali and Hindi subtitles automatically resolve font styles to `Noto Sans Devanagari`. Authored `docs/MULTILINGUAL.md`.
+  - **How verified:** 5 unit tests in `tests/unit/test_multilingual.py` passing in 0.10s, verifying script detection, language catalog metadata, font resolution, RTL shaping, and Devanagari ASS font overrides. Total 424 unit tests passing.
 
 ### Phase 7: Automation at Scale
 - [x] **Task 7.4: Topic & Transcript Deep Search Engine**
