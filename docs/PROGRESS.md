@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 9 (Polish Pack)
-- **Active Task:** Phase Gate 9 (Human Sign-off & Verification)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Gate 8 Passed -> Phase Gate 9 Review
+- **Current Phase:** Framing & Fidelity (Catalog v3)
+- **Active Task:** Step 2 (Relative Top-K Fallback)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 1 Complete
 
 ---
 
 ## Task Log
+
+### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 1: Geometry Engine & Shared Vectors**
+  - **Date:** 2026-11-22
+  - **Commits:** `58d28a2`, `f3effac`, `95f9f47`
+  - **What changed:** Built `src/autoclipper/geometry.py` providing single-source-of-truth geometry calculations for video framing. Implemented `fg_rect` with contain scaling and zoom/pan offsets, `cover_zoom`, `scene_panel_rect`, `facecam_panel_rect`, `caption_zone_rect`, `hook_banner_zone_rect`, and `expand_facecam_crop`. Authored `tests/vectors/geometry.json` containing test vectors across 16:9, 4:5, 1:1, 4:3, 21:9, and vertical 9:16 sources.
+  - **How verified:** 4 unit tests in `tests/unit/test_geometry.py` passing in 0.04s, verifying test vector matches, even dimension guarantees, panel height sum $\le 1920$, and zero overlap between scene panel and captions/banners. Total 474 unit tests passing.
 
 ### Phase 9: Polish Pack
 - [x] **Task 9.4: Local B-Roll Library & Cutaway Planning**
