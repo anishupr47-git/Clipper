@@ -9,18 +9,16 @@ Governed by V3_PLAN.md Phase 8, Task 8.2:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
-import re
 from typing import Any, Callable
 
 from autoclipper.captions import generate_ass
 from autoclipper.config import Config, load_config
 from autoclipper.llm import OllamaLLM
 from autoclipper.models import Sentence, Word
-from autoclipper.multilingual import resolve_font_for_text
 from autoclipper.subtitles import export_srt, export_vtt
 
 logger = logging.getLogger(__name__)
@@ -54,7 +52,7 @@ class TranslatedSentence:
             "original_text": self.original_text,
             "translated_text": self.translated_text,
             "target_lang": self.target_lang,
-            "translated_words": [w.to_dict() for w in self.translated_words],
+            "translated_words": [w.model_dump() for w in self.translated_words],
         }
 
 
@@ -132,7 +130,7 @@ class LocalTranslator:
                 TranslatedSentence(
                     idx=idx,
                     s=start_s,
-                    end_s=end_s,
+                    e=end_s,
                     original_text=orig_text,
                     translated_text=t_text,
                     target_lang=target_lang,
@@ -161,7 +159,7 @@ class LocalTranslator:
 
         for ts in translated_sentences:
             all_words.extend(ts.translated_words)
-            s_objects.append(Sentence(idx=ts.idx, s=ts.s, e=ts.end_s, text=ts.translated_text))
+            s_objects.append(Sentence(idx=ts.idx, s=ts.s, e=ts.e, text=ts.translated_text))
 
         # 1. Export JSON review file
         json_path = out_d / f"{prefix}.json"
@@ -170,11 +168,11 @@ class LocalTranslator:
 
         # 2. Export SRT
         srt_path = out_d / f"{prefix}.srt"
-        export_srt(s_objects, srt_path)
+        export_srt(all_words, srt_path)
 
         # 3. Export VTT
         vtt_path = out_d / f"{prefix}.vtt"
-        export_vtt(s_objects, vtt_path)
+        export_vtt(all_words, vtt_path)
 
         # 4. Generate ASS for burning
         ass_path = out_d / f"{prefix}.ass"
