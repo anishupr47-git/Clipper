@@ -70,7 +70,7 @@ def run_demo_job(
         cfg = load_config()
 
     if force_cpu:
-        cfg.encoder_mode = "cpu"
+        cfg.video_encoder = "cpu"
 
     # 1. Create synthetic source video
     raw_source = work_dir / "demo_source.mp4"
@@ -103,17 +103,19 @@ def run_demo_job(
         words=words,
         t0=0.0,
         out_path=ass_path,
-        cfg=cfg,
+        font_name=cfg.caption_font if cfg else None,
+        font_size=cfg.caption_size if cfg else None,
         aspect_ratio="9:16",
     )
 
     # 4. Generate hook pill banner
     banner_path = work_dir / "demo_banner.png"
-    render_banner_pill(
+    pill_rgba, _ = render_banner_pill(
         text=hook_text,
-        out_path=banner_path,
-        target_width=1080,
+        frame_w=1080,
     )
+    from PIL import Image
+    Image.fromarray(pill_rgba).save(banner_path)
 
     # 5. Render finalized vertical 9:16 clip
     final_clip = out_dir / "clip_0.mp4"
@@ -126,6 +128,7 @@ def run_demo_job(
         banner_visibility="hook",
         clip_duration=duration_s,
         aspect_ratio="9:16",
+        encoder="cpu" if force_cpu else None,
     )
 
     # 6. Verify rendered clip integrity
