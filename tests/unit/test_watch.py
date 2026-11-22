@@ -132,7 +132,15 @@ def test_folder_watcher_pause_resume(tmp_path: Path):
     watch_dir = tmp_path / "inbox_pause"
     watch_dir.mkdir(parents=True, exist_ok=True)
 
-    watcher = FolderWatcher(watch_folder=watch_dir, min_file_age_s=0.1)
+    db_path = tmp_path / "pause.db"
+    queue = JobQueue(db_path=db_path)
+    dedup = WatchDeduplicator(db_path=db_path)
+    watcher = FolderWatcher(
+        watch_folder=watch_dir,
+        min_file_age_s=0.1,
+        queue=queue,
+        deduplicator=dedup,
+    )
 
     v1 = watch_dir / "video.mp4"
     v1.write_bytes(b"TEST_VIDEO_BYTES" * 300)
