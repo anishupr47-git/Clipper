@@ -168,7 +168,7 @@ def _run_pipeline(
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
-        from autoclipper.candidates import extract_candidates
+        from autoclipper.candidates import build_heuristic_candidate_fallback, extract_candidates
         from autoclipper.captions import generate_ass
         from autoclipper.cut import cut_segment
         from autoclipper.features import add_features
@@ -283,12 +283,16 @@ def _run_pipeline(
         _job_log(job_id, f"LLM: extracting moments via {cfg.model}...")
         llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
         try:
-            candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
+            candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks, words=words)
             if _is_cancelled(job_id): return
             enriched = add_features(candidates, words=words, audio_path=ingested.source_path, heat=heatmap_peaks)
             if _is_cancelled(job_id): return
             selected = rerank(enriched, llm, top_n=top_n)
             if _is_cancelled(job_id): return
+            if not selected and sentences:
+                _job_log(job_id, "Candidate selection: no moments met strict threshold; applying relative top-K fallback...")
+                fallback_cands = build_heuristic_candidate_fallback(sentences, cfg, words=words, min_clips=top_n)
+                selected = fallback_cands[:top_n]
             clip_metas = [make_meta(c, llm) for c in selected]
         finally:
             llm.unload()
