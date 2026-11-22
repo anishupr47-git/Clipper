@@ -5,13 +5,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Phase 6 (Packaging and Launch Readiness)
-- **Active Task:** Gate 6 (Public-Ready Launch Review & Approval)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 In Progress
+- **Current Phase:** Phase 7 (Automation at Scale)
+- **Active Task:** Task 7.2 (Multi-Platform Ingest Extension: Twitch, Kick, Rumble, X)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Phase 7 In Progress
 
 ---
 
 ## Task Log
+
+### Phase 7: Automation at Scale
+- [x] **Task 7.1: Watch-Folder & Channel Ingest Mode**
+  - **Date:** 2026-11-22
+  - **Commits:** `a16c2fa`, `c97fc1c`, `7a5cd94`, `c65d34c`
+  - **What changed:** Built autonomous watch-folder and channel polling engine in `src/autoclipper/watch.py`. Implemented fast O(1) header/footer chunk-based SHA-256 deduplication in `WatchDeduplicator` preventing duplicate processing across reboots. Implemented `FolderWatcher` with thread-safe pause/resume controls, file-readiness stability verification, and unattended integration into SQLite `JobQueue`. Wired `autoclipper watch` command into `src/autoclipper/cli.py` with `--channel`, `--preset`, `--interval`, `--concurrency`, and `--once` options.
+  - **How verified:** 6 unit tests in `tests/unit/test_watch.py` passing in 1.39s, verifying chunk hashing, SQLite status transitions, file age/size gating, scan deduplication, pause/resume state retention, and CLI options. Total 404 unit tests passing.
 
 ### Phase 6: Packaging and Launch Readiness
 - [x] **Task 6.6: Release Process & Checksum Verification**
