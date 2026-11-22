@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 6 (Framing JSON & Fast Reframe Endpoint)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 5 Complete
+- **Active Task:** Step 7 (UI Toolbar & Interactive Controls)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 6 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 6: Framing JSON, Fast-Path `/api/reframe` Endpoint & Cut File Preservation**
+  - **Date:** 2026-11-22
+  - **Commits:** `42549d3`, `4e6b7a2`, `39b90e0`, `b418a86`
+  - **What changed:** Enhanced `cleanup_after_render` in `src/autoclipper/housekeeping.py` and `Config` in `src/autoclipper/config.py` with `keep_cuts: bool = True` to preserve `cut_*.mp4` files in the work directory for surgical re-framing without re-downloading or re-transcribing. Implemented `POST /api/reframe` and enhanced `POST /api/clip/{video_id}/{idx}/reframe` in `src/autoclipper/webapp.py` accepting Catalog v3 framing payloads (`mode`, `zoom`, `pan_x`, `pan_y`, `backdrop`, `facecam_rect`, `corner`, `apply_to_all`). Endpoint measures exact execution time (`render_time_s`), computes effective upscale, warns if image is soft (> 1.0x), writes `framing_{idx}.json`, and updates `upload_metadata.json`.
+  - **How verified:** 4 unit tests in `tests/unit/test_reframe_fast_path.py` and 3 unit tests in `tests/unit/test_precision_reframe.py` passing in 0.56s, verifying cut preservation during render cleanup, `POST /api/reframe` response structure, soft image warnings, and missing video_id handling. Total 496 unit tests passing.
+
 - [x] **Framing Step 5: Fidelity Verifier (F1-F8) & Provenance Generator**
   - **Date:** 2026-11-22
   - **Commits:** `11de4ce`, `074d999`
