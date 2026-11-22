@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 9 (Polish Pack)
-- **Active Task:** Task 9.2 (Sound Effects)
+- **Active Task:** Task 9.3 (Transitions)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Gate 8 Passed -> Phase 9 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 9: Polish Pack
+- [x] **Task 9.2: Subtle Sound Effects & Word Alignment**
+  - **Date:** 2026-11-22
+  - **Commits:** `7a06d1c`, `e7fc85e`, `3024bd0`
+  - **What changed:** Built `src/autoclipper/sfx.py` providing a lightweight, CC0-licensed sound effects library (hook pop, emphasis whoosh, bell ding). Kept disabled by default (`enabled: False`) to preserve creator intent. Built `align_sfx_to_transcript` synchronizing hook sound to clip opening and emphasis whooshes to high-impact keywords with a minimum spacing interval (`min_interval_s=3.5s`) preventing acoustic clutter. Built `build_sfx_filtergraph` using FFmpeg `adelay` for millisecond-exact audio placement and soft volume scaling avoiding digital distortion or clipping ($< 0 \text{ dBFS}$). Authored `docs/SFX_LICENSES.md`.
+  - **How verified:** 6 unit tests in `tests/unit/test_sfx.py` passing in 0.15s, verifying bundled cue manifest loading, license export, disabled passthrough, word-level timing alignment with spacing hysteresis, adelay filtergraph generation, and audio headroom clipping prevention. Total 461 unit tests passing.
+
 - [x] **Task 9.1: Background Music Library with Auto-Ducking**
   - **Date:** 2026-11-22
   - **Commits:** `c024ad1`, `9725d6e`, `1ac373e`
