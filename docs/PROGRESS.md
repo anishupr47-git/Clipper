@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 9 (Polish Pack)
-- **Active Task:** Task 9.3 (Transitions)
+- **Active Task:** Task 9.4 (Local B-Roll)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Gate 8 Passed -> Phase 9 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 9: Polish Pack
+- [x] **Task 9.3: Curated Limited Transitions Engine**
+  - **Date:** 2026-11-22
+  - **Commits:** `5a360c9`, `06e3590`
+  - **What changed:** Built `src/autoclipper/transitions.py` implementing a strictly curated list of lightweight transitions (`cut`, `crossfade`, `quick_zoom`, `swipe`) restricted to hook-to-body and body-to-outro boundaries (preventing general timeline bloat). Implemented `build_transition_video_filtergraph` mapping transitions to FFmpeg `xfade` (fade, zoomin, slideleft) or instant cut `concat`. Implemented `build_transition_audio_filtergraph` with `acrossfade`. Built preset transition resolver `get_preset_transitions` tailoring transitions to preset styles.
+  - **How verified:** 6 unit tests in `tests/unit/test_transitions.py` passing in 0.03s, verifying valid transition type parsing, rejection of unauthorized transition names, instant cut concat filter generation, xfade video blending, audio acrossfade, and preset style mappings. Total 467 unit tests passing.
+
 - [x] **Task 9.2: Subtle Sound Effects & Word Alignment**
   - **Date:** 2026-11-22
   - **Commits:** `7a06d1c`, `e7fc85e`, `3024bd0`
