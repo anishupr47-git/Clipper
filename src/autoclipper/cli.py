@@ -672,5 +672,40 @@ def batch_cmd(
     )
 
 
+@app.command(name="demo")
+def demo_cmd(
+    output_dir: Path = typer.Option(Path("output/demo_showcase"), "--output-dir", "-o", help="Target output directory for demo deliverables"),
+    duration: float = typer.Option(15.0, "--duration", "-d", help="Clip duration in seconds (default: 15.0)"),
+    cpu: bool = typer.Option(False, "--cpu", help="Force CPU software encoding (libx264)"),
+    hook: str = typer.Option("WAIT UNTIL THE END!", "--hook", help="Hook banner headline text"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Run reproducible demo showcase producing a 15s clip with kinetic captions and metadata in <30s."""
+    import sys
+    from scripts.demo import run_demo_job
+
+    cfg = load_config(config)
+    console.print("[bold red]AutoClipper Reproducible Smoke & Demo Generator[/bold red]")
+    console.print(f"Target Output: {output_dir}")
+    console.print(f"Duration:      {duration}s")
+    console.print(f"Engine:        {'CPU (libx264)' if cpu else 'Auto (NVENC preferred)'}")
+
+    try:
+        res = run_demo_job(
+            output_dir=output_dir,
+            duration_s=duration,
+            force_cpu=cpu,
+            hook_text=hook,
+            cfg=cfg,
+        )
+        console.print(f"[bold green]✨ Demo clip successfully rendered in {res['elapsed_seconds']:.2f}s![/bold green]")
+        console.print(f"📁 Deliverable: {res['clip_path']}")
+        console.print(f"📝 Metadata:    {res['metadata_path']}")
+        console.print(f"📊 Report:      {res['report_path']}")
+    except Exception as e:
+        console.print(f"[bold red]❌ Demo generation failed:[/bold red] {e}")
+        raise typer.Exit(code=1)
+
+
 if __name__ == "__main__":
     app()
