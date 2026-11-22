@@ -789,5 +789,58 @@ def live_cmd(
     console.print("[dim]Use POST /api/live/mark to trigger instant highlight clips.[/dim]")
 
 
+@app.command(name="search")
+def search_cmd(
+    query: str = typer.Argument(..., help="Search query or topic phrase (e.g. 'RTX 5090 benchmarks')"),
+    video_id: str | None = typer.Option(None, "--video-id", "-v", help="Filter search to specific video ID"),
+    top: int = typer.Option(5, "--top", "-n", help="Number of ranked hits to return"),
+    clip: int | None = typer.Option(None, "--clip", help="Render vertical clip for matching hit index (1-based)"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Search transcript by topic or keywords and jump to exact timestamps."""
+    from autoclipper.search import TranscriptSearchEngine
+
+    cfg = load_config(config)
+    engine = TranscriptSearchEngine()
+
+    work_base = cfg.resolved_work_dir
+    indexed_vids = 0
+
+    if video_id:
+        target_dirs = [work_base / video_id]
+    else:
+        target_dirs = [d for d in work_base.iterdir() if d.is_dir()] if work_base.exists() else []
+
+    for d in target_dirs:
+        s_file = d / "sentences.json"
+        if s_file.exists():
+            count = engine.index_from_file(d.name, s_file)
+            if count > 0:
+                indexed_vids += 1
+
+    if not engine.documents:
+        console.print("[yellow]No transcribed videos found in work/ directory to search.[/yellow]")
+        return
+
+    hits = engine.search(query=query, video_id=video_id, top_k=top)
+    console.print(f"\n[bold red]Topic Search Results:[/bold red] '{query}' ({len(hits)} hits across {indexed_vids} videos)")
+
+    for i, h in enumerate(hits, start=1):
+        console.print(f"\n[bold cyan]#{i} [{h.video_id}] {h.start_s:.1f}s – {h.end_s:.1f}s (Score: {h.score:.2f})[/bold cyan]")
+        console.print(f"  [dim]Clip Window: {h.clip_start_s:.1f}s – {h.clip_end_s:.1f}s[/dim]")
+        console.print(f"  \"{h.text}\"")
+
+    if clip and 1 <= clip <= len(hits):
+        selected_hit = hits[clip - 1]
+        console.print(f"\n[bold green]Generating clip for result #{clip}...[/bold green]")
+        clip_cmd(
+            source=str(work_base / selected_hit.video_id / "source.mp4"),
+            start=selected_hit.clip_start_s,
+            end=selected_hit.clip_end_s,
+            title=f"Topic: {query[:30]}",
+            config=config,
+        )
+
+
 if __name__ == "__main__":
     app()
