@@ -697,6 +697,29 @@ async def api_meta(video_id: str) -> JSONResponse:
     return JSONResponse(data)
 
 
+@app.get("/api/search")
+async def api_search(q: str, video_id: str | None = None, top: int = 5) -> JSONResponse:
+    """Search transcripts by keyword or topic across processed videos."""
+    from autoclipper.search import TranscriptSearchEngine
+
+    cfg = _get_config()
+    engine = TranscriptSearchEngine()
+    work_base = cfg.resolved_work_dir
+
+    if video_id:
+        target_dirs = [work_base / video_id]
+    else:
+        target_dirs = [d for d in work_base.iterdir() if d.is_dir()] if work_base.exists() else []
+
+    for d in target_dirs:
+        s_file = d / "sentences.json"
+        if s_file.exists():
+            engine.index_from_file(d.name, s_file)
+
+    hits = engine.search(query=q, video_id=video_id, top_k=top)
+    return JSONResponse({"ok": True, "query": q, "hits": [h.to_dict() for h in hits]})
+
+
 class TrimRequest(BaseModel):
     """Payload for surgical clip trim re-render."""
 
