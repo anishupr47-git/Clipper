@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 9 (Layout Solver for FACECAM_STACK)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 8 Complete
+- **Active Task:** Step 10 (Content Profiles & Presets)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 9 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 9: Layout Solver & Verified FACECAM_STACK Engine**
+  - **Date:** 2026-11-22
+  - **Commits:** `8fe53c1`, `46271a7`
+  - **What changed:** Built `src/autoclipper/layout.py` solving the vertical 9:16 layout invariants. Implemented `solve_layout` supporting `FACECAM_STACK` (top 35% 1080x672 webcam panel + middle 608px 1080x608 uncropped scene panel + 160px 1080x160 caption zone + 480px platform reserve), `FULL_FIT` (1080x608 scene panel at y=590 + ambient blur), and `FILL`. Built `build_facecam_stack_filtergraph` combining quarter-res ambient blur backdrop, Lanczos webcam scaling (or contain-fit with `unsharp=5:5:0.6` when upscale exceeds 2.5x), and uncropped stream overlay at y=672.
+  - **How verified:** 5 unit tests in `tests/unit/test_layout.py` passing in 0.56s, verifying geometric invariants ($672 + 608 = 1280 \le 1920$), even dimensions, zero rectangle overlap between scene panel and overlays, low-resolution contain degradation, and real FFmpeg rendering to exact 1080x1920. Total 511 unit tests passing.
+
 - [x] **Framing Step 8: Facecam Locator Ladder & Channel Profile Memory**
   - **Date:** 2026-11-22
   - **Commits:** `69fa2b2`, `bdbbbbf`
