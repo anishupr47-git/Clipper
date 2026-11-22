@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 2 (Relative Top-K Fallback)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 1 Complete
+- **Active Task:** Step 3 (Static Filtergraph Builder)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 2 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 2: Relative Top-K Candidate Fallback & Heuristic Generation**
+  - **Date:** 2026-11-22
+  - **Commits:** `784abcf`, `31973ec`, `6c1f6e2`
+  - **What changed:** Implemented relative top-K thresholding in `extract_candidates` (`src/autoclipper/candidates.py`) and created `build_heuristic_candidate_fallback` to prevent 6-hour streams with chill audio, long pauses, or lower absolute intensity from ever failing with "No candidate moments met retention criteria". Automatically scores speech density windows, applies NMS, and tags fallback moments with `[Relative Best]` or `[Weak Highlight]` quality labels. Integrated fallback mechanism into webapp pipeline (`src/autoclipper/webapp.py`).
+  - **How verified:** 3 unit tests in `tests/unit/test_candidates_fallback.py` passing in 0.22s, verifying sliding window generation, relative top-K preservation when all LLM scores are below absolute cutoff, and automatic fallback on empty LLM responses. Total 477 unit tests passing.
+
 - [x] **Framing Step 1: Geometry Engine & Shared Vectors**
   - **Date:** 2026-11-22
   - **Commits:** `58d28a2`, `f3effac`, `95f9f47`
