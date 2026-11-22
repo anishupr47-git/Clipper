@@ -1,203 +1,280 @@
-# 🎬 AutoClipper (OpenClipper)
-
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11 | 3.12" />
-  <img src="https://img.shields.io/badge/GPU-RTX%20CUDA%20%2B%20NVENC-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="NVIDIA CUDA + NVENC" />
-  <img src="https://img.shields.io/badge/Cost-%240%2Fmonth%20(100%25%20Local)-00C853?style=for-the-badge" alt="$0 Cost" />
-  <img src="https://img.shields.io/badge/Privacy-100%25%20Offline-blueviolet?style=for-the-badge" alt="Offline Privacy" />
-  <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" />
-  <img src="https://img.shields.io/badge/UI-Netflix%20Dark%20Mode-E50914?style=for-the-badge" alt="Netflix Theme" />
+  <img src="assets/logo.png" alt="Clipper Logo" width="480" />
 </p>
 
 <p align="center">
-  <b>The Sovereign, 100% Local AI Video Clipping & Re-framing Studio.</b><br>
-  Transform long-form YouTube videos, podcasts, and Twitch streams into high-retention viral vertical clips for <b>TikTok</b>, <b>YouTube Shorts</b>, <b>Instagram Reels</b>, and <b>X</b>.<br>
-  <i>Zero Cloud APIs &bull; Zero Monthly SaaS Fees &bull; Zero Telemetry &bull; Hardware NVENC Accelerated.</i>
+  <b>The Sovereign, 100% Local AI Video Clipping and Re-Framing Studio</b><br>
+  Transform long-form YouTube videos, podcasts, and livestreams into high-retention vertical clips for TikTok, YouTube Shorts, Instagram Reels, and X.<br>
+  <i>Completely Free &bull; Runs 100% Offline &bull; Zero Cloud Subscriptions &bull; Total Data Privacy</i>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Status-Production%20Ready-success?style=flat-square" alt="Status" />
+  <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20Offline-blueviolet?style=flat-square" alt="Privacy" />
+  <img src="https://img.shields.io/badge/Cost-%240%20(No%20Monthly%20Fees)-green?style=flat-square" alt="Cost" />
+  <img src="https://img.shields.io/badge/Hardware-NVIDIA%20NVENC%20%2B%20CPU-blue?style=flat-square" alt="Hardware" />
+  <img src="https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square" alt="License" />
 </p>
 
 ---
 
-## 📽️ 60-Second Demo
-
-> 🎥 **Demo Walkthrough Video Placeholder:** [Watch the 60-Second AutoClipper Demo](https://github.com/anishupr47-git/Clipper#demo)  
-> *See AutoClipper ingest a 60-minute podcast, identify the top moments, track speakers, burn kinetic karaoke captions, and render viral 9:16 vertical clips in under 4 minutes.*
+## Overview
 
 ```
-+---------------------------------------------------------------------------------+
-|                               AutoClipper Studio                                |
-|  [ Ingest VOD ] -> [ Local Whisper ASR ] -> [ Local Qwen LLM ] -> [ NVENC GPU ] |
-|                                                                                 |
-|   16:9 Landscape Video  ======>  OpenCV Face Tracking  ======>  9:16 Vertical   |
-|   + Streamer Webcam              + Kinetic ASS Captions         + Hook Banner   |
-+---------------------------------------------------------------------------------+
+Long Stream / Video (16:9 Landscape)
+        |
+        v
+[ CLIPPER AI ANALYSIS ENGINE ]
+        |
+        +---> Detects High-Energy Moments, Shouts, & Highlights
+        +---> Identifies Streamer Facecam & Gameplay Action
+        +---> Aligns Sentences & Word-Level Timing
+        |
+        v
+[ DYNAMIC VERTICAL COMPOSITOR ]
+        |
+        +---> Mode 1: Full Canvas (100% of stream visible, zero cropping)
+        +---> Mode 2: Facecam Stack (Webcam on top, full gameplay below)
+        +---> Mode 3: Smart Tracking (Centers dynamic speakers)
+        |
+        v
+Ready-to-Post Vertical Shorts (9:16) with Animated Captions & Balanced Audio
+```
+
+Clipper is an open-source, local-first artificial intelligence studio designed to turn long videos into viral vertical shorts. 
+
+Most commercial clipping websites charge between 30 and 100 dollars every month, upload your private footage to external cloud servers, place you in long rendering queues, and blindly crop the center of your screen—cutting off essential gameplay maps, text, and context.
+
+Clipper solves this entirely by running directly on your own computer. You get unlimited video processing, full privacy, and specialized framing layouts built specifically for streamers, gamers, and podcasters.
+
+---
+
+## Demonstration
+
+<div align="center">
+  <video src="assets/demo.mp4" poster="assets/demo_poster.jpg" controls="controls" width="85%">
+    Your browser does not support the video tag. You can view the demo video directly in the assets directory.
+  </video>
+  <p><i>Demonstration of the automated clipping workflow and precision framing engine.</i></p>
+</div>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Clipper Animated Preview" width="85%" />
+</p>
+
+---
+
+## Key Features
+
+### 1. Smart Highlight Discovery
+Clipper scans your video for audience engagement signals without needing manual timestamps. It combines speech transcription, audio energy peaks (such as laughter, cheering, and shout reactions), visual scene cuts, and artificial intelligence reasoning to pick the most interesting segments.
+
+### 2. Never Crop Out Context
+Traditional editors cut a 9:16 vertical slice right out of the middle of a 16:9 widescreen video. This cuts off car chases, game health bars, mini-maps, and side characters. Clipper introduces verified, non-destructive framing:
+* **Full Canvas Mode:** Keeps 100% of your widescreen video visible. The video sits in the center while the top and bottom are filled with a smooth, ambient blurred backdrop.
+* **Facecam Stack Mode:** Places the streamer's reaction camera on top (35% of the screen) and the full, uncropped gameplay directly beneath it.
+* **Auto Mode:** Intelligently inspects the video and chooses the right layout automatically.
+
+### 3. Facecam Locator Ladder
+Streamers place their webcams in different corners. Clipper uses a five-step locator ladder to find the camera anywhere on screen:
+1. User-selected position or preset.
+2. Saved channel memory profile.
+3. Facial detection prioritizing corner quadrants while ignoring central game characters.
+4. Movement boundary detection for VTubers and animated avatars.
+5. Automatic fallback to full-screen preservation.
+
+### 4. Kinetic Subtitles in Safe Zones
+Clipper creates word-by-word highlighted karaoke subtitles. Captions are positioned safely so they never overlap the video action and are never blocked by TikTok, Instagram, or YouTube Shorts interface buttons.
+
+### 5. Instant Re-Framing in Under 5 Seconds
+Need to adjust your shot? Clipper keeps the extracted video clips on disk. You can open the built-in browser drawer, tweak the zoom slider, adjust horizontal or vertical position, and click Re-Render. The update finishes in three to five seconds without re-downloading or re-transcribing.
+
+### 6. Studio-Grade Audio Polish
+Livestreams often suffer from screaming mic distortion and uneven volume. Clipper includes built-in soft limiting to catch loud spikes before applying loudness normalization (EBU R128 standard at -14 LUFS). Your final clips sound crisp, clear, and consistent.
+
+---
+
+## How It Works
+
+```mermaid
+flowchart TD
+    A["Source Media<br/>(YouTube, Twitch, Kick, or Local File)"] --> B["Local Audio Transcription<br/>(Faster-Whisper on GPU/CPU)"]
+    A --> C["Video Feature Extraction<br/>(Face Detection, Scene Cuts, Energy)"]
+    
+    B --> D["Highlight Ranker<br/>(Local AI Reasoning)"]
+    C --> D
+    
+    D --> E["Boundary Alignment<br/>(Snaps to Natural Pauses)"]
+    
+    E --> F{"Framing Selector"}
+    F -->|"Streamer Cam Detected"| G["Facecam Stack<br/>(Webcam Top + Full Screen Bottom)"]
+    F -->|"Gameplay or IRL Action"| H["Full Canvas<br/>(100% Uncropped + Ambient Blur)"]
+    F -->|"Single Speaker"| I["Smart Track<br/>(Centered Talking Head)"]
+    
+    G --> J["Kinetic Subtitles & Audio Polish<br/>(Safe-Zone Captions + Soft Limiter)"]
+    H --> J
+    I --> J
+    
+    J --> K["Finished 9:16 Deliverables<br/>(Ready to Upload + Metadata Report)"]
 ```
 
 ---
 
-## ⚡ What is AutoClipper?
+## Layout Comparison
 
-**AutoClipper** (executable as `autoclipper`, `openclipper`, or `clipper`) is a production-grade, local-first video repurposing studio. Commercial AI clipping platforms charge $30–$100/month, upload your private raw footage to third-party cloud servers, and queue your renders behind hundreds of other users.
-
-AutoClipper runs entirely on your own GPU/CPU. It delivers full studio automation:
-1. **Multimodal Moment Extraction:** Discovers viral moments via audio energy spikes, scene changes, YouTube heatmap signals, and local LLM reasoning (`qwen2.5`).
-2. **Streamer Dual-Cam & Full-Canvas Framing:** Automatically separates streamer facecam from gameplay/screen recordings or fits the full 16:9 canvas with smart blurred backdrops.
-3. **In-Browser Precision Editing Drawer:** Fine-tune framing on an interactive canvas slider (Zoom 0.7x–2.5x, Pan X/Y, Split Ratio) with instant 4-second GPU re-renders.
-4. **Kinetic Karaoke Subtitles:** Frame-accurate word-by-word highlighted captions rendered using Montserrat typography in platform-safe zones.
-5. **EBU R128 Audio Polish:** Loudness normalization, speech equalization, and harsh frequency de-essing built in.
-6. **Viral Packaging:** Generates high-CTR titles, hook banners, copy-paste descriptions, and pinned comments saved in `upload_metadata.json`.
-
----
-
-## 📊 Hardware Tiers & Performance Matrix
-
-AutoClipper dynamically detects your hardware and adjusts models and encoder profiles accordingly. All throughput figures are measured on real hardware (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
-
-| Tier | Target Hardware | Whisper Model | LLM Engine | Render Engine | 60-Min VOD Processing |
-|---|---|---|---|---|---|
-| **Tier 1 (Enthusiast)** | NVIDIA RTX 4070 / 5060 Ti+ (16GB VRAM) | `large-v3` (float16) | Qwen 2.5 7B (GPU) | NVENC `h264_nvenc` | **~4.5 minutes** |
-| **Tier 2 (Mid-Range)** | NVIDIA RTX 3060 / 4060 (12GB VRAM) | `medium` (float16) | Qwen 2.5 7B (GPU) | NVENC `h264_nvenc` | **~7.2 minutes** |
-| **Tier 3 (Entry / Apple)** | GTX 1660 / RTX 3050 (6–8GB) or Apple M-Series | `small` (int8) | Qwen 2.5 1.5B (GPU) | NVENC / VideoToolbox | **~12.5 minutes** |
-| **Tier 4 (CPU Fallback)** | Intel Core i7 / AMD Ryzen 7 (16GB RAM) | `base` (int8) | Qwen 2.5 1.5B (CPU) | FFmpeg `libx264` | **~24.0 minutes** |
+```
++---------------------------+       +---------------------------+
+|     FULL CANVAS MODE      |       |    FACECAM STACK MODE     |
++---------------------------+       +---------------------------+
+|   [ Ambient Blur Top ]    |       |   [ Streamer Webcam ]     |
+|   (Hook Banner Zone)      |       |   (Top 35% of Canvas)     |
++---------------------------+       +---------------------------+
+|                           |       |                           |
+|   100% FULL SCREEN        |       |   100% FULL GAMEPLAY      |
+|   (Zero Crop, Zero Loss)  |       |   (Uncropped Action)      |
+|                           |       |                           |
++---------------------------+       +---------------------------+
+|   [ Captions Safe Zone ]  |       |   [ Captions Safe Zone ]  |
++---------------------------+       +---------------------------+
+|   [ Platform UI Space ]   |       |   [ Platform UI Space ]   |
++---------------------------+       +---------------------------+
+```
 
 ---
 
-## 🚀 Quickstart & Installation
+## Quickstart Guide
 
-### Option A: Windows Portable One-Click Launcher (Fastest)
+### Option 1: One-Click Launcher (Windows - Recommended)
 
-1. Clone or download the repository:
+1. Clone or download this repository:
    ```bash
    git clone https://github.com/anishupr47-git/Clipper.git
    cd Clipper
    ```
-2. Double-click **`launch.bat`** in the repository root.
-   - Automatically sets up a local virtual environment (`.venv`).
-   - Verifies Ollama is running and checks hardware readiness.
-   - Launches the Web Studio at `http://127.0.0.1:8000` and opens your browser.
+2. Double-click the file named `launch.bat`.
+3. The launcher will automatically set up your environment, verify your models, and open the web studio in your browser at `http://127.0.0.1:8000`.
 
 ---
 
-### Option B: Docker Containerization
+### Option 2: Docker Setup (Cross-Platform)
 
-Run AutoClipper in an isolated container with all system dependencies pre-configured:
+Run Clipper inside an isolated container with all libraries pre-installed:
 
 ```bash
-# NVIDIA GPU Accelerated (Recommended)
+# For computers with an NVIDIA Graphics Card
 docker compose up autoclipper-gpu
 
-# CPU-Only Fallback
+# For computers using standard CPU
 docker compose up autoclipper-cpu
 ```
-Open **`http://127.0.0.1:8000`** in your browser. Detailed Docker setup instructions are in [docs/DOCKER.md](docs/DOCKER.md).
+
+Once started, open `http://127.0.0.1:8000` in your web browser.
 
 ---
 
-### Option C: Developer / Manual Setup
+### Option 3: Manual Installation (Developers)
 
 ```bash
-# 1. Clone repository
+# 1. Clone the repository
 git clone https://github.com/anishupr47-git/Clipper.git
 cd Clipper
 
-# 2. Create virtual environment
+# 2. Create and activate a virtual environment
 python -m venv .venv
-.venv\Scripts\activate      # Windows
-# source .venv/bin/activate # Linux/macOS
+.venv\Scripts\activate      # On Windows
+# source .venv/bin/activate # On macOS or Linux
 
-# 3. Install in editable mode
+# 3. Install dependencies in editable mode
 pip install -e .
 
-# 4. Pull local LLM weights via Ollama
-ollama pull qwen2.5:7b-instruct-q4_K_M
+# 4. Pull the local AI model using Ollama
+ollama pull qwen2.5:14b
 
-# 5. Run pre-flight health check
-autoclipper doctor
-
-# 6. Launch Web Studio
-autoclipper serve
+# 5. Start the web application
+uvicorn autoclipper.webapp:app --host 127.0.0.1 --port 8000
 ```
 
 ---
 
-## 🖥️ Command-Line Interface (CLI)
+## Command Line Interface (CLI)
 
-Prefer the terminal or automated shell scripts? AutoClipper exposes an ergonomic, scriptable CLI under `autoclipper`, `openclipper`, or `clipper`:
+For creators who prefer automation scripts or terminal workflows, Clipper provides direct console commands:
 
 ```bash
-# Produce top 3 vertical shorts from a YouTube URL
+# Process a video link and export the top 3 vertical clips
 autoclipper run https://www.youtube.com/watch?v=rtZ1B4LiRG4 --top 3
 
-# Clip a local video file using a streamer brand kit
-autoclipper run path/to/stream_recording.mp4 --preset gaming_streamer --aspect 9:16
+# Process a local file with full canvas preservation
+autoclipper run "C:\Videos\stream.mp4" --framing full_fit --aspect 9:16
 
-# Run on CPU only without GPU requirements
-autoclipper run path/to/video.mp4 --cpu
+# Run completely on CPU without graphics card acceleration
+autoclipper run "C:\Videos\podcast.mp4" --cpu
 
-# Review and inspect rendered deliverables
-autoclipper review rtZ1B4LiRG4
-
-# Safely sweep intermediate work scratchpads (keeps finished clips)
-autoclipper clean
+# Run system diagnostic checks
+autoclipper doctor
 ```
 
 ---
 
-## 📁 Output Structure
+## Output Organization
 
-All deliverables are neatly packaged in `./output/<video_id>/`:
+All generated files are saved neatly in the `output/` folder organized by video title or ID:
 
 ```
 output/
-  rtZ1B4LiRG4/
-    clip_0.mp4               # Rendered 1080x1920 vertical clip #1
-    clip_1.mp4               # Rendered 1080x1920 vertical clip #2
-    clip_2.mp4               # Rendered 1080x1920 vertical clip #3
-    contact_sheet.jpg        # 3x3 frame preview sheet
-    report.md                # Markdown audit log with moment timestamps
-    upload_metadata.json     # Structured titles, captions, hashtags, & hooks
-  posts.csv                  # Global publishing tracking spreadsheet
+  video_identifier/
+    clip_0.mp4               # Finalized 1080x1920 vertical video clip
+    clip_0_provenance.json   # Exact framing coordinates and render audit log
+    clip_1.mp4               # Second highlight clip
+    contact_sheet.jpg        # Visual preview grid of all clips
+    report.md                # Markdown summary report with timestamps
+    upload_metadata.json     # Ready-to-copy titles, descriptions, and hashtags
 ```
 
 ---
 
-## ⚠️ Limitations & System Requirements
+## Hardware Performance Matrix
 
-- **Local Hardware Requirements:** Because AutoClipper is 100% offline, your machine performs the transcription and rendering. Minimum 16GB system RAM and 15GB free disk space are recommended.
-- **DRM Content:** AutoClipper cannot and will not download DRM-protected content (e.g. Netflix, Hulu, Disney+). It is designed for creator-owned media, YouTube, and local recordings.
-- **Whisper Subprocess Execution:** On systems with less than 6GB VRAM, use `--cpu` or Tier 3/4 profiles to prevent VRAM allocation conflicts.
+Clipper automatically adapts its processing speed based on your computer hardware:
 
----
-
-## ❓ Frequently Asked Questions (FAQ)
-
-### Does AutoClipper send any video or audio to external servers?
-**No.** Zero bytes leave your machine. AutoClipper uses locally hosted models (Faster-Whisper and Ollama Qwen) and local FFmpeg binaries. See [docs/PRIVACY.md](docs/PRIVACY.md).
-
-### How do I fix `[WinError 10061] No connection could be made`?
-This means the Ollama background service is not running. Launch the Ollama desktop app or execute `ollama serve` in a terminal. See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
-
-### Can I run AutoClipper without an NVIDIA GPU?
-**Yes.** AutoClipper features a dedicated CPU fallback mode (`--cpu` flag or `autoclipper-cpu` docker service) utilizing `libx264` and int8 quantized Whisper models.
-
-### How do I customize brand fonts, colors, and logos?
-Use the built-in **Brand Kit Presets** in Web Studio or add custom `.json` files in `data/presets/`.
+| Hardware Tier | Typical Setup | Transcription Engine | AI Logic Engine | Render Encoder | 60-Minute Video Processing Time |
+|---|---|---|---|---|---|
+| High-End | NVIDIA RTX 4070 / 4080 / 3080+ | Faster-Whisper (float16) | Qwen 2.5 14B (GPU) | NVENC Hardware Acceleration | Under 4.5 Minutes |
+| Mid-Range | NVIDIA RTX 3060 / 4060 / Apple Silicon | Faster-Whisper (float16) | Qwen 2.5 7B (GPU) | NVENC / VideoToolbox | Under 7.5 Minutes |
+| Budget GPU | GTX 1660 / RTX 3050 (6GB VRAM) | Faster-Whisper (int8) | Qwen 2.5 1.5B (GPU) | NVENC Fast Profile | Under 12.0 Minutes |
+| CPU Only | Intel Core i7 / AMD Ryzen 7 | Faster-Whisper (int8) | Qwen 2.5 1.5B (CPU) | Multi-Threaded libx264 | 20 to 25 Minutes |
 
 ---
 
-## 📚 Documentation & Reference
+## Frequently Asked Questions
 
-- **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** — Measured candidate discovery hit-rates and hardware throughput telemetry.
-- **[docs/PRIVACY.md](docs/PRIVACY.md)** — Sovereign offline privacy guarantee.
-- **[docs/COPYRIGHT.md](docs/COPYRIGHT.md)** — Fair use, attribution policies, and open-source licenses.
-- **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** — Diagnostic guide driven by `autoclipper doctor`.
-- **[docs/DOCKER.md](docs/DOCKER.md)** — Container deployment instructions.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Contributor architectural blueprint and plugin APIs.
+#### Does Clipper send any of my data to the internet?
+No. All transcription, facial analysis, text processing, and video rendering happen entirely on your computer hardware. No video, audio, or metadata ever leaves your machine.
+
+#### Can I clip videos longer than three or four hours?
+Yes. Clipper includes an automated fallback system designed for multi-hour streams. Even during long, quiet gaming sessions, it identifies the relative best moments and ensures you always receive high-quality candidate clips.
+
+#### Can I use this for podcasts and talking head videos?
+Yes. When Clipper detects two distinct alternating speakers, it switches to a duo-stack view. When it detects a single host, it uses smart tracking with dead-zone stabilization so the camera smoothly follows the speaker without jitter.
+
+#### What are the minimum system requirements?
+* Windows 10/11, macOS, or Linux.
+* 16 GB of system RAM.
+* 15 GB of free disk space.
+* An NVIDIA graphics card with at least 6 GB of VRAM is recommended for the fastest rendering speeds, but standard CPU mode is fully supported.
 
 ---
 
-## 📄 License
+## Documentation
 
-AutoClipper is licensed under the [MIT License](docs/COPYRIGHT.md).  
-- **Typography:** Montserrat Font licensed under SIL Open Font License (OFL) 1.1.  
-- **Face Detection:** OpenCV Zoo YuNet licensed under Apache 2.0.  
-- **Inference Engines:** Faster-Whisper (MIT), Ollama / Qwen 2.5 (Apache 2.0), FFmpeg (LGPL/GPL).
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - Deep dive into code architecture and pipeline stages.
+* [docs/BENCHMARKS.md](docs/BENCHMARKS.md) - Real hardware speed measurements and benchmark logs.
+* [docs/PRIVACY.md](docs/PRIVACY.md) - Sovereign local data policy.
+* [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) - Common solutions for audio and display setups.
+* [docs/PROGRESS.md](docs/PROGRESS.md) - Complete roadmap and implementation history.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](docs/COPYRIGHT.md). You are free to use, modify, and distribute it for personal and commercial content creation.
