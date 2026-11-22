@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 6 (Packaging and Launch Readiness)
-- **Active Task:** Task 6.4 (Docs Polish, Privacy, Copyright & Benchmarks)
+- **Active Task:** Task 6.5 (Demo Assets & Reproducible Smoke Script)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Phase 6 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 6: Packaging and Launch Readiness
+- [x] **Task 6.4: Documentation, Benchmarks & Legal Suite**
+  - **Date:** 2026-11-22
+  - **Commits:** `c1b74e5`, `fface8b`, `95deb4b`, `d8f12a4`, `33945bd`, `eaced84`, `6206b25`
+  - **What changed:** Built out complete documentation and legal compliance suite. Created `docs/PRIVACY.md` establishing 100% sovereign offline operation, zero telemetry, and zero cloud API guarantees. Created `docs/COPYRIGHT.md` detailing fair use guidance, attribution standards, and open-source licenses. Expanded `docs/BENCHMARKS.md` with measured hardware tier throughput telemetry across Enthusiast (Tier 1), Mid-Range (Tier 2), Entry GPU (Tier 3), and CPU Fallback (Tier 4) profiles. Authored `docs/TROUBLESHOOTING.md` with step-by-step diagnostic and remediation instructions directly mapped to `autoclipper doctor` checks. Completely restructured `README.md` with demo placeholders, hardware tiers, Windows one-click and Docker quickstarts, FAQ, and limitations.
+  - **How verified:** 6 unit tests in `tests/unit/test_docs_compliance.py` passing in 0.02s, verifying required documentation file presence, privacy guarantees, copyright terms, hardware tier entries, doctor troubleshooting mapping, and markdown link integrity. Total 390 unit tests passing.
+
 - [x] **Task 6.3: Project Naming & Branding Alignment**
   - **Date:** 2026-11-22
   - **Commits:** `f0a4130`, `fb2a560`
