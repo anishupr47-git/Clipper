@@ -4,6 +4,7 @@ Governed by PLAN.md §6.15 and EXECUTION.md Phase 1.
 """
 
 from pathlib import Path
+import time
 from typing import Any
 
 import typer
@@ -36,7 +37,7 @@ app = typer.Typer(
 console = Console()
 
 
-@app.command()
+@app.command(name="doctor")
 def doctor_cmd(
     config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
@@ -575,10 +576,6 @@ def clip_cmd(
     )
     package_clips(video_id, [clip_obj], [clip_out], cfg)
     console.print(f"[bold green]Successfully generated manual clip:[/bold green] {clip_out}")
-
-
-# Aliasing 'doctor' to doctor_cmd
-app.command(name="doctor")(doctor_cmd)
 
 
 @app.command(name="instruct")
