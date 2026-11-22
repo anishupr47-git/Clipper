@@ -226,6 +226,8 @@ def _build_filter_complex(
     zoom_intensity: str = "off",
     zoom_cues: Any = None,
     streamer_config: Any | None = None,
+    in_w: int = 1920,
+    in_h: int = 1080,
 ) -> tuple[list[str], str]:
     """Assemble FFmpeg filter_complex graph adapting to aspect ratio and overlay layers."""
     extra_inputs: list[str] = []
@@ -243,13 +245,30 @@ def _build_filter_complex(
         cx_expr = "(iw-ow)/2"
 
     if streamer_config is not None:
-        from autoclipper.streamer_framing import build_streamer_filtergraph
+        from autoclipper.streamer_framing import StreamerLayout, build_streamer_filtergraph
+        from autoclipper.framing import build_full_fit_filtergraph
 
-        base_graph = build_streamer_filtergraph(streamer_config, out_w=target_w, out_h=target_h)
-        base_graph = base_graph.rstrip()
-        if base_graph.endswith("[v]"):
-            base_graph = base_graph[:-3] + f"[{curr_label}]"
-        fc_parts.append(base_graph)
+        st_layout = getattr(streamer_config, "layout", None)
+        if st_layout in (StreamerLayout.FULL_FIT, "FULL_FIT", "full_fit"):
+            base_graph = build_full_fit_filtergraph(
+                sw=in_w,
+                sh=in_h,
+                cw=target_w,
+                ch=target_h,
+                zoom=getattr(streamer_config, "zoom", 1.0),
+                pan_x=getattr(streamer_config, "pan_x", 0.5),
+                pan_y=getattr(streamer_config, "pan_y", 0.45),
+            )
+            base_graph = base_graph.rstrip()
+            if base_graph.endswith("[out]"):
+                base_graph = base_graph[:-5] + f"[{curr_label}]"
+            fc_parts.append(base_graph)
+        else:
+            base_graph = build_streamer_filtergraph(streamer_config, in_w=in_w, in_h=in_h, out_w=target_w, out_h=target_h)
+            base_graph = base_graph.rstrip()
+            if base_graph.endswith("[v]"):
+                base_graph = base_graph[:-3] + f"[{curr_label}]"
+            fc_parts.append(base_graph)
     elif has_stacked_cta:
         cta_v_p = Path(cta_video_path).resolve()  # type: ignore[arg-type]
         extra_inputs.extend(["-stream_loop", "-1", "-i", str(cta_v_p)])
@@ -488,16 +507,19 @@ def render_clip(
     ar_cfg = ASPECT_RATIO_PRESETS.get(aspect_ratio, ASPECT_RATIO_PRESETS["9:16"])
     target_w, target_h = ar_cfg["width"], ar_cfg["height"]
 
-    # Measure exact duration from cut if not provided
-    if clip_duration is None or clip_duration <= 0:
-        probe_cap = cv2.VideoCapture(str(cut_p))
-        if probe_cap.isOpened():
+    # Probe source resolution and duration
+    in_w, in_h = 1920, 1080
+    probe_cap = cv2.VideoCapture(str(cut_p))
+    if probe_cap.isOpened():
+        in_w = int(probe_cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1920
+        in_h = int(probe_cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 1080
+        if clip_duration is None or clip_duration <= 0:
             cnt = probe_cap.get(cv2.CAP_PROP_FRAME_COUNT)
             fps_val = probe_cap.get(cv2.CAP_PROP_FPS) or 30.0
             clip_duration = cnt / fps_val if fps_val > 0 else 30.0
-            probe_cap.release()
-        else:
-            clip_duration = 30.0
+        probe_cap.release()
+    elif clip_duration is None or clip_duration <= 0:
+        clip_duration = 30.0
 
     # Isolated fonts directory for relative ASS font resolving (avoid redundant copying)
     fonts_src = cfg.resolved_assets_dir / "fonts"
@@ -554,6 +576,8 @@ def render_clip(
         crop_center_x=active_crop_cx,
         zoom_intensity=getattr(cfg, "zoom_intensity", "off"),
         streamer_config=streamer_config,
+        in_w=in_w,
+        in_h=in_h,
     )
     video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
 
