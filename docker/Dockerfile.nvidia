@@ -1,0 +1,46 @@
+# AutoClipper NVIDIA GPU Container Definition (Task 6.2)
+# Hardware accelerated with CUDA 12 and NVENC video encoding pass-through.
+
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+LABEL maintainer="Anish Upreti"
+LABEL description="AutoClipper Local AI Clipping Studio - NVIDIA CUDA/NVENC Variant"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,video \
+    AUTOCLIPPER_VIDEO_ENCODER=h264_nvenc \
+    AUTOCLIPPER_WHISPER_DEVICE=cuda \
+    AUTOCLIPPER_WHISPER_COMPUTE_TYPE=float16
+
+# Install system dependencies: Python 3, pip, ffmpeg, libass, fonts, curl
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    python3-pip \
+    python3-dev \
+    ffmpeg \
+    libass9 \
+    fonts-freefont-ttf \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy dependency specifications and project source
+COPY . /app/
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir .
+
+# Create workspace and output directories
+RUN mkdir -p /app/work /app/output /app/assets /root/.cache
+
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -f http://127.0.0.1:8000/ || exit 1
+
+ENTRYPOINT ["uvicorn", "autoclipper.webapp:app", "--host", "0.0.0.0", "--port", "8000"]
