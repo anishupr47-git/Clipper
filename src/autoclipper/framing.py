@@ -151,3 +151,114 @@ def get_framing_metadata(
         "scene_panel": [scene_x, scene_y, scene_w, scene_h],
         "backdrop": "quarter_res_blur" if clean_mode == "FULL_FIT" else "none",
     }
+
+
+def auto_select_framing(
+    sw: int,
+    sh: int,
+    channel_id: str = "",
+    detections_per_frame: list[list[tuple[float, float, float, float]]] | None = None,
+    sampled_frames: list[Any] | None = None,
+    user_override: tuple[int, int, int, int] | dict[str, Any] | None = None,
+    content_profile: str = "gaming",
+    aspect_ratio: str = "9:16",
+    pref_mode: str = "auto",
+) -> tuple[str, str, float, Any]:
+    """Catalog v3 §3 & §10: Automated framing selector.
+
+    Returns:
+        (mode, reason, confidence, facecam_rect)
+    """
+    clean_pref = pref_mode.upper().strip()
+    if clean_pref not in ("AUTO", ""):
+        return clean_pref, "user preset preference", 1.0, None
+
+    # 1. Native vertical 9:16 pass-through
+    aspect = sw / sh
+    if 0.54 <= aspect <= 0.58:
+        return "FILL", "vertical source passed through (no blur)", 1.0, None
+
+    prof = content_profile.lower().strip()
+
+    # 2. Multi-speaker check for podcasts/interviews/debates
+    if prof in ("podcast", "interview", "debate") and detections_per_frame:
+        multi_face_count = sum(1 for d in detections_per_frame if len(d) >= 2)
+        if multi_face_count / max(1, len(detections_per_frame)) >= 0.50:
+            return "DUO_STACK", "two distinct speakers in podcast/interview", 0.85, None
+
+    # 3. Check facecam locator ladder
+    from autoclipper.facecam import locate_facecam
+
+    cam_rect = locate_facecam(
+        sampled_frames=sampled_frames,
+        detections_per_frame=detections_per_frame,
+        channel_id=channel_id,
+        user_override=user_override,
+        sw=sw,
+        sh=sh,
+    )
+    if cam_rect is not None and cam_rect.confidence >= 0.70:
+        return (
+            "FACECAM_STACK",
+            f"static facecam {cam_rect.corner} ({cam_rect.method})",
+            cam_rect.confidence,
+            cam_rect,
+        )
+
+    # 4. Single talking head check for vlog/education
+    if prof in ("vlog", "education", "commentary") and detections_per_frame:
+        single_face_count = sum(1 for d in detections_per_frame if len(d) == 1)
+        if single_face_count / max(1, len(detections_per_frame)) >= 0.60:
+            large_faces = [
+                d[0] for d in detections_per_frame
+                if len(d) == 1 and (d[0][2] * d[0][3]) >= (0.06 * sw * sh)
+            ]
+            if len(large_faces) >= 3:
+                return "SMART_TRACK", "single central talking head", 0.85, None
+
+    # 5. Fallback rule: for gaming, IRL, or anything unclear, use FULL_FIT (zero crop!)
+    return "FULL_FIT", "100% full screen stream preserved (no face close-up)", 0.90, None
+
+
+def smooth_framing_modes(
+    modes: list[str],
+    fps: float = 30.0,
+    min_duration_s: float = 2.5,
+) -> list[str]:
+    """Catalog v3 §9 Problem A13: Hysteresis filter eliminating rapid framing flicker.
+
+    Merges short mode runs (< min_duration_s) into neighboring dominant mode.
+    """
+    if not modes or fps <= 0:
+        return list(modes)
+
+    min_frames = int(round(min_duration_s * fps))
+    if min_frames <= 1 or len(modes) <= min_frames:
+        return list(modes)
+
+    res = list(modes)
+    changed = True
+    while changed:
+        changed = False
+        runs: list[tuple[str, int, int]] = []
+        cur_mode = res[0]
+        cur_start = 0
+        for i in range(1, len(res)):
+            if res[i] != cur_mode:
+                runs.append((cur_mode, cur_start, i - cur_start))
+                cur_mode = res[i]
+                cur_start = i
+        runs.append((cur_mode, cur_start, len(res) - cur_start))
+
+        if len(runs) <= 1:
+            break
+
+        for idx, (m, start, length) in enumerate(runs):
+            if length < min_frames:
+                target_mode = runs[idx - 1][0] if idx > 0 else runs[idx + 1][0]
+                for j in range(start, start + length):
+                    res[j] = target_mode
+                changed = True
+                break
+
+    return res
