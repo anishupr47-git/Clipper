@@ -72,8 +72,8 @@ class LiveStreamBuffer:
         self.buffer_dir = (base_dir / stream_id).resolve()
         self.buffer_dir.mkdir(parents=True, exist_ok=True)
 
-        self.max_buffer_minutes = max(1.0, float(max_buffer_minutes))
-        self.max_disk_mb = max(100, int(max_disk_mb))
+        self.max_buffer_minutes = max(0.1, float(max_buffer_minutes))
+        self.max_disk_mb = max(1, int(max_disk_mb))
         self.chunk_duration_s = max(2.0, float(chunk_duration_s))
 
         self.chunks: list[LiveChunk] = []
