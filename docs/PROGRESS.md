@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 6 (Packaging and Launch Readiness)
-- **Active Task:** Task 6.6 (Release Process & Checksum Verification)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Phase 6 In Progress
+- **Active Task:** Gate 6 (Public-Ready Launch Review & Approval)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 In Progress
 
 ---
 
 ## Task Log
 
 ### Phase 6: Packaging and Launch Readiness
+- [x] **Task 6.6: Release Process & Checksum Verification**
+  - **Date:** 2026-11-22
+  - **Commits:** `156f5d3`, `1b96442`
+  - **What changed:** Built automated release verification and packaging pipeline in `scripts/release.py`. Implemented strict SemVer 2.0.0 validation matching project version `1.0.0-rc1`, pre-flight file and test readiness verification, Windows portable bundle packaging via `build_portable_bundle`, standardized `SHA256SUMS.txt` cryptographic digest generation, and automated `dist/RELEASE_NOTES.md` compilation.
+  - **How verified:** 5 unit tests in `tests/unit/test_release.py` passing in 0.05s, verifying semver parsing, pyproject.toml version sync, SHA-256 formatting, readiness verification, and dry-run execution. Total 398 unit tests passing.
+
 - [x] **Task 6.5: Demo Assets & Reproducible Smoke Script**
   - **Date:** 2026-11-22
   - **Commits:** `6bbd0d8`, `ab90b58`, `6eaeedf`, `3d708b5`, `b8d4909`
