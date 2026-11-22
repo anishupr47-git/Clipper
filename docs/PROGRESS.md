@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 6 (Packaging and Launch Readiness)
-- **Active Task:** Task 6.3 (Branding and CLI Alias Verification)
+- **Active Task:** Task 6.4 (Docs Polish, Privacy, Copyright & Benchmarks)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Phase 6 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 6: Packaging and Launch Readiness
+- [x] **Task 6.3: Project Naming & Branding Alignment**
+  - **Date:** 2026-11-22
+  - **Commits:** `f0a4130`, `fb2a560`
+  - **What changed:** Resolved Question 1 in `docs/QUESTIONS.md` regarding brand identity and CLI aliases. Preserved canonical brand name *AutoClipper* and registered `openclipper` and `clipper` as dual first-class console scripts in `pyproject.toml` while retaining `autoclipper` backwards compatibility. Upgraded project version specification to `1.0.0-rc1`.
+  - **How verified:** Verified script entrypoints in `pyproject.toml` and clean import compatibility. Total 384 unit tests passing.
+
 - [x] **Task 6.2: Docker Containerization (NVIDIA GPU & CPU Variants)**
   - **Date:** 2026-11-22
   - **Commits:** `7ce1fe3`, `acfd35f`, `f824569`, `298c4e0`, `67067f8`
