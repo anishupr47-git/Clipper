@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 12 (Production Verification on Kai Cenat Stream)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 11 Complete
+- **Active Task:** Framing & Fidelity Complete (All 12 Steps Delivered)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Steps 1–12 Complete (100% Green)
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 12: Production Verification on Kai Cenat Stream**
+  - **Date:** 2026-11-22
+  - **Commits:** `4660c91`
+  - **What changed:** Executed full production verification on the user-provided Kai Cenat stream clip (`ETWvry6twFA`, clip 0). Confirmed the surgical re-render engine executes verified `FULL_FIT` layout, producing exact 1080x1920 30fps CFR output with 100% uncropped 16:9 stream panel `(0, 590, 1080, 608)` centered over ambient blurred backdrop (`eq=brightness=-0.06`), with zero horizontal cropping of side streets, buildings, or vehicle HUDs.
+  - **How verified:** Verified with ffprobe and OpenCV pixel extraction on rendered stream output, confirming exact `(1920, 1080, 3)` frame geometry, `(608, 1080, 3)` uncropped scene panel, and full test suite passing with 521 tests green (0 regressions).
+
 - [x] **Framing Step 11: Audio Problems C1-C8 & End-to-End Pipeline Integration**
   - **Date:** 2026-11-22
   - **Commits:** `acd51c7`, `661e0df`, `7ca4c17`, `4a49e0f`, `f18f4d9`, `e5a81c0`
