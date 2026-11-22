@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 9 (Polish Pack)
-- **Active Task:** Task 9.4 (Local B-Roll)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Gate 8 Passed -> Phase 9 In Progress
+- **Active Task:** Phase Gate 9 (Human Sign-off & Verification)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Gate 8 Passed -> Phase Gate 9 Review
 
 ---
 
 ## Task Log
 
 ### Phase 9: Polish Pack
+- [x] **Task 9.4: Local B-Roll Library & Cutaway Planning**
+  - **Date:** 2026-11-22
+  - **Commits:** `0e8b051`, `e1ea27a`
+  - **What changed:** Built `src/autoclipper/broll.py` indexing local B-roll video assets with automatic tag derivation from filenames and optional `.json` metadata (100% local, zero cloud stock APIs). Implemented `plan_broll_insertions` matching transcript keywords to assets while strictly enforcing speaker face preservation constraints (clamping cutaways to $\le 3.0$s and maintaining a minimum 5.0s gap between cutaways so the speaker's face is never covered for long). Built `BrollPlan` with approval toggling, removal controls, and JSON export. Built `build_broll_overlay_filtergraph` generating FFmpeg overlays with `enable='between(t, start, end)'`.
+  - **How verified:** 5 unit tests in `tests/unit/test_broll.py` passing in 0.11s, verifying local asset indexing, duration clamping, spacing hysteresis, review/remove actions, JSON export, and FFmpeg overlay filter generation. Total 472 unit tests passing.
+
 - [x] **Task 9.3: Curated Limited Transitions Engine**
   - **Date:** 2026-11-22
   - **Commits:** `5a360c9`, `06e3590`
