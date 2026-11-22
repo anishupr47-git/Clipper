@@ -1,6 +1,5 @@
 import pytest
-from autoclipper.audio_polish import build_audio_polish_filters, is_dmca_muted_candidate
-from autoclipper.loudnorm import LoudnessStats
+from autoclipper.audio_polish import LoudnessStats, build_audio_polish_filters, is_dmca_muted_candidate
 
 
 def test_soft_limiter_prepended_for_screamers():
