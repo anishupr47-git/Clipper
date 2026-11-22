@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 7 (Automation at Scale)
-- **Active Task:** Task 7.4 (Topic & Transcript Deep Search Engine)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Phase 7 In Progress
+- **Active Task:** Gate 7 (Automation at Scale Verification & Approval)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 In Progress
 
 ---
 
 ## Task Log
 
 ### Phase 7: Automation at Scale
+- [x] **Task 7.4: Topic & Transcript Deep Search Engine**
+  - **Date:** 2026-11-22
+  - **Commits:** `0fa4182`, `8c14994`, `07d6ec8`, `c12e553`
+  - **What changed:** Built local BM25 keyword and topic search engine in `src/autoclipper/search.py`. Enables instant querying across transcribed sentences with term proximity and IDF scoring. Calculates centered vertical clip export windows (`clip_start_s` and `clip_end_s`) around matching topics. Wired `autoclipper search` command into `src/autoclipper/cli.py` with one-click `--clip <index>` export. Added `/api/search` GET endpoint to `src/autoclipper/webapp.py` returning structured JSON search hits.
+  - **How verified:** 5 unit tests in `tests/unit/test_search.py` passing in 0.83s, verifying alphanumeric tokenization, BM25 TF-IDF scoring and ranking, direct sentences.json file indexing, CLI options, and web API responses. Total 419 unit tests passing.
+
 - [x] **Task 7.3: Live-Stream Recording & Rolling Buffer Clipping**
   - **Date:** 2026-11-22
   - **Commits:** `2403f83`, `f2237c1`, `847dc59`, `58fb3b2`, `66c81fa`
