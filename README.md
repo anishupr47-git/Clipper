@@ -52,15 +52,10 @@ Clipper solves this entirely by running directly on your own computer. You get u
 ## Demonstration
 
 <div align="center">
-  <video src="assets/demo.mp4" poster="assets/demo_poster.jpg" controls="controls" width="85%">
-    Your browser does not support the video tag. You can view the demo video directly in the assets directory.
-  </video>
-  <p><i>Demonstration of the automated clipping workflow and precision framing engine.</i></p>
+  <img src="assets/demo.gif" alt="Clipper Full Demonstration" width="90%" />
+  <p><i>Full demonstration of Clipper automatically analyzing, framing, and generating ready-to-post clips from start to finish.</i></p>
+  <p><a href="assets/demo.mp4"><b>Watch or download the high-definition video directly (assets/demo.mp4)</b></a></p>
 </div>
-
-<p align="center">
-  <img src="assets/demo.gif" alt="Clipper Animated Preview" width="85%" />
-</p>
 
 ---
 
