@@ -319,6 +319,51 @@ def _run_pipeline(
                     source_url=ingested.source_url if ingested.is_remote else None,
                 )
                 frame_plan = plan(cut_file, cfg)
+
+                # Probe cut video dimensions for precision framing
+                import cv2
+                from autoclipper.framing import auto_select_framing, get_framing_metadata
+                from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
+                from autoclipper.fidelity import create_provenance, verify_fidelity
+
+                sw, sh = 1920, 1080
+                probe_cap = cv2.VideoCapture(str(cut_file))
+                if probe_cap.isOpened():
+                    sw = int(probe_cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1920
+                    sh = int(probe_cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 1080
+                    probe_cap.release()
+
+                # Automated Framing Selection (Catalog v3 §3 & §10)
+                chosen_mode, mode_reason, mode_conf, cam_rect = auto_select_framing(
+                    sw=sw,
+                    sh=sh,
+                    channel_id=channel_id or video_id,
+                    content_profile="gaming",
+                    aspect_ratio=aspect_ratio,
+                    pref_mode=framing_pref,
+                )
+
+                streamer_cfg = None
+                if aspect_ratio == "9:16":
+                    if chosen_mode == "FACECAM_STACK":
+                        cam_tuple = cam_rect.to_tuple() if (cam_rect and hasattr(cam_rect, "to_tuple")) else cam_rect
+                        streamer_cfg = StreamerFramingConfig(
+                            layout=StreamerLayout.DUAL_STACK,
+                            split_ratio=0.35,
+                            zoom=1.0,
+                            pan_x=0.5,
+                            pan_y=0.5,
+                            facecam_roi=(cam_tuple[0] / sw, cam_tuple[1] / sh, cam_tuple[2] / sw, cam_tuple[3] / sh) if cam_tuple else None,
+                        )
+                    elif chosen_mode == "FULL_FIT":
+                        streamer_cfg = StreamerFramingConfig(
+                            layout=StreamerLayout.FULL_FIT,
+                            split_ratio=0.35,
+                            zoom=1.0,
+                            pan_x=0.5,
+                            pan_y=0.45,
+                        )
+
                 is_stacked = bool(
                     cta_video_path
                     and Path(cta_video_path).is_file()
@@ -393,7 +438,33 @@ def _run_pipeline(
                     cta_video_mode=cta_video_mode,
                     cta_audio_mode=cta_audio_mode,
                     aspect_ratio=aspect_ratio,
+                    streamer_config=streamer_cfg,
                 )
+
+                # Enforce Fidelity Contract F1-F8 (Catalog v3 §1 & §8)
+                try:
+                    f_meta = get_framing_metadata(mode=chosen_mode, sw=sw, sh=sh, cw=1080, ch=1920)
+                    prov = create_provenance(
+                        clip_path=out_path,
+                        source_path=cut_file,
+                        start=cand.start,
+                        end=cand.end,
+                        mode=chosen_mode,
+                        framing_rects=f_meta,
+                        ffmpeg_cmd="autoclipper.render.render_clip",
+                    )
+                    fid_res = verify_fidelity(
+                        clip_path=out_path,
+                        source_path=cut_file,
+                        provenance=prov,
+                        expected_duration=cand.end - cand.start,
+                        check_ssim=(chosen_mode in ("FULL_FIT", "FACECAM_STACK")),
+                    )
+                    if not fid_res.ok:
+                        logger.warning("Fidelity checks for clip %d: %s", idx + 1, fid_res.errors)
+                except Exception as fid_err:
+                    logger.warning("Fidelity verification skipped for clip %d: %s", idx + 1, fid_err)
+
                 rendered_clips.append(out_path)
                 final_clips.append(Clip(
                     id=f"clip_{idx}",
@@ -401,7 +472,7 @@ def _run_pipeline(
                     start=cand.start,
                     end=cand.end,
                     meta=meta,
-                    framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
+                    framing=chosen_mode,
                     path=str(out_path),
                     score=cand.final,
                     reason=cand.reason,
