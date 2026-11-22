@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 7 (UI Toolbar & Interactive Controls)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 6 Complete
+- **Active Task:** Step 8 (Facecam Locator Ladder)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 7 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 7: UI Toolbar & Interactive Controls**
+  - **Date:** 2026-11-22
+  - **Commits:** `01fa871`
+  - **What changed:** Enhanced the in-browser Streamer & Precision Framing drawer in `src/autoclipper/templates/index.html`. Added Layout Strategy selector (`Full Canvas`, `Facecam Stack`, `Full Cover Fill`, `Picture-in-Picture`), Facecam Corner selection buttons (`Auto`, `TL`, `TR`, `BL`, `BR`), Backdrop selector (`Ambient Blur -6%`, `Deep Black`), Zoom controls (`0.70x` to `3.16x` with instant `[Fit]` 1.00x and `[Fill]` 3.16x buttons), Pan X and Pan Y sliders (`0%` to `100%`), "Apply to all clips" toggle, live HTML5 canvas schematic showing exact scene panel, webcam box, and caption zones, and asynchronous `⚡ Re-Render` button integrating measured execution time (`render_time_s`) and upscale warnings.
+  - **How verified:** Webapp template rendering verified with unit tests in `tests/unit/test_webapp.py`, interactive slider event execution, and API compatibility tests. Total 496 unit tests passing.
+
 - [x] **Framing Step 6: Framing JSON, Fast-Path `/api/reframe` Endpoint & Cut File Preservation**
   - **Date:** 2026-11-22
   - **Commits:** `42549d3`, `4e6b7a2`, `39b90e0`, `b418a86`
