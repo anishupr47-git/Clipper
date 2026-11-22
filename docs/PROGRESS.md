@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 8 (Smarter and Wider)
-- **Active Task:** Task 8.5 (Learning from Feedback)
-- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase 8 In Progress
+- **Active Task:** Phase Gate 8 (Human Sign-off & Verification)
+- **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase Gate 8 Review
 
 ---
 
 ## Task Log
 
 ### Phase 8: Smarter and Wider
+- [x] **Task 8.5: Learning from Accepted/Rejected Decisions**
+  - **Date:** 2026-11-22
+  - **Commits:** `5e0151e`, `1bc82c5`
+  - **What changed:** Built `src/autoclipper/feedback.py` providing local scoring weight adaptation from user feedback. Implemented `FeedbackStore` logging accept, reject, and trim interactions to JSON with instant wipe/reset and export capabilities. Implemented `FeedbackWeightLearner` training a regularized logistic model over audio/visual/text features (LLM reason, heat, energy, laughter, peaks, scene cuts, silence penalty) via gradient descent in pure numpy. Built `evaluate_shift` verifying ranking shift on held-out evaluation sets.
+  - **How verified:** 7 unit tests in `tests/unit/test_feedback.py` passing in 0.18s, verifying decision recording, disk persistence and reloads, invalid decision validation, full reset/wipe, JSON export, baseline retention under few samples, weight adaptation toward user preferences, and measurable ranking improvement on held-out test sets. Total 449 unit tests passing.
+
 - [x] **Task 8.4: Multi-Speaker Layouts & Dynamic Camera Switching**
   - **Date:** 2026-11-22
   - **Commits:** `e53e6d0`, `83fc5f6`
