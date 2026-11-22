@@ -131,21 +131,23 @@ def cleanup_after_render(
     work_dir: Path | str,
     roots: list[Path],
     keep_source: bool = True,
+    keep_cuts: bool = False,
     dry_run: bool = False,
 ) -> int:
     """Delete intermediate cuts (cut_*.mp4) and raw pixel buffers (*.raw).
 
-    Retains source media (if keep_source=True), rendered clips (clip_*.mp4),
-    and JSON envelope caches.
+    Retains cut media (if keep_cuts=True), source media (if keep_source=True),
+    rendered clips (clip_*.mp4), and JSON envelope caches.
     """
     wp = Path(work_dir).resolve()
     if not wp.exists():
         return 0
 
     freed = 0
-    # 1. Clean cut_*.mp4
-    for cut_file in wp.glob("cut_*.mp4"):
-        freed += safe_rm(cut_file, roots=roots, dry_run=dry_run)
+    # 1. Clean cut_*.mp4 if keep_cuts is False
+    if not keep_cuts:
+        for cut_file in wp.glob("cut_*.mp4"):
+            freed += safe_rm(cut_file, roots=roots, dry_run=dry_run)
 
     # 2. Clean *.raw buffers
     for raw_file in wp.glob("*.raw"):
