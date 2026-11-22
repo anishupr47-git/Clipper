@@ -288,7 +288,7 @@ def analyze_chat_spikes(
             # Virality score combining velocity and token density
             velocity = len(window_events) / window_s
             viral_ratio = viral_hits / len(window_events) if window_events else 0.0
-            composite_score = min(1.0, (velocity / 10.0) * 0.6 + viral_ratio * 0.4)
+            composite_score = min(1.0, min(1.0, velocity / 2.0) * 0.4 + viral_ratio * 0.6)
 
             if composite_score >= 0.4:
                 spikes.append({
