@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 3 (Static Filtergraph Builder)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 2 Complete
+- **Active Task:** Step 4 (Temporal Boundary Snapping)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 3 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 3: Static Filtergraph Builder (FULL_FIT, FILL) & Golden-Frame Verification**
+  - **Date:** 2026-11-22
+  - **Commits:** `1e0afdc`, `2e34e13`
+  - **What changed:** Built `src/autoclipper/framing.py` implementing verified FFmpeg filtergraphs for `FULL_FIT` (quarter-resolution ambient blur backdrop at `scale=270:480` + `boxblur=8:2` + `eq=brightness=-0.06` overlaid with uncropped 100% full screen stream at `0:590` via Lanczos scaling) and `FILL` (complete canvas cover with exact crop offsets). Implemented `get_framing_metadata` exporting framing rects and geometry.
+  - **How verified:** 5 unit tests in `tests/unit/test_framing_static.py` passing in 0.28s, including the Catalog v3 §9 Problem A1 golden-frame edge preservation test with synthetic 1920x1080 frame (Red left bar, Blue right bar rendered via real FFmpeg filtergraph to exact 1080x1920; verified left red and right blue pixels are 100% preserved inside scene panel; confirmed old center crop completely destroys both edges). Total 482 unit tests passing.
+
 - [x] **Framing Step 2: Relative Top-K Candidate Fallback & Heuristic Generation**
   - **Date:** 2026-11-22
   - **Commits:** `784abcf`, `31973ec`, `6c1f6e2`
