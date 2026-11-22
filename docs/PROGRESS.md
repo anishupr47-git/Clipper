@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 6 (Packaging and Launch Readiness)
-- **Active Task:** Task 6.5 (Demo Assets & Reproducible Smoke Script)
+- **Active Task:** Task 6.6 (Release Process & Checksum Verification)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Phase 6 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 6: Packaging and Launch Readiness
+- [x] **Task 6.5: Demo Assets & Reproducible Smoke Script**
+  - **Date:** 2026-11-22
+  - **Commits:** `6bbd0d8`, `ab90b58`, `6eaeedf`, `3d708b5`, `b8d4909`
+  - **What changed:** Authored 60-second video and GIF showcase storyboard in `docs/DEMO_STORYBOARD.md` outlining the 6-scene high-impact launch trailer. Implemented `scripts/demo.py` providing an end-to-end reproducible smoke job that generates synthetic media, kinetic ASS karaoke subtitles, and a hook banner pill, rendering a vertical 9:16 clip with full packaging in under 30 seconds without external network dependencies. Wired `autoclipper demo` subcommand into `src/autoclipper/cli.py`.
+  - **How verified:** 3 unit tests in `tests/unit/test_demo.py` passing in 0.63s, verifying storyboard scene structure, demo job file synthesis and metadata generation, and CLI options. Total 393 unit tests passing.
+
 - [x] **Task 6.4: Documentation, Benchmarks & Legal Suite**
   - **Date:** 2026-11-22
   - **Commits:** `c1b74e5`, `fface8b`, `95deb4b`, `d8f12a4`, `33945bd`, `eaced84`, `6206b25`
