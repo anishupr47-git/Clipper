@@ -19,6 +19,12 @@ from pydantic import BaseModel
 
 from autoclipper.config import Config
 from autoclipper.housekeeping import ensure_free
+from autoclipper.platforms import (
+    PlatformType,
+    detect_platform,
+    get_platform_ytdlp_opts,
+    parse_platform_error,
+)
 from autoclipper.safety import (
     CircuitBreaker,
     TokenBucket,
@@ -105,14 +111,20 @@ def ingest(
     unlisted_ok: bool = False,
     cookies_path: Path | None = None,
 ) -> Ingested:
-    """Ingest a video source from a YouTube URL or a local file."""
-    is_url = url_or_path.startswith("http://") or url_or_path.startswith("https://") or url_or_path.startswith("youtu")
+    """Ingest a video source from a supported platform URL or a local file."""
+    plat_info = detect_platform(url_or_path)
 
-    if is_url:
-        clean_url = validate_url(url_or_path)
-        # Extract 11-char ID from validated canonical URL
-        extracted_id = clean_url.split("watch?v=")[-1]
-        video_id = validate_video_id(extracted_id)
+    is_url = url_or_path.startswith("http://") or url_or_path.startswith("https://") or url_or_path.startswith("youtu") or plat_info.platform not in (PlatformType.LOCAL_FILE, PlatformType.UNSUPPORTED)
+
+    if is_url and plat_info.platform != PlatformType.LOCAL_FILE:
+        if plat_info.platform in (PlatformType.TWITCH, PlatformType.KICK, PlatformType.RUMBLE, PlatformType.X_TWITTER):
+            clean_url = plat_info.canonical_url
+            video_id = plat_info.video_id
+        else:
+            clean_url = validate_url(url_or_path)
+            # Extract 11-char ID from validated canonical URL
+            extracted_id = clean_url.split("watch?v=")[-1]
+            video_id = validate_video_id(extracted_id)
 
         work_dir = cfg.resolved_work_dir / video_id
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -149,7 +161,10 @@ def ingest(
             "no_warnings": True,
             "skip_download": True,
         }
-        if cookies_path and cookies_path.is_file():
+        if plat_info.platform in (PlatformType.TWITCH, PlatformType.KICK, PlatformType.RUMBLE, PlatformType.X_TWITTER):
+            ydl_opts.update(get_platform_ytdlp_opts(plat_info.platform, cfg, cookies_path))
+            ydl_opts["skip_download"] = True
+        elif cookies_path and cookies_path.is_file():
             ydl_opts["cookiefile"] = str(cookies_path)
 
         try:
@@ -160,6 +175,9 @@ def ingest(
             msg = str(exc)
             if is_bot_block(msg):
                 _circuit_breaker.record_failure()
+            if plat_info.platform != PlatformType.YOUTUBE:
+                friendly = parse_platform_error(exc, plat_info.platform)
+                logger.error(friendly)
             raise
 
         channel_id = str(info.get("channel_id") or "")
