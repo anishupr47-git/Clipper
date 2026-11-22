@@ -1,0 +1,92 @@
+{
+  "description": "Shared geometric test vectors for AutoClipper framing calculations.",
+  "vectors": [
+    {
+      "name": "16:9 to 9:16 contain (FULL_FIT baseline)",
+      "source": [1920, 1080],
+      "canvas": [1080, 1920],
+      "zoom": 1.0,
+      "pan_x": 0.5,
+      "pan_y": 0.45,
+      "expected_fg_rect": [0, 590, 1080, 608],
+      "expected_cover_zoom": 3.16049
+    },
+    {
+      "name": "16:9 to 9:16 cover (FILL)",
+      "source": [1920, 1080],
+      "canvas": [1080, 1920],
+      "zoom": 3.16049,
+      "pan_x": 0.5,
+      "pan_y": 0.5,
+      "expected_fg_rect": [-1167, 0, 3414, 1920],
+      "expected_cover_zoom": 3.16049
+    },
+    {
+      "name": "16:9 to 1:1 square",
+      "source": [1920, 1080],
+      "canvas": [1080, 1080],
+      "zoom": 1.0,
+      "pan_x": 0.5,
+      "pan_y": 0.5,
+      "expected_fg_rect": [0, 236, 1080, 608],
+      "expected_cover_zoom": 1.77778
+    },
+    {
+      "name": "16:9 to 4:5 vertical portrait",
+      "source": [1920, 1080],
+      "canvas": [1080, 1350],
+      "zoom": 1.0,
+      "pan_x": 0.5,
+      "pan_y": 0.5,
+      "expected_fg_rect": [0, 371, 1080, 608],
+      "expected_cover_zoom": 2.22222
+    },
+    {
+      "name": "4:3 to 9:16 contain",
+      "source": [1440, 1080],
+      "canvas": [1080, 1920],
+      "zoom": 1.0,
+      "pan_x": 0.5,
+      "pan_y": 0.5,
+      "expected_fg_rect": [0, 555, 1080, 810],
+      "expected_cover_zoom": 2.37037
+    },
+    {
+      "name": "21:9 ultrawide to 9:16 contain",
+      "source": [2560, 1080],
+      "canvas": [1080, 1920],
+      "zoom": 1.0,
+      "pan_x": 0.5,
+      "pan_y": 0.5,
+      "expected_fg_rect": [0, 732, 1080, 456],
+      "expected_cover_zoom": 4.21391
+    },
+    {
+      "name": "9:16 vertical source to 9:16 canvas pass-through",
+      "source": [1080, 1920],
+      "canvas": [1080, 1920],
+      "zoom": 1.0,
+      "pan_x": 0.5,
+      "pan_y": 0.5,
+      "expected_fg_rect": [0, 0, 1080, 1920],
+      "expected_cover_zoom": 1.0
+    }
+  ],
+  "layout_invariants": {
+    "canvas": [1080, 1920],
+    "FACECAM_STACK": {
+      "facecam_panel": [0, 0, 1080, 672],
+      "scene_panel": [0, 672, 1080, 608],
+      "caption_zone": [0, 1280, 1080, 160],
+      "platform_ui_reserve": [0, 1440, 1080, 480],
+      "sum_heights_check": 1440
+    },
+    "FULL_FIT": {
+      "backdrop_above": [0, 0, 1080, 590],
+      "scene_panel": [0, 590, 1080, 608],
+      "caption_zone": [0, 1198, 1080, 242],
+      "platform_ui_reserve": [0, 1440, 1080, 480],
+      "scene_end_y": 1198
+    }
+  }
+}
