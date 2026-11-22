@@ -707,5 +707,57 @@ def demo_cmd(
         raise typer.Exit(code=1)
 
 
+@app.command(name="watch")
+def watch_cmd(
+    folder: Path | None = typer.Argument(None, help="Directory to watch for incoming video drops"),
+    channel: list[str] | None = typer.Option(None, "--channel", "-u", help="YouTube channel or playlist URL to poll"),
+    preset: str | None = typer.Option(None, "--preset", "-p", help="Brand kit preset name to apply"),
+    interval: float = typer.Option(5.0, "--interval", "-i", help="Scan interval in seconds"),
+    concurrency: int = typer.Option(1, "--concurrency", help="Maximum concurrent rendering workers"),
+    once: bool = typer.Option(False, "--once", help="Run a single scan cycle and exit"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Watch a folder or channel for new videos and auto-process unattended via the queue."""
+    from autoclipper.watch import FolderWatcher
+
+    cfg = load_config(config)
+    if not folder and not channel:
+        console.print("[red]Error: Must specify a folder path to watch, or at least one --channel URL.[/red]")
+        raise typer.Exit(code=1)
+
+    console.print("[bold red]AutoClipper Autonomous Watch Station[/bold red]")
+    if folder:
+        console.print(f"Watching Folder:  {folder}")
+    if channel:
+        console.print(f"Watching Channels: {len(channel)} URL(s)")
+    console.print(f"Preset:           {preset or 'default'}")
+    console.print(f"Scan Interval:    {interval:.1f}s")
+    console.print(f"Concurrency:      {concurrency}")
+
+    watcher = FolderWatcher(
+        watch_folder=folder,
+        channel_urls=channel,
+        preset_name=preset,
+        scan_interval_s=interval,
+        concurrency=concurrency,
+        cfg=cfg,
+    )
+
+    if once:
+        stats = watcher.process_cycle()
+        console.print(f"[bold green]Single watch cycle complete:[/bold green] enqueued {stats['enqueued']} item(s).")
+        return
+
+    console.print("[dim]Press Ctrl+C to stop watcher station.[/dim]\n")
+    try:
+        watcher.start_background()
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Stopping watcher station...[/yellow]")
+        watcher.stop()
+        console.print("[bold green]Watcher station stopped cleanly.[/bold green]")
+
+
 if __name__ == "__main__":
     app()
