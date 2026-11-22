@@ -6,7 +6,7 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Phase 8 (Smarter and Wider)
-- **Active Task:** Task 8.4 (Multi-Speaker Layouts)
+- **Active Task:** Task 8.5 (Learning from Feedback)
 - **Gate Status:** Gate 0 Passed -> Gate 1A Passed -> Gate 1B Passed -> Gate 2 Passed -> Gate 3 Passed -> Gate 4 Passed -> Gate 5 Passed -> Gate 6 Passed -> Gate 7 Passed -> Phase 8 In Progress
 
 ---
@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ## Task Log
 
 ### Phase 8: Smarter and Wider
+- [x] **Task 8.4: Multi-Speaker Layouts & Dynamic Camera Switching**
+  - **Date:** 2026-11-22
+  - **Commits:** `e53e6d0`, `83fc5f6`
+  - **What changed:** Built `src/autoclipper/multispeaker.py` delivering framing layout planning for podcasts, debates, and multi-host broadcasts. Implemented `ACTIVE_SPEAKER_SWITCH` which dynamically cuts or crops to the talking speaker based on diarization timeline with configurable switching hysteresis (`min_switch_s`) to eliminate rapid camera flicker. Implemented `SIDE_BY_SIDE_SPLIT` generating FFmpeg dual vertical stack filtergraphs. Implemented graceful fallbacks: `FALLBACK_TRACK` for single-speaker/face, `FALLBACK_STACK` for dual faces without diarization, and `FALLBACK_BLUR` when visual signals are absent.
+  - **How verified:** 7 unit tests in `tests/unit/test_multispeaker.py` passing in 0.08s, verifying spatial face clustering (left vs right), active speaker camera switching cuts, hysteresis flicker suppression, side-by-side split selection, all three signal fallbacks, and FFmpeg filtergraph generation. Total 442 unit tests passing.
+
 - [x] **Task 8.3: Speaker Diarization Engine with Local VAD Fallback**
   - **Date:** 2026-11-22
   - **Commits:** `e9d9d61`, `ec15032`
