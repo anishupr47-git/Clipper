@@ -82,6 +82,96 @@ def fuse_and_nms(
     return selected
 
 
+def build_heuristic_candidate_fallback(
+    sentences: list[Sentence],
+    cfg: Config,
+    words: list[Word] | None = None,
+    min_clips: int = 3,
+    min_words: int = 15,
+) -> list[Candidate]:
+    """Generate high-density relative fallback candidate moments when LLM returns no moments.
+
+    Ensures streams with chill audio, long pauses, or lower absolute intensity never fail
+    with an empty result. Enforces sanity floors: word count >= min_words and min_dur.
+    """
+    if not sentences:
+        return []
+
+    min_dur = getattr(cfg, "min_dur", 20.0)
+    max_dur = getattr(cfg, "max_dur", 60.0)
+    min_gap_s = getattr(cfg, "min_gap_s", 45.0)
+
+    # 1. Slide across sentences to create valid candidate windows
+    windows: list[tuple[int, int, float, float, int, str]] = []
+    n = len(sentences)
+
+    for i in range(n):
+        s_start = sentences[i].s
+        accum_text = []
+        w_count = 0
+        for j in range(i, n):
+            s_end = sentences[j].e
+            dur = s_end - s_start
+            text_j = sentences[j].text.strip()
+            accum_text.append(text_j)
+            w_count += len(text_j.split())
+
+            if dur >= min_dur:
+                if dur <= max_dur:
+                    if w_count >= min_words:
+                        combined_text = " ".join(accum_text)
+                        windows.append((i, j, s_start, s_end, w_count, combined_text))
+                else:
+                    break
+
+    if not windows:
+        # Fallback to evenly spaced chunks across the sentence timeline
+        total_time = sentences[-1].e - sentences[0].s
+        step = max(min_dur, total_time / max(1, min_clips))
+        t = sentences[0].s
+        while t < sentences[-1].e and len(windows) < min_clips:
+            end_t = min(sentences[-1].e, t + min_dur)
+            sub_sentences = [s for s in sentences if s.s >= t and s.e <= end_t]
+            text = " ".join(s.text for s in sub_sentences)
+            w_count = len(text.split())
+            windows.append((0, 0, t, end_t, w_count, text or "Audio highlight"))
+            t += step
+
+    # 2. Score windows by speech word density
+    scored_windows: list[Candidate] = []
+    for _, _, start_s, end_s, w_count, text in windows:
+        dur = max(1.0, end_s - start_s)
+        density = w_count / dur  # words per second
+        norm_score = float(min(0.55, max(0.35, 0.35 + (density / 4.0) * 0.20)))
+        label = "Relative Best" if norm_score >= 0.40 else "Weak Highlight"
+
+        if words:
+            start_s, end_s = snap_to_word_boundaries(
+                start_s,
+                end_s,
+                words=words,
+                min_dur=min_dur,
+                max_dur=max_dur,
+            )
+
+        cand = Candidate(
+            start=start_s,
+            end=end_s,
+            text=text,
+            reason=f"[{label}] Speech density moment ({w_count} words in {dur:.0f}s).",
+            llm=norm_score,
+            heat=0.0,
+            energy=0.0,
+            heur=0.0,
+            agree=0.0,
+            final=norm_score,
+        )
+        scored_windows.append(cand)
+
+    # 3. Apply NMS to pick distinct, non-overlapping moments
+    return fuse_and_nms(scored_windows, top_k=min_clips, min_gap_s=min_gap_s, llm_only=True)
+
+
 def extract_candidates(
     sentences: list[Sentence],
     llm: OllamaLLM,
@@ -91,7 +181,7 @@ def extract_candidates(
     llm_only: bool | None = None,
     words: list[Word] | None = None,
 ) -> list[Candidate]:
-    """Prompt local LLM with sentence IDs and extract candidate moments."""
+    """Prompt local LLM with sentence IDs and extract candidate moments with relative top-K fallback."""
     if not sentences:
         return []
 
@@ -114,26 +204,41 @@ def extract_candidates(
         f"<<<TRANSCRIPT\n{transcript_block}\nTRANSCRIPT>>>\n"
     )
 
-    result = llm.generate_json(prompt, schema=REASON_FIRST_SCHEMA)
-    raw_moments = result.get("moments", [])
+    try:
+        result = llm.generate_json(prompt, schema=REASON_FIRST_SCHEMA)
+        raw_moments = result.get("moments", [])
+    except Exception as exc:
+        logger.warning("LLM candidate generation failed, using heuristic fallback: %s", exc)
+        raw_moments = []
 
-    candidates: list[Candidate] = []
+    # Parse all structurally valid moments
+    parsed_moments: list[tuple[str, int, int, float]] = []
     for m in raw_moments:
         reason = str(m.get("reason", "")).strip()
         start_id = int(m.get("start_id", -1))
         end_id = int(m.get("end_id", -1))
         score = float(m.get("score", 0.0))
 
-        # Filter low scores (< 6 on 1-10 scale)
-        if score < 6.0:
-            continue
-
         if start_id not in id_map or end_id not in id_map:
             continue
-
         if end_id < start_id:
             start_id, end_id = end_id, start_id
 
+        parsed_moments.append((reason, start_id, end_id, score))
+
+    # Relative top-K thresholding (Section 6):
+    # If any moments have score >= 6.0, keep high score moments.
+    # If all moments have score < 6.0, keep all valid moments rather than dropping to zero.
+    has_high_scores = any(score >= 6.0 for _, _, _, score in parsed_moments)
+    if has_high_scores:
+        filtered_moments = [m for m in parsed_moments if m[3] >= 6.0]
+    else:
+        # Sort descending by relative score and take top moments
+        sorted_parsed = sorted(parsed_moments, key=lambda m: m[3], reverse=True)
+        filtered_moments = sorted_parsed[:8]
+
+    candidates: list[Candidate] = []
+    for reason, start_id, end_id, score in filtered_moments:
         start_s = id_map[start_id].s
         end_s = id_map[end_id].e
 
@@ -157,6 +262,12 @@ def extract_candidates(
         # Normalize score to 0.0 - 1.0
         llm_norm = min(1.0, max(0.0, score / 10.0))
 
+        # Add quality label if relative fallback
+        labeled_reason = reason
+        if not has_high_scores:
+            label = "Relative Best" if llm_norm >= 0.40 else "Weak Highlight"
+            labeled_reason = f"[{label}] {reason}"
+
         # Calculate heatmap peak overlap if peaks are present
         heat_score = 0.0
         if heatmap_peaks:
@@ -172,7 +283,7 @@ def extract_candidates(
             start=start_s,
             end=end_s,
             text=moment_text,
-            reason=reason,
+            reason=labeled_reason,
             llm=llm_norm,
             heat=heat_score,
             energy=0.0,
@@ -180,6 +291,16 @@ def extract_candidates(
             agree=0.0,
         )
         candidates.append(candidate)
+
+    # If still no candidates found, apply heuristic sliding-window fallback
+    if not candidates:
+        logger.info("No candidates returned by LLM; applying heuristic sliding-window relative top-K fallback.")
+        candidates = build_heuristic_candidate_fallback(
+            sentences=sentences,
+            cfg=cfg,
+            words=words,
+            min_clips=3,
+        )
 
     use_llm_only = llm_only if llm_only is not None else getattr(cfg, "llm_only_scoring", False)
     return fuse_and_nms(candidates, top_k=8, min_gap_s=cfg.min_gap_s, llm_only=use_llm_only)
