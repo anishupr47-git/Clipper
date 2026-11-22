@@ -1,261 +1,150 @@
-# 🎬 AutoClipper
+# 🎬 AutoClipper (OpenClipper)
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11 | 3.12" />
   <img src="https://img.shields.io/badge/GPU-RTX%20CUDA%20%2B%20NVENC-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="NVIDIA CUDA + NVENC" />
   <img src="https://img.shields.io/badge/Cost-%240%2Fmonth%20(100%25%20Local)-00C853?style=for-the-badge" alt="$0 Cost" />
+  <img src="https://img.shields.io/badge/Privacy-100%25%20Offline-blueviolet?style=for-the-badge" alt="Offline Privacy" />
   <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License" />
   <img src="https://img.shields.io/badge/UI-Netflix%20Dark%20Mode-E50914?style=for-the-badge" alt="Netflix Theme" />
 </p>
 
 <p align="center">
-  <b>The Autonomous, 100% Local AI Video Clipping Engine.</b><br>
-  Turn long-form YouTube videos, podcasts, and streams into high-retention vertical clips for <b>YouTube Shorts</b>, <b>TikTok</b>, <b>Instagram Reels</b>, and <b>Twitter/X</b>.<br>
-  <i>Zero Cloud APIs &bull; Zero Monthly Subscriptions &bull; 100% Private &bull; Hardware NVENC Accelerated.</i>
+  <b>The Sovereign, 100% Local AI Video Clipping & Re-framing Studio.</b><br>
+  Transform long-form YouTube videos, podcasts, and Twitch streams into high-retention viral vertical clips for <b>TikTok</b>, <b>YouTube Shorts</b>, <b>Instagram Reels</b>, and <b>X</b>.<br>
+  <i>Zero Cloud APIs &bull; Zero Monthly SaaS Fees &bull; Zero Telemetry &bull; Hardware NVENC Accelerated.</i>
 </p>
+
+---
+
+## 📽️ 60-Second Demo
+
+> 🎥 **Demo Walkthrough Video Placeholder:** [Watch the 60-Second AutoClipper Demo](https://github.com/anishupr47-git/Clipper#demo)  
+> *See AutoClipper ingest a 60-minute podcast, identify the top moments, track speakers, burn kinetic karaoke captions, and render viral 9:16 vertical clips in under 4 minutes.*
+
+```
++---------------------------------------------------------------------------------+
+|                               AutoClipper Studio                                |
+|  [ Ingest VOD ] -> [ Local Whisper ASR ] -> [ Local Qwen LLM ] -> [ NVENC GPU ] |
+|                                                                                 |
+|   16:9 Landscape Video  ======>  OpenCV Face Tracking  ======>  9:16 Vertical   |
+|   + Streamer Webcam              + Kinetic ASS Captions         + Hook Banner   |
++---------------------------------------------------------------------------------+
+```
 
 ---
 
 ## ⚡ What is AutoClipper?
 
-AutoClipper is an end-to-end, production-grade video repurposing tool designed to run completely on your own machine. Unlike SaaS clippers that charge monthly subscriptions, upload your video to third-party servers, and impose arbitrary rendering queues, AutoClipper delivers studio-quality clips locally in seconds.
+**AutoClipper** (executable as `autoclipper`, `openclipper`, or `clipper`) is a production-grade, local-first video repurposing studio. Commercial AI clipping platforms charge $30–$100/month, upload your private raw footage to third-party cloud servers, and queue your renders behind hundreds of other users.
 
-### Why AutoClipper?
-
-- **100% Local & $0/month:** Powered by local Ollama (`qwen2.5:14b`), Faster-Whisper (`large-v3-turbo`), OpenCV YuNet, and FFmpeg NVENC. No OpenAI API keys, no cloud compute bills, and no telemetry.
-- **Lightning Stream Mode:** Direct extraction of YouTube timed tokens/subtitles in seconds—saving 100% of Whisper GPU transcription time when native subs exist!
-- **Surgical Section Downloads:** Uses `yt-dlp` section cutting to fetch only the exact candidate clip range (+/- 2.0s buffer) in high-compatibility AVC1/H.264 video, eliminating multi-gigabyte source video downloads.
-- **Multi-Platform Aspect Ratios:** Render in **9:16 Vertical**, **16:9 Landscape**, **1:1 Square**, or **4:5 Portrait** with platform-safe caption placement.
-- **Kinetic ASS Karaoke Subtitles:** Frame-accurate word-by-word yellow highlighted subtitles rendered with Montserrat ExtraBold typography in platform-safe zones.
-- **Smart Framing & Face Tracking:** OpenCV YuNet face detection with 7-stage zero-phase smoothing, intelligent face clustering, and auto-switching (`TRACK`, `STACK`, `BLUR`).
-- **Stacked CTA & Outro Suite:** Overlay custom call-to-actions, split-screen bottom video loops (e.g., Minecraft parkour, gameplay, or branded motion graphics), and append branded outros with crossfades.
-- **Auto Caption & Viral Metadata Generator:** Generates viral titles, attention-grabbing hook banners, copy-paste social captions (complete with emojis and spaced hashtags), pinned comments, and targeted hashtags.
-- **One-Click VRAM & Memory Reclamation:** Instant GPU memory release endpoint (`/api/clear`) that deterministically offloads LLM weights and purges CUDA cache.
-- **Dual Interfaces:** Modern Netflix-themed Web UI (`http://127.0.0.1:8000`) with live SSE progress logs and interactive clip cards, plus an ergonomic CLI (`autoclipper run`).
+AutoClipper runs entirely on your own GPU/CPU. It delivers full studio automation:
+1. **Multimodal Moment Extraction:** Discovers viral moments via audio energy spikes, scene changes, YouTube heatmap signals, and local LLM reasoning (`qwen2.5`).
+2. **Streamer Dual-Cam & Full-Canvas Framing:** Automatically separates streamer facecam from gameplay/screen recordings or fits the full 16:9 canvas with smart blurred backdrops.
+3. **In-Browser Precision Editing Drawer:** Fine-tune framing on an interactive canvas slider (Zoom 0.7x–2.5x, Pan X/Y, Split Ratio) with instant 4-second GPU re-renders.
+4. **Kinetic Karaoke Subtitles:** Frame-accurate word-by-word highlighted captions rendered using Montserrat typography in platform-safe zones.
+5. **EBU R128 Audio Polish:** Loudness normalization, speech equalization, and harsh frequency de-essing built in.
+6. **Viral Packaging:** Generates high-CTR titles, hook banners, copy-paste descriptions, and pinned comments saved in `upload_metadata.json`.
 
 ---
 
-## 🏗️ Architecture & Pipeline Flow
+## 📊 Hardware Tiers & Performance Matrix
 
-AutoClipper executes a 10-stage sequential pipeline engineered for maximum throughput and deterministic GPU memory management:
+AutoClipper dynamically detects your hardware and adjusts models and encoder profiles accordingly. All throughput figures are measured on real hardware (see [docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
 
-```mermaid
-flowchart TD
-    Start(["Input: YouTube URL or Local MP4"]) --> HK0["0. Pre-Flight Disk Sweep & Retention Purge"]
-    HK0 --> Ingest["1. Ingest & Heatmap Signal Extraction\n(yt-dlp metadata + engagement peaks)"]
-    
-    Ingest --> SubsCheck{"Native Timed Subs Available?"}
-    SubsCheck -- Yes (Lightning Mode) --> DirectSubs["2a. Parse YouTube Timed Tokens\n(0s Whisper execution time)"]
-    SubsCheck -- No --> WhisperASR["2b. Isolated Faster-Whisper ASR\n(Dedicated child process -> 100% VRAM release)"]
-    
-    DirectSubs --> TextIndex["3. Text Index & Sentence Chunking"]
-    WhisperASR --> TextIndex
-    
-    TextIndex --> LLMExtract["4. Local LLM Moment Extraction (Ollama Qwen2.5-14B)\n(Reason-first candidate identification)"]
-    LLMExtract --> FeatureFusion["5. Multi-Modal Signal Fusion\n(Audio RMS Energy + Heatmap Peaks + Heuristic Bonuses)"]
-    FeatureFusion --> LLMRerank["6. Listwise Judge Reranking & 8-Style Hook Synthesis\n(Deterministic llm.unload() before NVENC)"]
-    
-    LLMRerank --> SurgicalCut["7. Surgical Section Cut & Transcode\n(yt-dlp range download or FFmpeg keyframe cut)"]
-    SurgicalCut --> Tracking["8. OpenCV YuNet Face Detection\n(6 fps sampling + 7-stage Savitzky-Golay/EMA smoothing)"]
-    Tracking --> SubtitleGen["9. Dynamic ASS Subtitle & Hook Pill Generation\n(Adaptive safe zones for 9:16, 16:9, 1:1, 4:5)"]
-    
-    SubtitleGen --> NVENC["10. High-Speed NVENC Composition & EBU R128 Audio Normalization\n(Crop/Stack/Blur + Captions + Pill + Bottom CTA + Outro)"]
-    NVENC --> Package["11. Packaging & Automated Metadata\n(upload_metadata.json + contact_sheet.jpg + report.md + posts.csv)"]
-    Package --> Complete(["Upload-Ready Clips Delivered"])
-```
+| Tier | Target Hardware | Whisper Model | LLM Engine | Render Engine | 60-Min VOD Processing |
+|---|---|---|---|---|---|
+| **Tier 1 (Enthusiast)** | NVIDIA RTX 4070 / 5060 Ti+ (16GB VRAM) | `large-v3` (float16) | Qwen 2.5 7B (GPU) | NVENC `h264_nvenc` | **~4.5 minutes** |
+| **Tier 2 (Mid-Range)** | NVIDIA RTX 3060 / 4060 (12GB VRAM) | `medium` (float16) | Qwen 2.5 7B (GPU) | NVENC `h264_nvenc` | **~7.2 minutes** |
+| **Tier 3 (Entry / Apple)** | GTX 1660 / RTX 3050 (6–8GB) or Apple M-Series | `small` (int8) | Qwen 2.5 1.5B (GPU) | NVENC / VideoToolbox | **~12.5 minutes** |
+| **Tier 4 (CPU Fallback)** | Intel Core i7 / AMD Ryzen 7 (16GB RAM) | `base` (int8) | Qwen 2.5 1.5B (CPU) | FFmpeg `libx264` | **~24.0 minutes** |
 
 ---
 
-## 🌟 Key Features
+## 🚀 Quickstart & Installation
 
-### 1. Multi-Platform Aspect Ratios
-AutoClipper seamlessly adapts to any content platform:
-- **`9:16` Vertical (1080x1920):** TikTok, YouTube Shorts, Instagram Reels.
-- **`16:9` Landscape (1920x1080):** YouTube standard, Desktop, Twitter/X.
-- **`1:1` Square (1080x1080):** Instagram Feed, LinkedIn, Facebook.
-- **`4:5` Portrait (1080x1350):** Instagram Feed, Facebook portrait.
+### Option A: Windows Portable One-Click Launcher (Fastest)
 
-All subtitle styling, font sizes, vertical margins, and face tracking windows automatically adjust per aspect ratio to maintain platform safe zones (avoiding username overlays, like/comment buttons, and title bars).
-
-### 2. Kinetic Karaoke Subtitles & Hook Pill
-- **Word-by-Word Highlight:** High-retention yellow highlight animation generated directly into `.ass` subtitle streams.
-- **Top Hook Banner Pill:** Pillow-rendered rounded pill banner with auto-shrinking text to keep the hook visible for the opening 3 seconds.
-- **Custom Fonts:** Clean Montserrat ExtraBold typography rendered with drop-shadows and outline strokes for 100% readability against any background.
-
-### 3. Stacked CTA & Outro Suite
-- **Split-Screen Bottom CTA Video:** Stack a custom video loop (e.g. mobile gameplay or background clip) below the primary speaker with custom split heights.
-- **Text CTA Overlay:** Display a targeted call-to-action banner during the final seconds of the clip.
-- **Automatic Outro Appending:** Seamlessly splice a branded outro `.mp4` onto the end of each rendered clip with standardized audio sample rates and video resolutions.
-
-### 4. 100% Automated Copy-Paste Social Metadata
-Every generated clip is accompanied by an upload package ready for publishing:
-- **Viral Title:** Optimized for high click-through rates.
-- **Hook Headline:** Punchy ALL-CAPS hook banner.
-- **Copy-Paste Caption:** Pre-formatted description with line breaks, call-to-action, and spaced hashtags.
-- **Pinned Comment:** Conversation-starting prompt designed to trigger algorithmic comment replies.
-- **Targeted Hashtags:** Niche, high-traffic tags matched to the clip content.
-
-### 5. One-Click VRAM & Memory Reclamation
-Video rendering and LLM reasoning both demand GPU memory. AutoClipper eliminates Out-Of-Memory (OOM) errors through:
-- **Deterministic VRAM Sequencing:** Ollama models are explicitly unloaded (`keep_alive: 0`) before NVENC rendering starts.
-- **Process-Isolated Whisper:** Faster-Whisper runs inside an isolated subprocess, ensuring complete GPU reclamation upon exit.
-- **Web UI Clear Button (`/api/clear`):** Instantly purge lingering GPU weights and invoke Python/CUDA garbage collection with a single click.
+1. Clone or download the repository:
+   ```bash
+   git clone https://github.com/anishupr47-git/Clipper.git
+   cd Clipper
+   ```
+2. Double-click **`launch.bat`** in the repository root.
+   - Automatically sets up a local virtual environment (`.venv`).
+   - Verifies Ollama is running and checks hardware readiness.
+   - Launches the Web Studio at `http://127.0.0.1:8000` and opens your browser.
 
 ---
 
-## 🚀 Installation & Setup
+### Option B: Docker Containerization
 
-### Prerequisites
-
-| Component | Minimum Version | Description |
-|---|---|---|
-| **Operating System** | Windows 10/11 or Linux | Tested thoroughly on Windows 11 |
-| **Python** | 3.11 or 3.12 | Recommended via `uv` or standard venv |
-| **GPU** | NVIDIA RTX (6 GB+ VRAM) | CUDA Compute Capability $\ge 7.5$ with NVENC |
-| **FFmpeg** | FFmpeg 7+ with NVENC | `ffmpeg` and `ffprobe` accessible on system `PATH` |
-| **Ollama** | Latest | Running locally with `qwen2.5:14b` model |
-| **Deno** | Latest (optional) | Recommended by yt-dlp for JS challenge solving |
-
-### 1. Clone the Repository
+Run AutoClipper in an isolated container with all system dependencies pre-configured:
 
 ```bash
+# NVIDIA GPU Accelerated (Recommended)
+docker compose up autoclipper-gpu
+
+# CPU-Only Fallback
+docker compose up autoclipper-cpu
+```
+Open **`http://127.0.0.1:8000`** in your browser. Detailed Docker setup instructions are in [docs/DOCKER.md](docs/DOCKER.md).
+
+---
+
+### Option C: Developer / Manual Setup
+
+```bash
+# 1. Clone repository
 git clone https://github.com/anishupr47-git/Clipper.git
 cd Clipper
-```
 
-### 2. Set Up Virtual Environment
-
-Using `uv` (recommended for blazing fast dependency resolution):
-```bash
-# Install uv if not already present
-pip install uv
-
-# Create and sync virtual environment
-uv venv .venv
-.venv\Scripts\activate      # Windows
-# source .venv/bin/activate # Linux/macOS
-
-uv pip install -e .
-```
-
-Or using standard `pip`:
-```bash
+# 2. Create virtual environment
 python -m venv .venv
 .venv\Scripts\activate      # Windows
 # source .venv/bin/activate # Linux/macOS
 
+# 3. Install in editable mode
 pip install -e .
-```
 
-### 3. Install Ollama & Pull the Model
+# 4. Pull local LLM weights via Ollama
+ollama pull qwen2.5:7b-instruct-q4_K_M
 
-Download Ollama from [ollama.ai](https://ollama.ai) and start the server:
-```bash
-ollama pull qwen2.5:14b
-```
-
-### 4. Verify Environment (Pre-Flight Doctor)
-
-Run the built-in diagnostic tool to ensure CUDA, NVENC, FFmpeg, Ollama, and font assets are configured correctly:
-
-```bash
+# 5. Run pre-flight health check
 autoclipper doctor
-```
 
-Output:
-```
-✓ Config: config.yaml loaded cleanly
-✓ CUDA: NVIDIA GeForce RTX GPU detected
-✓ NVENC: h264_nvenc encoder operational
-✓ FFmpeg: Version 7.1 detected
-✓ Ollama: qwen2.5:14b model loaded and responding
-✓ Assets: Montserrat ExtraBold font verified
-✓ All diagnostics passed! AutoClipper is ready to clip.
-```
-
----
-
-## 🖥️ Usage
-
-AutoClipper provides two flexible ways to work: a **Modern Web Application** and a **Scriptable CLI**.
-
-### 1. Modern Web Application (Recommended)
-
-Launch the Netflix-styled dark mode dashboard:
-
-```bash
+# 6. Launch Web Studio
 autoclipper serve
 ```
 
-Then open your browser to **[http://127.0.0.1:8000](http://127.0.0.1:8000)**.
-
-#### Features:
-- **One-Click URL Processing:** Paste any YouTube URL or local video path.
-- **Aspect Ratio Selector:** Toggle between 9:16, 16:9, 1:1, or 4:5.
-- **Custom Bottom Video & Outro:** Select secondary gameplay video or outro clip with a click.
-- **Live SSE Event Log:** Real-time visual progress stream showing Ingest, ASR, LLM Reasoning, Tracking, and NVENC rendering.
-- **Dynamic In-Browser Players:** Preview generated clips directly in the browser with audio and custom playback speeds.
-- **One-Click Metadata Copy:** Copy viral title, description, or hashtags directly to your clipboard.
-- **One-Click Clear:** Instantly release GPU VRAM and reset pipeline memory.
-
 ---
 
-### 2. Command Line Interface (CLI)
+## 🖥️ Command-Line Interface (CLI)
 
-The CLI offers complete programmatic control for automations and terminal workflows:
+Prefer the terminal or automated shell scripts? AutoClipper exposes an ergonomic, scriptable CLI under `autoclipper`, `openclipper`, or `clipper`:
 
-#### Basic Run (Top 3 Shorts in 9:16 Vertical)
 ```bash
+# Produce top 3 vertical shorts from a YouTube URL
 autoclipper run https://www.youtube.com/watch?v=rtZ1B4LiRG4 --top 3
-```
 
-#### Multi-Aspect Ratio Selection
-```bash
-# Landscape (16:9) for YouTube Longform or Twitter
-autoclipper run https://www.youtube.com/watch?v=rtZ1B4LiRG4 --aspect 16:9
+# Clip a local video file using a streamer brand kit
+autoclipper run path/to/stream_recording.mp4 --preset gaming_streamer --aspect 9:16
 
-# Square (1:1) for Instagram Feed or LinkedIn
-autoclipper run https://www.youtube.com/watch?v=rtZ1B4LiRG4 --aspect 1:1
+# Run on CPU only without GPU requirements
+autoclipper run path/to/video.mp4 --cpu
 
-# Portrait (4:5) for Facebook / Instagram Feeds
-autoclipper run https://www.youtube.com/watch?v=rtZ1B4LiRG4 --aspect 4:5
-```
-
-#### Custom Call-to-Action & Outro
-```bash
-autoclipper run https://www.youtube.com/watch?v=rtZ1B4LiRG4 \
-  --top 2 \
-  --aspect 9:16 \
-  --cta-text "Follow @MyChannel for daily clips!" \
-  --cta-video path/to/bottom_gameplay.mp4
-```
-
-#### Review & Inspector Mode
-Inspect generated clips, review metadata, and verify output files:
-```bash
+# Review and inspect rendered deliverables
 autoclipper review rtZ1B4LiRG4
-```
 
-#### Mark Video as Published
-Starts the 48-hour retention grace buffer before workspace cleanup:
-```bash
-autoclipper posted rtZ1B4LiRG4
-```
-
-#### Disk Storage Sweep & Telemetry
-```bash
-# Check free headroom and telemetry
-autoclipper stats
-
-# Clean workspace storage enforce minimum 15 GB free space
+# Safely sweep intermediate work scratchpads (keeps finished clips)
 autoclipper clean
 ```
 
 ---
 
-## 📦 Output Structure
+## 📁 Output Structure
 
-When a job completes, all deliverables are packaged into `output/<video_id>/`:
+All deliverables are neatly packaged in `./output/<video_id>/`:
 
 ```
 output/
@@ -269,87 +158,46 @@ output/
   posts.csv                  # Global publishing tracking spreadsheet
 ```
 
-### Sample `upload_metadata.json`
+---
 
-```json
-[
-  {
-    "clip_id": "clip_0",
-    "title": "Why Isn't This In House Rules?",
-    "caption": "Why Isn't This In House Rules?\n\nWait until you see this... Drop your thoughts in the comments! 👇\n#HouseRulesBattle #ResidentRant #PrisonHumor",
-    "description": "Why Isn't This In House Rules?\n\nSource: Gamer's Little Playground\n\n#HouseRulesBattle #ResidentRant #PrisonHumor",
-    "hook": "WHY NOT IN HOUSE RULES",
-    "pinned_comment": "Is this really a rule or just a rant?",
-    "hashtags": [
-      "#HouseRulesBattle",
-      "#ResidentRant",
-      "#PrisonHumor"
-    ],
-    "start": 295.7,
-    "end": 335.8,
-    "framing": "TRACK"
-  }
-]
-```
+## ⚠️ Limitations & System Requirements
+
+- **Local Hardware Requirements:** Because AutoClipper is 100% offline, your machine performs the transcription and rendering. Minimum 16GB system RAM and 15GB free disk space are recommended.
+- **DRM Content:** AutoClipper cannot and will not download DRM-protected content (e.g. Netflix, Hulu, Disney+). It is designed for creator-owned media, YouTube, and local recordings.
+- **Whisper Subprocess Execution:** On systems with less than 6GB VRAM, use `--cpu` or Tier 3/4 profiles to prevent VRAM allocation conflicts.
 
 ---
 
-## ⚙️ Configuration (`config.yaml`)
+## ❓ Frequently Asked Questions (FAQ)
 
-All pipeline behaviors can be customized via `config.yaml` or environment variable overrides:
+### Does AutoClipper send any video or audio to external servers?
+**No.** Zero bytes leave your machine. AutoClipper uses locally hosted models (Faster-Whisper and Ollama Qwen) and local FFmpeg binaries. See [docs/PRIVACY.md](docs/PRIVACY.md).
 
-```yaml
-# LLM Engine
-model: "qwen2.5:14b"
-num_ctx: 16384
-ollama_url: "http://127.0.0.1:11434"
+### How do I fix `[WinError 10061] No connection could be made`?
+This means the Ollama background service is not running. Launch the Ollama desktop app or execute `ollama serve` in a terminal. See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-# Subtitle Styling
-caption_font: "Montserrat ExtraBold"
-caption_size: 42
-caption_color: "&H00FFFFFF"     # White primary text
-caption_highlight: "&H0000FFFF" # Vibrant yellow highlight
+### Can I run AutoClipper without an NVIDIA GPU?
+**Yes.** AutoClipper features a dedicated CPU fallback mode (`--cpu` flag or `autoclipper-cpu` docker service) utilizing `libx264` and int8 quantized Whisper models.
 
-# Video Rendering
-crf: 18
-preset: "p5"                    # NVENC high quality preset
-min_free_gb: 15.0               # Minimum SSD free space headroom
-posted_grace_hours: 48.0        # Grace buffer before posted clips can be purged
-keep_source: true               # Retain source video for rapid instant reruns
-```
+### How do I customize brand fonts, colors, and logos?
+Use the built-in **Brand Kit Presets** in Web Studio or add custom `.json` files in `data/presets/`.
 
 ---
 
-## 🧪 Testing & Verification
+## 📚 Documentation & Reference
 
-AutoClipper maintains a comprehensive test suite covering all modules, CLI commands, rendering pipelines, and web endpoints:
-
-```bash
-# Run all unit tests
-pytest tests/unit
-
-# Run specific subsystem tests
-pytest tests/unit/test_render.py
-pytest tests/unit/test_webapp.py
-pytest tests/unit/test_cli.py
-pytest tests/unit/test_review.py
-```
-
-**Test Status:** `174 passed, 2 skipped` (100% green).
-
----
-
-## 🛡️ Privacy, Safety & Copyright
-
-1. **Zero External Calls:** Video bytes and transcription data never leave your computer.
-2. **Deterministic VRAM Safety:** GPU resources are isolated and released deterministically, preventing out-of-memory lockups.
-3. **Creator Attribution:** Always credit original content creators. AutoClipper automatically formats source channel attribution lines directly in all generated metadata and captions.
+- **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** — Measured candidate discovery hit-rates and hardware throughput telemetry.
+- **[docs/PRIVACY.md](docs/PRIVACY.md)** — Sovereign offline privacy guarantee.
+- **[docs/COPYRIGHT.md](docs/COPYRIGHT.md)** — Fair use, attribution policies, and open-source licenses.
+- **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** — Diagnostic guide driven by `autoclipper doctor`.
+- **[docs/DOCKER.md](docs/DOCKER.md)** — Container deployment instructions.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Contributor architectural blueprint and plugin APIs.
 
 ---
 
 ## 📄 License
 
-Licensed under the [MIT License](LICENSE).  
-- Typography: Montserrat Font licensed under the [SIL Open Font License](http://scripts.sil.org/OFL).  
-- Face Detection: OpenCV Zoo YuNet licensed under Apache 2.0.  
-- Models: Ollama & Qwen 2.5 licensed under Apache 2.0; Faster-Whisper licensed under MIT.
+AutoClipper is licensed under the [MIT License](LICENSE).  
+- **Typography:** Montserrat Font licensed under SIL Open Font License (OFL) 1.1.  
+- **Face Detection:** OpenCV Zoo YuNet licensed under Apache 2.0.  
+- **Inference Engines:** Faster-Whisper (MIT), Ollama / Qwen 2.5 (Apache 2.0), FFmpeg (LGPL/GPL).
