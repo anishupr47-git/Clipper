@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 11 (Audio Problem C1-C8 & End-to-End Pipeline Integration)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 10 Complete
+- **Active Task:** Step 12 (Production Verification on Kai Cenat Stream)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 11 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 11: Audio Problems C1-C8 & End-to-End Pipeline Integration**
+  - **Date:** 2026-11-22
+  - **Commits:** `acd51c7`, `661e0df`, `7ca4c17`, `4a49e0f`, `f18f4d9`, `e5a81c0`
+  - **What changed:** Built audio problem protections in `src/autoclipper/audio_polish.py`: soft limiter (`alimiter=limit=-1.5dB:attack=5:release=50`) before loudnorm protecting against streamer screaming / mic clipping (Problem C3), and `is_dmca_muted_candidate` filtering out candidate moments overlapping >30% with continuous silence intervals >=6s caused by VOD muting (Problem C6). Integrated Catalog v3 verified `FULL_FIT` quarter-resolution blur filtergraph into `render_clip` in `src/autoclipper/render.py`. Wired `auto_select_framing`, `StreamerFramingConfig` (`FULL_FIT` / `DUAL_STACK`), `create_provenance`, and `verify_fidelity` into `_run_pipeline` in `src/autoclipper/webapp.py`, guaranteeing streams are never center-cropped by mistake and full 16:9 canvas is preserved uncropped.
+  - **How verified:** 4 unit tests in `tests/unit/test_audio_catalog.py`, 7 unit tests in `tests/unit/test_audio_polish.py`, 9 unit tests in `tests/unit/test_render.py`, and 1 integration test in `tests/unit/test_pipeline_framing_integration.py` passing in 8.23s, confirming automated selector routing, non-cropped layout execution, provenance recording, and fidelity verification. Total 521 unit tests passing.
+
 - [x] **Framing Step 10: AUTO Framing Selector, Content Profiles & Hysteresis Smoothing**
   - **Date:** 2026-11-22
   - **Commits:** `a98b51c`, `c5ba315`
