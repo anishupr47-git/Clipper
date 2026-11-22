@@ -6,14 +6,20 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 
 ## Current Status
 - **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Step 5 (Fidelity Verifier)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 4 Complete
+- **Active Task:** Step 6 (Framing JSON & Fast Reframe Endpoint)
+- **Gate Status:** Gate 9 Review -> Framing & Fidelity Step 5 Complete
 
 ---
 
 ## Task Log
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
+- [x] **Framing Step 5: Fidelity Verifier (F1-F8) & Provenance Generator**
+  - **Date:** 2026-11-22
+  - **Commits:** `11de4ce`, `074d999`
+  - **What changed:** Built `src/autoclipper/fidelity.py` providing end-to-end verification of the fidelity contract (F1-F8). Implemented `measure_spatial_ssim` computing 5-frame SSIM between output scene panel and source (threshold $\ge 0.97$), `check_temporal_accuracy` (duration & frame count within $\pm 1$ frame), `check_av_sync` (audio and video start & end within 40ms), `check_overlay_rule` (strictly forbidding captions/banners from intersecting the scene panel), and `create_provenance` saving `provenance.json` with source SHA-256 and framing parameters. Built `verify_fidelity` gating final clip delivery.
+  - **How verified:** 3 unit tests in `tests/unit/test_fidelity.py` passing in 1.19s, verifying overlay safety invariants, provenance creation, and real FFmpeg test confirming valid FULL_FIT renders achieve SSIM $\ge 0.97$ while known-bad center-crop renders are strictly rejected with SSIM $< 0.90$. Total 492 unit tests passing.
+
 - [x] **Framing Step 4: Temporal Boundary Snapping, CFR Timing & Frame Accuracy**
   - **Date:** 2026-11-22
   - **Commits:** `72bb6db`, `a3d8c1d`
