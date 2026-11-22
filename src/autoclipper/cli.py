@@ -756,5 +756,38 @@ def watch_cmd(
         console.print("[bold green]Watcher station stopped cleanly.[/bold green]")
 
 
+@app.command(name="live")
+def live_cmd(
+    stream_url: str = typer.Argument(..., help="Live stream URL (YouTube Live, Twitch, Kick)"),
+    buffer_minutes: float = typer.Option(30.0, "--buffer-minutes", "-b", help="Rolling retention buffer window in minutes"),
+    max_disk_mb: int = typer.Option(4000, "--max-disk-mb", help="Maximum disk space limit in MB"),
+    aspect_ratio: str = typer.Option("9:16", "--aspect", "-a", help="Aspect ratio for exported clips"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """[EXPERIMENTAL] Record live stream to rolling buffer and drop instant clip markers."""
+    from autoclipper.live import LiveStreamBuffer
+    from autoclipper.platforms import detect_platform
+
+    cfg = load_config(config)
+    plat = detect_platform(stream_url)
+    stream_id = plat.video_id if plat.video_id != "unsupported" else f"live_{int(time.time())}"
+
+    console.print("\n[bold yellow]⚠️  [EXPERIMENTAL] Live Stream Rolling Buffer Clipping Engine[/bold yellow]")
+    console.print(f"Target Stream:     {stream_url} ({plat.platform.value})")
+    console.print(f"Rolling Window:    {buffer_minutes:.1f} minutes")
+    console.print(f"Hard Disk Ceiling: {max_disk_mb} MB")
+    console.print(f"Target Aspect:     {aspect_ratio}")
+    console.print("[dim]Press Ctrl+C to terminate live recording.[/dim]\n")
+
+    buf = LiveStreamBuffer(
+        stream_id=stream_id,
+        max_buffer_minutes=buffer_minutes,
+        max_disk_mb=max_disk_mb,
+    )
+
+    console.print(f"[bold green]Live buffer active at:[/bold green] {buf.buffer_dir}")
+    console.print("[dim]Use POST /api/live/mark to trigger instant highlight clips.[/dim]")
+
+
 if __name__ == "__main__":
     app()
