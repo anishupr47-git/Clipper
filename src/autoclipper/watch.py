@@ -181,8 +181,8 @@ class FolderWatcher:
         self.watch_folder = Path(watch_folder).resolve() if watch_folder else None
         self.channel_urls = list(channel_urls or [])
         self.preset_name = preset_name
-        self.scan_interval_s = max(1.0, float(scan_interval_s))
-        self.min_file_age_s = max(0.5, float(min_file_age_s))
+        self.scan_interval_s = max(0.1, float(scan_interval_s))
+        self.min_file_age_s = max(0.0, float(min_file_age_s))
         self.concurrency = max(1, int(concurrency))
         self.completed_folder = (
             Path(completed_folder).resolve() if completed_folder else None
@@ -275,12 +275,18 @@ class FolderWatcher:
 
         enqueued_count = 0
 
+        import uuid
+
         # 1. Scan folder
         new_files = self.scan_folder()
         for f in new_files:
             h, stype = compute_source_hash(f)
-            jid = self.queue.enqueue(
+            jid = str(uuid.uuid4())[:8]
+            self.queue.enqueue(
+                job_id=jid,
                 source=str(f),
+                config=self.cfg,
+                video_id=f.stem,
                 preset_name=self.preset_name,
             )
             self.dedup.record_enqueued(
@@ -297,8 +303,12 @@ class FolderWatcher:
         new_urls = self.scan_channels()
         for u in new_urls:
             h, stype = compute_source_hash(u)
-            jid = self.queue.enqueue(
+            jid = str(uuid.uuid4())[:8]
+            self.queue.enqueue(
+                job_id=jid,
                 source=u,
+                config=self.cfg,
+                video_id=u[-11:],
                 preset_name=self.preset_name,
             )
             self.dedup.record_enqueued(
