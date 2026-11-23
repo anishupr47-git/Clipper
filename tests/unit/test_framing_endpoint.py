@@ -1,14 +1,28 @@
+import shutil
 from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from autoclipper.config import load_config
 from autoclipper.webapp import app
 
 client = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def cleanup_test_framing_artifacts():
+    cfg = load_config()
+    for vid in ("testvid1234", "testviddefault"):
+        shutil.rmtree(cfg.resolved_output_dir / vid, ignore_errors=True)
+        shutil.rmtree(cfg.resolved_work_dir / vid, ignore_errors=True)
+    yield
+    for vid in ("testvid1234", "testviddefault"):
+        shutil.rmtree(cfg.resolved_output_dir / vid, ignore_errors=True)
+        shutil.rmtree(cfg.resolved_work_dir / vid, ignore_errors=True)
+
+
 def test_get_framing_default():
-    res = client.get("/api/clips/testvid1234/0/framing")
+    res = client.get("/api/clips/testviddefault/0/framing")
     assert res.status_code == 200
     data = res.json()
     assert data["ok"] is True
