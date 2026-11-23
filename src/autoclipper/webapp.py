@@ -1605,3 +1605,191 @@ async def api_batch_enqueue(payload: dict[str, Any]) -> JSONResponse:
         "count": len(job_ids),
         "items": items,
     })
+
+
+# ==============================================================================
+# Phase 10: Multi-Platform Publishing & Scheduling Endpoints
+# ==============================================================================
+
+
+@app.get("/api/publish/credentials")
+async def api_publish_credentials_status() -> JSONResponse:
+    """Return status of configured API credentials without leaking tokens."""
+    from autoclipper.api_publishers import CredentialsManager
+
+    mgr = CredentialsManager()
+    return JSONResponse({
+        "youtube": bool(mgr.get_credential("YOUTUBE_ACCESS_TOKEN")),
+        "tiktok": bool(mgr.get_credential("TIKTOK_ACCESS_TOKEN")),
+        "instagram": bool(mgr.get_credential("INSTAGRAM_ACCESS_TOKEN") and mgr.get_credential("INSTAGRAM_ACCOUNT_ID")),
+        "x": bool(mgr.get_credential("X_BEARER_TOKEN")),
+    })
+
+
+@app.post("/api/publish/credentials")
+async def api_publish_credentials_set(payload: dict[str, str]) -> JSONResponse:
+    """Store local API credentials in data/credentials.json securely."""
+    from autoclipper.api_publishers import CredentialsManager
+
+    mgr = CredentialsManager()
+    allowed_keys = {
+        "YOUTUBE_ACCESS_TOKEN",
+        "TIKTOK_ACCESS_TOKEN",
+        "INSTAGRAM_ACCESS_TOKEN",
+        "INSTAGRAM_ACCOUNT_ID",
+        "X_BEARER_TOKEN",
+    }
+    updates = {k: v.strip() for k, v in payload.items() if k in allowed_keys and v.strip()}
+    if updates:
+        mgr.set_credentials(updates)
+    return JSONResponse({"ok": True, "updated": list(updates.keys())})
+
+
+@app.post("/api/publish/pack/{video_id}/{idx}")
+async def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
+    """Generate 100% free offline Quick Post Pack (captions, tags, web intent links, safe zones)."""
+    from autoclipper.models import Meta
+    from autoclipper.publisher import create_quick_post_pack
+
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    clip_path = out_dir / f"clip_{idx}.mp4"
+    if not clip_path.is_file():
+        raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
+
+    meta_path = out_dir / "upload_metadata.json"
+    meta = None
+    if meta_path.is_file():
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta_dict = json.load(f)
+            clips_meta = meta_dict.get("clips", [])
+            if idx < len(clips_meta):
+                c_info = clips_meta[idx]
+                meta = Meta(
+                    title=c_info.get("title", f"Clip #{idx + 1}"),
+                    hook=c_info.get("hook", ""),
+                    pinned_comment=c_info.get("pinned_comment", ""),
+                    hashtags=c_info.get("hashtags", []),
+                    caption=c_info.get("caption", c_info.get("title", "")),
+                )
+        except Exception as e:
+            logger.warning("Could not read upload_metadata.json for pack: %s", e)
+
+    if meta is None:
+        meta = Meta(
+            title=f"Clip #{idx + 1}",
+            hook="Check this out",
+            pinned_comment="Follow for more daily clips!",
+            hashtags=["#Shorts", "#viral"],
+            caption=f"Clip #{idx + 1}",
+        )
+
+    pack_dir = out_dir / "quick_post_packs"
+    pack = create_quick_post_pack(clip_path, meta, output_dir=pack_dir)
+    return JSONResponse({"ok": True, "pack": pack})
+
+
+@app.post("/api/publish/direct/{video_id}/{idx}")
+async def api_publish_direct(video_id: str, idx: int, payload: dict[str, Any]) -> JSONResponse:
+    """Publish clip directly to selected platform via official API (or dry run)."""
+    from autoclipper.api_publishers import publish_clip
+    from autoclipper.models import Meta
+
+    platform = payload.get("platform", "").lower()
+    dry_run = bool(payload.get("dry_run", False))
+    confirmed = bool(payload.get("confirmed", False))
+    privacy_status = payload.get("privacy_status", "private")
+
+    if not dry_run and not confirmed:
+        raise HTTPException(400, "Explicit user confirmation ('confirmed': true) required to publish online.")
+
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    clip_path = out_dir / f"clip_{idx}.mp4"
+    if not clip_path.is_file():
+        raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
+
+    meta_path = out_dir / "upload_metadata.json"
+    meta = None
+    if meta_path.is_file():
+        try:
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta_dict = json.load(f)
+            clips_meta = meta_dict.get("clips", [])
+            if idx < len(clips_meta):
+                c_info = clips_meta[idx]
+                meta = Meta(
+                    title=c_info.get("title", f"Clip #{idx + 1}"),
+                    hook=c_info.get("hook", ""),
+                    pinned_comment=c_info.get("pinned_comment", ""),
+                    hashtags=c_info.get("hashtags", []),
+                    caption=c_info.get("caption", c_info.get("title", "")),
+                )
+        except Exception as e:
+            logger.warning("Could not read upload_metadata.json for publish: %s", e)
+
+    if meta is None:
+        meta = Meta(
+            title=f"Clip #{idx + 1}",
+            hook="Check this out",
+            pinned_comment="Follow for more daily clips!",
+            hashtags=["#Shorts"],
+            caption=f"Clip #{idx + 1}",
+        )
+
+    res = publish_clip(platform, clip_path, meta, dry_run=dry_run, privacy_status=privacy_status)
+    return JSONResponse(res.to_dict())
+
+
+@app.get("/api/schedules")
+async def api_schedules_list(status: str | None = None, platform: str | None = None) -> JSONResponse:
+    """List persistent scheduled publications."""
+    from autoclipper.scheduler import SchedulerQueue
+
+    queue = SchedulerQueue()
+    items = queue.list_schedules(status=status, platform=platform)
+    return JSONResponse({"ok": True, "schedules": [it.to_dict() for it in items]})
+
+
+@app.post("/api/schedules")
+async def api_schedules_add(payload: dict[str, Any]) -> JSONResponse:
+    """Schedule a clip for publication across platforms."""
+    from autoclipper.scheduler import SchedulerQueue
+
+    video_id = str(payload.get("video_id", "")).strip()
+    clip_idx = int(payload.get("clip_idx", 0))
+    platforms = payload.get("platforms", ["youtube_shorts"])
+    scheduled_time = str(payload.get("scheduled_time", "")).strip()
+    title = str(payload.get("title", "")).strip()
+    caption = str(payload.get("caption", "")).strip()
+    hashtags = payload.get("hashtags", [])
+
+    if not video_id or not scheduled_time:
+        raise HTTPException(400, "Missing video_id or scheduled_time")
+
+    cfg = _get_config()
+    clip_path = cfg.resolved_output_dir / video_id / f"clip_{clip_idx}.mp4"
+
+    queue = SchedulerQueue()
+    item = queue.schedule_clip(
+        video_id=video_id,
+        clip_idx=clip_idx,
+        clip_path=clip_path,
+        platforms=platforms,
+        scheduled_time=scheduled_time,
+        title=title,
+        caption=caption,
+        hashtags=hashtags,
+    )
+    return JSONResponse({"ok": True, "item": item.to_dict()})
+
+
+@app.delete("/api/schedules/{item_id}")
+async def api_schedules_delete(item_id: str) -> JSONResponse:
+    """Cancel a scheduled publication."""
+    from autoclipper.scheduler import SchedulerQueue
+
+    queue = SchedulerQueue()
+    cancelled = queue.cancel_schedule(item_id)
+    return JSONResponse({"ok": cancelled})
