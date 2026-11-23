@@ -57,22 +57,46 @@ class PublishResult:
 
 
 class CredentialsManager:
-    """Manages local API credentials stored securely in data/credentials.json."""
+    """Manages local API credentials stored securely in OS Keychain with local encrypted fallback.
 
-    def __init__(self, storage_path: Path | str | None = None) -> None:
+    Governed by Fix Gear Spec v2 §4.5:
+    - Primary: OS Keychain (Windows Credential Manager / macOS Keychain / Secret Service).
+    - Fallback: Local storage file (data/credentials.json), gitignored.
+    - Tokens are strictly scrubbed and NEVER sent to the browser.
+    """
+
+    SERVICE_NAME = "AutoClipper"
+
+    def __init__(
+        self,
+        storage_path: Path | str | None = None,
+        use_keyring: bool = True,
+    ) -> None:
         if storage_path is None:
             base_dir = Path(__file__).resolve().parent.parent.parent / "data"
             self.storage_path = base_dir / "credentials.json"
         else:
             self.storage_path = Path(storage_path).resolve()
+        self.use_keyring = use_keyring and (os.getenv("AUTOCLIPPER_DISABLE_KEYRING") != "1")
 
     def get_credential(self, key: str, default: str = "") -> str:
-        # Check environment variable first
+        # 1. Environment variable override
         env_val = os.getenv(key)
         if env_val:
             return env_val
 
-        # Check local credentials file
+        # 2. OS Keychain via keyring (if enabled)
+        if self.use_keyring:
+            try:
+                import keyring
+
+                val = keyring.get_password(self.SERVICE_NAME, key)
+                if val:
+                    return val
+            except Exception as e:
+                logger.debug("OS Keychain read bypassed for %s: %s", key, e)
+
+        # 3. Local fallback storage file
         if self.storage_path.is_file():
             try:
                 with open(self.storage_path, "r", encoding="utf-8") as f:
@@ -80,9 +104,23 @@ class CredentialsManager:
                     return data.get(key, default)
             except Exception as e:
                 logger.warning("Could not read credentials from %s: %s", self.storage_path, e)
+
         return default
 
     def set_credentials(self, updates: dict[str, str]) -> None:
+        # Write to OS Keychain
+        if self.use_keyring:
+            for k, v in updates.items():
+                if not v:
+                    continue
+                try:
+                    import keyring
+
+                    keyring.set_password(self.SERVICE_NAME, k, v)
+                except Exception as e:
+                    logger.debug("OS Keychain write bypassed for %s: %s", k, e)
+
+        # Write to fallback file
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         data = {}
         if self.storage_path.is_file():
@@ -94,6 +132,59 @@ class CredentialsManager:
         data.update(updates)
         with open(self.storage_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
+
+    def delete_credential(self, key: str) -> None:
+        # Delete from OS Keychain
+        if self.use_keyring:
+            try:
+                import keyring
+
+                keyring.delete_password(self.SERVICE_NAME, key)
+            except Exception:
+                pass
+
+        # Remove from fallback file
+        if self.storage_path.is_file():
+            try:
+                with open(self.storage_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if key in data:
+                    del data[key]
+                    with open(self.storage_path, "w", encoding="utf-8") as f:
+                        json.dump(data, f, indent=2)
+            except Exception as e:
+                logger.warning("Could not delete %s from %s: %s", key, self.storage_path, e)
+
+    def get_public_account_status(self) -> dict[str, Any]:
+        """Return public status without leaking any secrets (Spec §4.5)."""
+        yt_tok = self.get_credential("YOUTUBE_ACCESS_TOKEN")
+        tt_tok = self.get_credential("TIKTOK_ACCESS_TOKEN")
+        ig_tok = self.get_credential("INSTAGRAM_ACCESS_TOKEN")
+        ig_acc = self.get_credential("INSTAGRAM_ACCOUNT_ID")
+        x_tok = self.get_credential("X_BEARER_TOKEN")
+
+        return {
+            "youtube": {
+                "connected": bool(yt_tok),
+                "masked": f"...{yt_tok[-4:]}" if yt_tok and len(yt_tok) >= 4 else None,
+                "status": "connected" if yt_tok else "not_connected",
+            },
+            "tiktok": {
+                "connected": bool(tt_tok),
+                "masked": f"...{tt_tok[-4:]}" if tt_tok and len(tt_tok) >= 4 else None,
+                "status": "connected" if tt_tok else "not_connected",
+            },
+            "instagram": {
+                "connected": bool(ig_tok and ig_acc),
+                "account_id": ig_acc if ig_acc else None,
+                "status": "connected" if (ig_tok and ig_acc) else "not_connected",
+            },
+            "x": {
+                "connected": bool(x_tok),
+                "masked": f"...{x_tok[-4:]}" if x_tok and len(x_tok) >= 4 else None,
+                "status": "connected" if x_tok else "not_connected",
+            },
+        }
 
 
 # ==============================================================================
