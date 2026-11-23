@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md` and `Fix Gear Spec v2`. Updated after each completed ta
 ## Task Log
 
 ### Swiss Hardware Studio UI/UX Redesign
+- [x] **Task UI.2: Classic Retro Swiss Typography & Original Clipper Logo**
+  - **Date:** 2026-11-23
+  - **Commits:** `2730172`
+  - **What changed:** Replaced robotic monospace fonts across section headers, buttons, telemetry, and input labels with classic retro Swiss typography (`Helvetica Neue`, `Neue Haas Grotesk`, `Work Sans`, `Space Grotesk`) with optical Swiss tracking (`0.02em` - `0.04em`), removing the unnatural AI-robotic feel. Extracted and embedded the exact original clipper logo from the brand image (`media_1795442392988_877144b1.webp` / `assets/logo.png`) as a transparent high-resolution data URI in the top header.
+  - **How verified:** Verified with `tests/unit/test_manual_crop_ui.py`, `tests/unit/test_webapp.py`, and `tests/unit/test_assisted_upload.py` (10/10 passed in 0.99s).
+
 - [x] **Task UI.1: Swiss Hardware Studio UI/UX Redesign & Brand Realization**
   - **Date:** 2026-11-23
   - **Commits:** `e3dd61a`
