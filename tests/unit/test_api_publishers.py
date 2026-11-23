@@ -35,7 +35,7 @@ def sample_clip(tmp_path: Path):
 
 def test_credentials_manager(tmp_path: Path, monkeypatch):
     creds_file = tmp_path / "credentials.json"
-    mgr = CredentialsManager(storage_path=creds_file)
+    mgr = CredentialsManager(storage_path=creds_file, use_keyring=False)
 
     # Set and get from file
     mgr.set_credentials({"YOUTUBE_ACCESS_TOKEN": "token_abc_123"})
@@ -81,7 +81,7 @@ def test_missing_file_error(tmp_path: Path, sample_meta: Meta):
 
 
 def test_missing_credentials_error(sample_clip: Path, sample_meta: Meta, tmp_path: Path):
-    empty_creds = CredentialsManager(storage_path=tmp_path / "empty_creds.json")
+    empty_creds = CredentialsManager(storage_path=tmp_path / "empty_creds.json", use_keyring=False)
 
     yt = YouTubePublisher(credentials=empty_creds).publish(sample_clip, sample_meta)
     assert yt.success is False
@@ -102,7 +102,7 @@ def test_missing_credentials_error(sample_clip: Path, sample_meta: Meta, tmp_pat
 
 @patch("httpx.Client")
 def test_youtube_resumable_upload_flow(mock_client_cls, sample_clip: Path, sample_meta: Meta, tmp_path: Path):
-    creds = CredentialsManager(storage_path=tmp_path / "creds.json")
+    creds = CredentialsManager(storage_path=tmp_path / "creds.json", use_keyring=False)
     creds.set_credentials({"YOUTUBE_ACCESS_TOKEN": "valid_yt_token"})
 
     mock_client = MagicMock()
@@ -131,7 +131,7 @@ def test_youtube_resumable_upload_flow(mock_client_cls, sample_clip: Path, sampl
 
 @patch("httpx.Client")
 def test_x_media_upload_and_tweet_flow(mock_client_cls, sample_clip: Path, sample_meta: Meta, tmp_path: Path):
-    creds = CredentialsManager(storage_path=tmp_path / "creds.json")
+    creds = CredentialsManager(storage_path=tmp_path / "creds.json", use_keyring=False)
     creds.set_credentials({"X_BEARER_TOKEN": "valid_x_bearer"})
 
     mock_client = MagicMock()
