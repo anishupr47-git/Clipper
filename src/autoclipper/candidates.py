@@ -273,7 +273,16 @@ def extract_candidates(
         if heatmap_peaks:
             dur = max(1.0, end_s - start_s)
             overlaps = []
-            for p_start, p_end, p_val in heatmap_peaks:
+            for peak in heatmap_peaks:
+                try:
+                    if isinstance(peak, (list, tuple)) and len(peak) >= 2:
+                        p_start = float(peak[0])
+                        p_end = float(peak[1])
+                        p_val = float(peak[2]) if len(peak) >= 3 else 1.0
+                    else:
+                        continue
+                except (TypeError, ValueError, IndexError):
+                    continue
                 overlap = max(0.0, min(end_s, p_end) - max(start_s, p_start))
                 overlaps.append((overlap / dur) * p_val)
             if overlaps:
