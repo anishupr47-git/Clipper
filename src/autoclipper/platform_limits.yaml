@@ -1,0 +1,80 @@
+# Platform limits, hosts, API versions, and upload endpoints
+# Governed by Fix Gear Spec v2 §4.2, §4.6
+
+version: "2026.11.23"
+
+outbound_allowlist:
+  - "googleapis.com"
+  - "accounts.google.com"
+  - "open.tiktokapis.com"
+  - "graph.facebook.com"
+  - "graph.instagram.com"
+  - "rupload.facebook.com"
+  - "api.x.com"
+  - "api.twitter.com"
+
+platforms:
+  youtube:
+    name: "YouTube Shorts"
+    api_version: "v3"
+    daily_upload_cap: 100
+    default_user_daily_cap: 3
+    char_limits:
+      title: 100
+      description: 5000
+    safe_zone_1080x1920: [80, 160, 840, 1380]
+    upload_studio_url: "https://studio.youtube.com/channel/upload?d=pt"
+    auth:
+      oauth_auth_url: "https://accounts.google.com/o/oauth2/v2/auth"
+      oauth_token_url: "https://oauth2.googleapis.com/token"
+      scopes:
+        - "https://www.googleapis.com/auth/youtube.upload"
+
+  tiktok:
+    name: "TikTok"
+    api_version: "v2"
+    daily_upload_cap: 15
+    default_user_daily_cap: 3
+    char_limits:
+      title: 2200
+    safe_zone_1080x1920: [60, 180, 800, 1320]
+    upload_studio_url: "https://www.tiktok.com/upload"
+    auth:
+      oauth_auth_url: "https://www.tiktok.com/v2/auth/authorize/"
+      oauth_token_url: "https://open.tiktokapis.com/v2/oauth/token/"
+      scopes:
+        - "video.upload"
+        - "video.publish"
+
+  instagram_reels:
+    name: "Instagram Reels"
+    api_version: "v26.0"
+    daily_upload_cap: 25
+    default_user_daily_cap: 3
+    char_limits:
+      caption: 2200
+    safe_zone_1080x1920: [60, 160, 840, 1360]
+    upload_studio_url: "https://www.instagram.com/"
+    auth:
+      oauth_auth_url: "https://www.facebook.com/v26.0/dialog/oauth"
+      oauth_token_url: "https://graph.facebook.com/v26.0/oauth/access_token"
+      scopes:
+        - "instagram_basic"
+        - "instagram_business_content_publish"
+
+  x:
+    name: "X (Twitter)"
+    api_version: "v2"
+    monthly_upload_cap: 500
+    default_user_daily_cap: 3
+    char_limits:
+      text: 280
+    safe_zone_1080x1920: [60, 120, 960, 1500]
+    upload_studio_url: "https://x.com/compose/post"
+    auth:
+      oauth_auth_url: "https://twitter.com/i/oauth2/authorize"
+      oauth_token_url: "https://api.twitter.com/2/oauth2/token"
+      scopes:
+        - "tweet.read"
+        - "tweet.write"
+        - "users.read"
