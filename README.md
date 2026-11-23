@@ -87,6 +87,15 @@ Need to adjust your shot? Clipper keeps the extracted video clips on disk. You c
 ### 6. Studio-Grade Audio Polish
 Livestreams often suffer from screaming mic distortion and uneven volume. Clipper includes built-in soft limiting to catch loud spikes before applying loudness normalization (EBU R128 standard at -14 LUFS). Your final clips sound crisp, clear, and consistent.
 
+### 7. Interactive Manual Crop & Movable Banners
+Need custom framing or headline text? 
+* **Manual Crop Tool:** Drag 8 handles directly on the video player with preset ratios (`Fill 9:16`, `Fit Whole`, `1:1`, `4:5`, `Custom`), ambient blur or solid backdrops, magnetic snapping to center and thirds, and live upscale softness warnings.
+* **Movable Banner Overlays:** Place draggable, resizable text badges (`viral_pill`, `yellow_highlight`, `cyber_glow`, `minimal_clean`) with live WYSIWYG server-rendered previews, Devanagari/multilingual support, and platform UI safe-zone collision alerts.
+
+### 8. Multi-Platform Publishing, Connected Accounts & 1-Click Assisted Upload
+* **1-Click Assisted Upload (Zero Setup):** Don't want to create developer accounts? One click highlights the `.mp4` file in Windows Explorer, copies your formatted title/tags/pinned comment to your clipboard, and launches Creator Studio in your browser.
+* **Connected Accounts (OS Keychain):** Connect YouTube Shorts, TikTok, Instagram Reels, and X accounts securely. Tokens are stored locally on your PC in the Windows Credential Manager and never leave localhost.
+
 ---
 
 ## How It Works
@@ -262,6 +271,7 @@ Yes. When Clipper detects two distinct alternating speakers, it switches to a du
 
 ## Documentation
 
+* [docs/TOKEN_SETUP_GUIDE.md](docs/TOKEN_SETUP_GUIDE.md) - Step-by-step guide for setting up free API access tokens for YouTube, TikTok, Instagram, and X (plus 1-click Assisted Upload).
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - Deep dive into code architecture and pipeline stages.
 * [docs/BENCHMARKS.md](docs/BENCHMARKS.md) - Real hardware speed measurements and benchmark logs.
 * [docs/PRIVACY.md](docs/PRIVACY.md) - Sovereign local data policy.
