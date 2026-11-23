@@ -15,6 +15,7 @@ dependencies = [
   "yt-dlp[default]",
   "faster-whisper>=1.1",
   "ctranslate2>=4.6",
+  "keyring>=25.0",
   'nvidia-cublas-cu12; sys_platform != "darwin"',
   'nvidia-cudnn-cu12==9.*; sys_platform != "darwin"',
 ]
