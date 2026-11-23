@@ -84,7 +84,15 @@ def slice_words_around_peaks(
 
     # Expand windows by buffer_s and merge overlapping intervals
     expanded_intervals: list[tuple[float, float]] = []
-    for w_start, w_end, _ in peak_windows:
+    for window in peak_windows:
+        try:
+            if isinstance(window, (list, tuple)) and len(window) >= 2:
+                w_start = float(window[0])
+                w_end = float(window[1])
+            else:
+                continue
+        except (TypeError, ValueError, IndexError):
+            continue
         expanded_intervals.append((max(0.0, w_start - buffer_s), w_end + buffer_s))
 
     expanded_intervals.sort(key=lambda x: x[0])
