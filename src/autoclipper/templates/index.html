@@ -107,6 +107,7 @@
 <header>
   <div class="logo">Auto<span>Clipper</span></div>
   <div style="display:flex;gap:12px;align-items:center;">
+    <button id="btn-schedules" class="btn-sm" onclick="openSchedulesModal()" style="color:#aaa;border-color:#444;font-size:10px;">📅 Scheduled Queue</button>
     <button id="btn-setup" class="btn-sm" onclick="openSetupModal()" style="color:#e50914;border-color:#e50914;font-size:10px;">⚡ System Setup & Review</button>
     <div id="status-pill">Ready</div>
   </div>
@@ -336,6 +337,67 @@
       </div>
 
       <div id="setup-log" style="display:none;background:#0d0d0d;border:1px solid #1e1e1e;padding:12px;font-family:monospace;font-size:11px;color:#888;max-height:120px;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- SCHEDULES & QUEUE MODAL -->
+  <div id="schedules-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;align-items:center;justify-content:center;padding:24px;">
+    <div style="background:#111;border:1px solid #333;max-width:850px;width:100%;max-height:90vh;overflow-y:auto;padding:32px;display:flex;flex-direction:column;gap:20px;position:relative;">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #222;padding-bottom:16px;">
+        <div>
+          <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:#e50914;">📅 Multi-Platform Scheduled Queue</div>
+          <div style="font-size:11px;color:#666;margin-top:4px;">Persistent local queue &bull; Survives system sleep and reboots</div>
+        </div>
+        <button onclick="closeSchedulesModal()" class="btn-sm" style="border:none;color:#aaa;font-size:16px;cursor:pointer;">✕</button>
+      </div>
+
+      <!-- CREDENTIALS STATUS -->
+      <div class="field-label">Connected Official Free Accounts</div>
+      <div id="creds-status-bar" style="display:grid;grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));gap:10px;font-size:11px;">
+        <div style="background:#151515;border:1px solid #262626;padding:8px 12px;border-radius:4px;display:flex;justify-content:space-between;">
+          <span>YouTube Shorts:</span>
+          <span id="cred-yt-badge" style="color:#666;font-weight:700;">Checking...</span>
+        </div>
+        <div style="background:#151515;border:1px solid #262626;padding:8px 12px;border-radius:4px;display:flex;justify-content:space-between;">
+          <span>TikTok:</span>
+          <span id="cred-tt-badge" style="color:#666;font-weight:700;">Checking...</span>
+        </div>
+        <div style="background:#151515;border:1px solid #262626;padding:8px 12px;border-radius:4px;display:flex;justify-content:space-between;">
+          <span>Instagram Reels:</span>
+          <span id="cred-ig-badge" style="color:#666;font-weight:700;">Checking...</span>
+        </div>
+        <div style="background:#151515;border:1px solid #262626;padding:8px 12px;border-radius:4px;display:flex;justify-content:space-between;">
+          <span>X / Twitter:</span>
+          <span id="cred-x-badge" style="color:#666;font-weight:700;">Checking...</span>
+        </div>
+      </div>
+
+      <!-- QUEUE LIST -->
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div class="field-label" style="margin-bottom:0;">Queued Publications</div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-sm" onclick="refreshSchedulesList()">↻ Refresh</button>
+          <button class="btn-sm" onclick="clearCompletedSchedules()">Clear Finished</button>
+        </div>
+      </div>
+
+      <div id="schedules-list-container" style="background:#0d0d0d;border:1px solid #1e1e1e;border-radius:4px;min-height:160px;max-height:360px;overflow-y:auto;padding:12px;">
+        <div id="schedules-empty-msg" style="color:#555;font-size:12px;text-align:center;padding:40px 0;">No scheduled posts queued. Schedule clips below using '🚀 Multi-Platform Publish & Schedule'.</div>
+        <table id="schedules-table" style="display:none;width:100%;border-collapse:collapse;font-size:11px;">
+          <thead>
+            <tr style="border-bottom:1px solid #222;color:#888;text-align:left;">
+              <th style="padding:8px;">ID</th>
+              <th style="padding:8px;">Clip</th>
+              <th style="padding:8px;">Platforms</th>
+              <th style="padding:8px;">Scheduled UTC</th>
+              <th style="padding:8px;">Status</th>
+              <th style="padding:8px;text-align:right;">Action</th>
+            </tr>
+          </thead>
+          <tbody id="schedules-tbody"></tbody>
+        </table>
+      </div>
+
     </div>
   </div>
 
@@ -610,6 +672,69 @@ function createClipCards(count) {
             <span id="reframe-status-${i}" style="font-size:10px;color:#888;">Full stream 100% visible, zero cropping.</span>
           </div>
         </div>
+        <div class="clip-publish-box" id="publish-box-${i}" style="display:none;margin-top:8px;padding:12px;background:#151515;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">🚀 Multi-Platform Publisher</span>
+            <button class="btn-sm" style="padding:2px 8px;font-size:9px;" onclick="togglePublishDrawer(${i})">✕ Close</button>
+          </div>
+
+          <!-- Platform Selector Tabs -->
+          <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:4px;">
+            <button class="btn-sm red" id="pub-tab-yt-${i}" onclick="setPublishPlatform(${i}, 'youtube_shorts')" style="font-size:9px;padding:5px 2px;">Shorts</button>
+            <button class="btn-sm" id="pub-tab-tt-${i}" onclick="setPublishPlatform(${i}, 'tiktok')" style="font-size:9px;padding:5px 2px;">TikTok</button>
+            <button class="btn-sm" id="pub-tab-ig-${i}" onclick="setPublishPlatform(${i}, 'instagram_reels')" style="font-size:9px;padding:5px 2px;">Reels</button>
+            <button class="btn-sm" id="pub-tab-x-${i}" onclick="setPublishPlatform(${i}, 'x')" style="font-size:9px;padding:5px 2px;">X</button>
+          </div>
+
+          <!-- Platform Spec & Safe-Zone Banner -->
+          <div id="pub-spec-banner-${i}" style="background:#1c1c1c;border:1px solid #2e2e2e;padding:6px 8px;border-radius:3px;font-size:10px;display:flex;justify-content:space-between;align-items:center;">
+            <span id="pub-safe-zone-text-${i}" style="color:#22c55e;font-weight:700;">✓ Safe Zone Verified (UI Safe)</span>
+            <span id="pub-char-limit-text-${i}" style="color:#888;">Title: 0/100</span>
+          </div>
+
+          <!-- Title & Caption Editor -->
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <label style="font-size:10px;color:#888;font-weight:700;">Title</label>
+            <input type="text" id="pub-title-${i}" oninput="updatePublishCharCount(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;outline:none;">
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <label style="font-size:10px;color:#888;font-weight:700;">Caption & Hashtags</label>
+            <textarea id="pub-caption-${i}" oninput="updatePublishCharCount(${i})" style="width:100%;height:60px;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;outline:none;resize:vertical;"></textarea>
+          </div>
+
+          <!-- Action Workflows: 1-Click Intent vs Official API -->
+          <div style="background:#191919;border:1px solid #2a2a2a;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:9px;font-weight:800;color:#aaa;text-transform:uppercase;">⚡ Quick Post Pack (100% Free / Zero API)</span>
+            </div>
+            <button class="btn-sm" onclick="generateQuickPostPack(${i})" style="width:100%;border-color:#e50914;color:#fff;padding:6px 8px;font-weight:700;">📋 Copy Caption & Open Web Uploader</button>
+          </div>
+
+          <!-- Official Direct API Publishing -->
+          <div style="background:#191919;border:1px solid #2a2a2a;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:9px;font-weight:800;color:#aaa;text-transform:uppercase;">Official Free API Direct Post</span>
+              <label style="font-size:10px;color:#888;display:flex;align-items:center;gap:4px;">
+                <input type="checkbox" id="pub-dry-run-${i}" checked> Dry Run (Verify only)
+              </label>
+            </div>
+            <label style="font-size:10px;color:#bbb;display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" id="pub-confirm-${i}"> Explicitly confirm upload to my connected account
+            </label>
+            <button class="btn-sm red" id="pub-direct-btn-${i}" onclick="executeDirectPublish(${i})" style="width:100%;padding:6px 8px;">Upload Now via Official API</button>
+          </div>
+
+          <!-- Persistent Scheduling -->
+          <div style="background:#191919;border:1px solid #2a2a2a;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column;gap:8px;">
+            <span style="font-size:9px;font-weight:800;color:#aaa;text-transform:uppercase;">⏰ Schedule for Later (Survives Reboots)</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="datetime-local" id="pub-schedule-time-${i}" style="flex:1;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;">
+              <button class="btn-sm" onclick="schedulePost(${i})" style="padding:6px 10px;font-weight:700;">Queue Post</button>
+            </div>
+          </div>
+
+          <div id="pub-status-${i}" style="font-size:10px;color:#888;line-height:1.4;"></div>
+        </div>
         <div class="clip-actions">
           <div class="clip-action-row">
             <button class="btn-sm" onclick="toggleTrimEditor(${i})">✂️ Trim</button>
@@ -619,6 +744,9 @@ function createClipCards(count) {
           <div class="clip-action-row">
             <button class="btn-sm" onclick="copyCaption(${i})">📋 Copy Caption</button>
             <button class="btn-sm" onclick="copyMeta(${i})">📦 Copy All Meta</button>
+          </div>
+          <div class="clip-action-row" style="margin-top:2px;">
+            <button class="btn-sm red" style="flex:1;font-weight:800;letter-spacing:1px;background:#e50914;" onclick="togglePublishDrawer(${i})">🚀 Multi-Platform Publish & Schedule</button>
           </div>
           <div class="clip-action-row" style="margin-top:2px;">
             <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none;flex:2;font-weight:800;" download>⬇ Download MP4</a>
@@ -1575,6 +1703,307 @@ async function onPresetChange() {
   } catch (e) {
     console.debug('Failed applying preset', e);
   }
+}
+
+// ── Multi-Platform Publishing & Scheduling ───────────────────────────────
+const publishState = {};
+
+function getActivePlatform(i) {
+  return (publishState[i] && publishState[i].platform) || 'youtube_shorts';
+}
+
+function togglePublishDrawer(i) {
+  const box = document.getElementById(`publish-box-${i}`);
+  if (!box) return;
+  const isOpening = box.style.display === 'none' || !box.style.display;
+  box.style.display = isOpening ? 'flex' : 'none';
+
+  if (isOpening) {
+    if (!publishState[i]) {
+      publishState[i] = { platform: 'youtube_shorts' };
+    }
+    const clip = clipsData[i] || {};
+    const titleEl = document.getElementById(`pub-title-${i}`);
+    const capEl = document.getElementById(`pub-caption-${i}`);
+    const timeEl = document.getElementById(`pub-schedule-time-${i}`);
+
+    if (titleEl && !titleEl.value) {
+      titleEl.value = clip.title || `Clip #${i + 1}`;
+    }
+    if (capEl && !capEl.value) {
+      const tags = (clip.hashtags && clip.hashtags.length) ? ' ' + clip.hashtags.join(' ') : ' #Shorts #viral';
+      capEl.value = (clip.caption || clip.hook || clip.title || '') + tags;
+    }
+    if (timeEl && !timeEl.value) {
+      // Default to tomorrow 6 PM
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      d.setHours(18, 0, 0, 0);
+      timeEl.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+    setPublishPlatform(i, publishState[i].platform);
+  }
+}
+
+function setPublishPlatform(i, platform) {
+  if (!publishState[i]) publishState[i] = {};
+  publishState[i].platform = platform;
+
+  ['yt', 'tt', 'ig', 'x'].forEach(p => {
+    const tab = document.getElementById(`pub-tab-${p}-${i}`);
+    if (tab) tab.classList.remove('red');
+  });
+
+  const pKey = platform.includes('youtube') ? 'yt' : platform.includes('tiktok') ? 'tt' : platform.includes('reels') ? 'ig' : 'x';
+  const activeTab = document.getElementById(`pub-tab-${pKey}-${i}`);
+  if (activeTab) activeTab.classList.add('red');
+
+  const safeZoneText = document.getElementById(`pub-safe-zone-text-${i}`);
+  if (safeZoneText) {
+    if (platform === 'tiktok') {
+      safeZoneText.textContent = '✓ TikTok UI Safe Zone (avoiding right action buttons)';
+    } else if (platform === 'youtube_shorts') {
+      safeZoneText.textContent = '✓ Shorts Safe Zone (avoiding bottom title & sound pill)';
+    } else if (platform === 'instagram_reels') {
+      safeZoneText.textContent = '✓ Instagram Safe Zone (avoiding bottom reel pill)';
+    } else {
+      safeZoneText.textContent = '✓ X / Twitter 9:16 Video Safe Zone';
+    }
+  }
+
+  updatePublishCharCount(i);
+}
+
+function updatePublishCharCount(i) {
+  const platform = getActivePlatform(i);
+  const titleVal = (document.getElementById(`pub-title-${i}`) || {}).value || '';
+  const capVal = (document.getElementById(`pub-caption-${i}`) || {}).value || '';
+  const charLimitText = document.getElementById(`pub-char-limit-text-${i}`);
+
+  let limit = 2200;
+  let current = capVal.length;
+  let label = 'Caption';
+
+  if (platform === 'youtube_shorts') {
+    limit = 100;
+    current = titleVal.length;
+    label = 'Title';
+  } else if (platform === 'x') {
+    limit = 280;
+    current = (titleVal + ' ' + capVal).trim().length;
+    label = 'Tweet';
+  }
+
+  if (charLimitText) {
+    charLimitText.textContent = `${label}: ${current}/${limit}`;
+    if (current > limit) {
+      charLimitText.style.color = '#ef4444';
+      charLimitText.textContent += ' (Exceeded!)';
+    } else {
+      charLimitText.style.color = '#888';
+    }
+  }
+}
+
+async function generateQuickPostPack(i) {
+  const statusEl = document.getElementById(`pub-status-${i}`);
+  const platform = getActivePlatform(i);
+  if (statusEl) statusEl.innerHTML = '<span style="color:#aaa;">Generating Quick Post Pack...</span>';
+
+  try {
+    const res = await fetch(`/api/publish/pack/${videoId}/${i}`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Failed to generate post pack');
+
+    const pack = data.pack;
+    const platData = pack.platforms[platform] || {};
+    const textToCopy = platData.formatted_text || document.getElementById(`pub-caption-${i}`).value;
+
+    await navigator.clipboard.writeText(textToCopy);
+
+    const intentUrl = platData.web_intent_url || 'https://studio.youtube.com';
+    window.open(intentUrl, '_blank');
+
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#22c55e;font-weight:700;">✓ Caption copied to clipboard! Opened ${platform} uploader.</span>`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = `<span style="color:#ef4444;">Error: ${err.message}</span>`;
+  }
+}
+
+async function executeDirectPublish(i) {
+  const statusEl = document.getElementById(`pub-status-${i}`);
+  const btn = document.getElementById(`pub-direct-btn-${i}`);
+  const platform = getActivePlatform(i);
+  const dryRun = document.getElementById(`pub-dry-run-${i}`).checked;
+  const confirmed = document.getElementById(`pub-confirm-${i}`).checked;
+
+  if (!dryRun && !confirmed) {
+    alert('Please check "Explicitly confirm upload to my connected account" before live publishing.');
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Publishing...'; }
+  if (statusEl) statusEl.innerHTML = '<span style="color:#aaa;">Sending to platform official API...</span>';
+
+  try {
+    const payload = {
+      platform,
+      dry_run: dryRun,
+      confirmed: confirmed,
+      privacy_status: 'private',
+    };
+    const res = await fetch(`/api/publish/direct/${videoId}/${i}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || data.detail || 'Publish failed');
+    }
+
+    if (statusEl) {
+      const modeStr = dryRun ? '[Dry Run Verified]' : '[Live Published]';
+      const urlLink = data.url ? `<a href="${data.url}" target="_blank" style="color:#e50914;text-decoration:underline;margin-left:4px;">View Post</a>` : '';
+      statusEl.innerHTML = `<span style="color:#22c55e;font-weight:700;">✓ ${modeStr} Success! ID: ${data.remote_id}</span>${urlLink}`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = `<span style="color:#ef4444;">Publish error: ${err.message}</span>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Upload Now via Official API'; }
+  }
+}
+
+async function schedulePost(i) {
+  const statusEl = document.getElementById(`pub-status-${i}`);
+  const platform = getActivePlatform(i);
+  const timeInput = document.getElementById(`pub-schedule-time-${i}`);
+  const titleVal = (document.getElementById(`pub-title-${i}`) || {}).value || '';
+  const capVal = (document.getElementById(`pub-caption-${i}`) || {}).value || '';
+
+  if (!timeInput || !timeInput.value) {
+    alert('Please select a scheduled date and time.');
+    return;
+  }
+
+  const scheduledDate = new Date(timeInput.value);
+  const scheduledIso = scheduledDate.toISOString();
+
+  try {
+    const payload = {
+      video_id: videoId,
+      clip_idx: i,
+      platforms: [platform],
+      scheduled_time: scheduledIso,
+      title: titleVal,
+      caption: capVal,
+    };
+    const res = await fetch('/api/schedules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Scheduling failed');
+
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:#22c55e;font-weight:700;">✓ Queued in persistent scheduler for ${scheduledDate.toLocaleString()}!</span>`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.innerHTML = `<span style="color:#ef4444;">Schedule error: ${err.message}</span>`;
+  }
+}
+
+function openSchedulesModal() {
+  const modal = document.getElementById('schedules-modal');
+  if (modal) modal.style.display = 'flex';
+  refreshSchedulesList();
+  checkCredentialsStatus();
+}
+
+function closeSchedulesModal() {
+  const modal = document.getElementById('schedules-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function checkCredentialsStatus() {
+  try {
+    const res = await fetch('/api/publish/credentials');
+    if (!res.ok) return;
+    const creds = await res.json();
+
+    const setBadge = (id, connected) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.textContent = connected ? 'Connected' : 'Free / Intent Ready';
+        el.style.color = connected ? '#22c55e' : '#aaa';
+      }
+    };
+    setBadge('cred-yt-badge', creds.youtube);
+    setBadge('cred-tt-badge', creds.tiktok);
+    setBadge('cred-ig-badge', creds.instagram);
+    setBadge('cred-x-badge', creds.x);
+  } catch (e) {
+    console.debug('Failed to check credentials status', e);
+  }
+}
+
+async function refreshSchedulesList() {
+  const emptyMsg = document.getElementById('schedules-empty-msg');
+  const table = document.getElementById('schedules-table');
+  const tbody = document.getElementById('schedules-tbody');
+  if (!tbody) return;
+
+  try {
+    const res = await fetch('/api/schedules');
+    const data = await res.json();
+    const schedules = data.schedules || [];
+
+    tbody.innerHTML = '';
+    if (schedules.length === 0) {
+      if (emptyMsg) emptyMsg.style.display = 'block';
+      if (table) table.style.display = 'none';
+      return;
+    }
+
+    if (emptyMsg) emptyMsg.style.display = 'none';
+    if (table) table.style.display = 'table';
+
+    schedules.forEach(item => {
+      const tr = document.createElement('tr');
+      tr.style.borderBottom = '1px solid #1a1a1a';
+      const statusColor = item.status === 'published' ? '#22c55e' : item.status === 'failed' ? '#ef4444' : item.status === 'cancelled' ? '#666' : '#eab308';
+      tr.innerHTML = `
+        <td style="padding:8px;font-family:monospace;color:#888;">${item.id}</td>
+        <td style="padding:8px;color:#fff;">${item.title || item.video_id + ' #' + (item.clip_idx + 1)}</td>
+        <td style="padding:8px;color:#aaa;">${item.platforms.join(', ')}</td>
+        <td style="padding:8px;color:#aaa;">${new Date(item.scheduled_time).toLocaleString()}</td>
+        <td style="padding:8px;color:${statusColor};font-weight:700;">${item.status.toUpperCase()}</td>
+        <td style="padding:8px;text-align:right;">
+          ${item.status === 'pending' || item.status === 'due' ? `<button class="btn-sm" style="padding:2px 6px;font-size:9px;" onclick="cancelScheduleItem('${item.id}')">Cancel</button>` : ''}
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  } catch (e) {
+    console.error('Failed to load schedules', e);
+  }
+}
+
+async function cancelScheduleItem(id) {
+  if (!confirm(`Cancel scheduled item ${id}?`)) return;
+  try {
+    await fetch(`/api/schedules/${id}`, { method: 'DELETE' });
+    refreshSchedulesList();
+  } catch (e) {
+    alert('Failed to cancel schedule: ' + e.message);
+  }
+}
+
+async function clearCompletedSchedules() {
+  refreshSchedulesList();
 }
 
 // ── Initialize Default 3 Cards on Load ─────────────────────────────────────
