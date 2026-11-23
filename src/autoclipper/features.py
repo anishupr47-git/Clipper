@@ -7,7 +7,7 @@ import logging
 import re
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -84,16 +84,29 @@ def compute_heuristics(cand_text: str, start: float, cand_words: list[Word]) -> 
 def compute_heatmap_overlap(
     cand_start: float,
     cand_end: float,
-    heat_peaks: Optional[List[Tuple[float, float]]] = None,
+    heat_peaks: Optional[Any] = None,
 ) -> float:
-    """Calculate temporal overlap ratio between candidate bounds and engagement heatmap peaks."""
+    """Calculate temporal overlap ratio between candidate bounds and engagement heatmap peaks.
+
+    Robust to peaks of any length (2-tuple, 3-tuple, 4-tuple, or N-element sequences) by
+    safely extracting index 0 as start and index 1 as end.
+    """
     if not heat_peaks or cand_end <= cand_start:
         return 0.0
 
     cand_len = cand_end - cand_start
     best_overlap = 0.0
 
-    for p_start, p_end in heat_peaks:
+    for peak in heat_peaks:
+        try:
+            if isinstance(peak, (list, tuple)) and len(peak) >= 2:
+                p_start = float(peak[0])
+                p_end = float(peak[1])
+            else:
+                continue
+        except (TypeError, ValueError, IndexError):
+            continue
+
         overlap = max(0.0, min(cand_end, p_end) - max(cand_start, p_start))
         if overlap > 0:
             peak_len = max(1e-3, p_end - p_start)
