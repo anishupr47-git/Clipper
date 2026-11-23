@@ -413,6 +413,91 @@
         <button onclick="closeAccountsModal()" class="btn-sm" style="border:none;color:#aaa;font-size:16px;cursor:pointer;">✕</button>
       </div>
 
+      <!-- TOKEN SETUP GUIDE ACCORDION / MANUAL -->
+      <div style="background:#181818;border:1px solid #2a2a2a;border-radius:4px;overflow:hidden;">
+        <div onclick="toggleTokenGuide()" style="padding:10px 14px;background:#202020;cursor:pointer;display:flex;justify-content:space-between;align-items:center;user-select:none;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:12px;font-weight:800;color:#38bdf8;">📖 Token Setup Manual (Click to show / hide instructions)</span>
+            <span style="font-size:10px;color:#aaa;background:#111;padding:2px 6px;border-radius:3px;">No setup needed if using Assisted Upload</span>
+          </div>
+          <span id="token-guide-arrow" style="font-size:12px;color:#888;">▼</span>
+        </div>
+
+        <div id="token-guide-content" style="display:none;padding:16px;border-top:1px solid #282828;flex-direction:column;gap:12px;font-size:11px;color:#ccc;line-height:1.5;">
+          <!-- Guide Tabs -->
+          <div style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #2a2a2a;padding-bottom:10px;">
+            <button class="btn-sm red" id="guide-tab-yt" onclick="selectGuideTab('yt')" style="font-size:9px;">YouTube Shorts</button>
+            <button class="btn-sm" id="guide-tab-tt" onclick="selectGuideTab('tt')" style="font-size:9px;">TikTok</button>
+            <button class="btn-sm" id="guide-tab-ig" onclick="selectGuideTab('ig')" style="font-size:9px;">Instagram Reels</button>
+            <button class="btn-sm" id="guide-tab-x" onclick="selectGuideTab('x')" style="font-size:9px;">X / Twitter</button>
+            <button class="btn-sm" id="guide-tab-zero" onclick="selectGuideTab('zero')" style="font-size:9px;color:#22c55e;border-color:#16a34a;">⚡ Zero Setup (Assisted)</button>
+          </div>
+
+          <!-- YouTube Instructions -->
+          <div id="guide-pane-yt" style="display:flex;flex-direction:column;gap:6px;">
+            <div style="font-weight:700;color:#fff;">How to Get YouTube Data API v3 Access Token (10,000 units/day free):</div>
+            <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
+              <li>Go to <a href="https://console.cloud.google.com/" target="_blank" style="color:#38bdf8;text-decoration:none;">Google Cloud Console</a> and create a project (e.g. <code>AutoClipper</code>).</li>
+              <li>Go to <b>APIs & Services &gt; Library</b>, search for <b>YouTube Data API v3</b>, and click <b>Enable</b>.</li>
+              <li>Go to <b>APIs & Services &gt; OAuth consent screen</b>: Choose <i>External</i>, enter your email, add scope <code>https://www.googleapis.com/auth/youtube.upload</code>, and add your YouTube account email as a Test User.</li>
+              <li>Go to <b>Credentials &gt; Create Credentials &gt; OAuth client ID</b> (Type: <i>Desktop App</i>). Copy your Client ID and Client Secret.</li>
+              <li><b>Fastest Token Method:</b> Open <a href="https://developers.google.com/oauthplayground" target="_blank" style="color:#38bdf8;text-decoration:none;">Google OAuth 2.0 Playground</a>. Click the gear icon ⚙️, check <i>Use your own OAuth credentials</i>, enter your Client ID & Secret. Select <code>YouTube Data API v3 &gt; ...youtube.upload</code>, click <i>Authorize APIs</i>, log in to your channel, and click <i>Exchange authorization code for tokens</i>.</li>
+              <li>Copy the resulting <b>Access token</b> and paste it below under YouTube Shorts.</li>
+            </ol>
+          </div>
+
+          <!-- TikTok Instructions -->
+          <div id="guide-pane-tt" style="display:none;flex-direction:column;gap:6px;">
+            <div style="font-weight:700;color:#fff;">How to Get TikTok Content Posting API Token (Free):</div>
+            <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
+              <li>Visit the <a href="https://developers.tiktok.com/" target="_blank" style="color:#38bdf8;text-decoration:none;">TikTok for Developers Portal</a> and log in with your TikTok account.</li>
+              <li>Click <b>Manage Apps &gt; Add New App</b> (Name: <code>AutoClipper</code>).</li>
+              <li>Add the <b>Content Posting API</b> product.</li>
+              <li>Under Permissions, select <code>video.upload</code> and <code>video.publish</code>.</li>
+              <li>Generate an OAuth 2.0 User Access Token in your app dashboard and paste it below under TikTok.</li>
+            </ol>
+          </div>
+
+          <!-- Instagram Instructions -->
+          <div id="guide-pane-ig" style="display:none;flex-direction:column;gap:6px;">
+            <div style="font-weight:700;color:#fff;">How to Get Instagram Reels Graph API Token & Account ID:</div>
+            <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
+              <li>In the Instagram mobile app, ensure your account is switched to <b>Professional / Creator</b> and linked to a Facebook Page.</li>
+              <li>Open <a href="https://developers.facebook.com/" target="_blank" style="color:#38bdf8;text-decoration:none;">Meta for Developers</a>, click <b>My Apps &gt; Create App</b> (Type: <i>Business</i>).</li>
+              <li>Add the <b>Instagram Graph API</b> product.</li>
+              <li>Open <a href="https://developers.facebook.com/tools/explorer/" target="_blank" style="color:#38bdf8;text-decoration:none;">Graph API Explorer</a>: select your App, add permissions <code>instagram_basic</code>, <code>instagram_business_content_publish</code>, <code>pages_show_list</code>.</li>
+              <li>Click <b>Generate Access Token</b>.</li>
+              <li>Query <code>GET me/accounts?fields=instagram_business_account</code> to find your numeric <b>Instagram Account ID</b>.</li>
+              <li>Paste both your Access Token and Account ID below under Instagram Reels.</li>
+            </ol>
+          </div>
+
+          <!-- X / Twitter Instructions -->
+          <div id="guide-pane-x" style="display:none;flex-direction:column;gap:6px;">
+            <div style="font-weight:700;color:#fff;">How to Get X / Twitter Bearer Token (Free Developer Tier):</div>
+            <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
+              <li>Visit <a href="https://developer.x.com/" target="_blank" style="color:#38bdf8;text-decoration:none;">X Developer Portal</a> and sign up for a Free Developer Account.</li>
+              <li>Create a <b>Project & App</b> (Name: <code>AutoClipper</code>).</li>
+              <li>Under <b>User authentication settings</b>: set permissions to <i>Read and Write</i>, Type: <i>Web App / Bot</i>, Redirect URL: <code>http://127.0.0.1:8000</code>.</li>
+              <li>Go to <b>Keys and Tokens</b>: generate your <b>Bearer Token</b> or User Access Token.</li>
+              <li>Paste the Bearer Token string below under X / Twitter.</li>
+            </ol>
+          </div>
+
+          <!-- Zero Setup / Assisted Upload Instructions -->
+          <div id="guide-pane-zero" style="display:none;flex-direction:column;gap:6px;background:#142319;border:1px solid #16a34a;padding:10px 12px;border-radius:4px;">
+            <div style="font-weight:800;color:#22c55e;">⚡ Don't want to create developer accounts? Use Assisted Upload!</div>
+            <p style="color:#dcfce7;">You don't need any API keys, developer approvals, or tokens. On any rendered clip card, simply click the green <b>🚀 Assisted Upload (1-Click)</b> button:</p>
+            <ul style="margin-left:18px;display:flex;flex-direction:column;gap:3px;color:#bbf7d0;">
+              <li>AutoClipper automatically selects the clip in your local Windows Explorer folder.</li>
+              <li>AutoClipper automatically copies your Title, Caption, Hashtags, and Pinned Comment to your clipboard.</li>
+              <li>AutoClipper opens YouTube Studio / TikTok Upload / Instagram in a new tab.</li>
+              <li>Just drag the file into the upload page and press <code>Ctrl+V</code>. 100% free and zero setup!</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
       <!-- Platform Cards Grid -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:16px;">
         <!-- YouTube -->
@@ -2223,6 +2308,31 @@ function showToast(msg, isSuccess = true) {
   t.style.display = 'flex';
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3800);
+}
+
+// ── Token Setup Guide Accordion & Tabs ────────────────────────────────────
+function toggleTokenGuide() {
+  const content = document.getElementById('token-guide-content');
+  const arrow = document.getElementById('token-guide-arrow');
+  if (!content) return;
+  const isOpening = content.style.display === 'none' || content.style.display === '';
+  content.style.display = isOpening ? 'flex' : 'none';
+  if (arrow) arrow.textContent = isOpening ? '▲' : '▼';
+}
+
+function selectGuideTab(tab) {
+  ['yt', 'tt', 'ig', 'x', 'zero'].forEach(k => {
+    const pane = document.getElementById(`guide-pane-${k}`);
+    const btn = document.getElementById(`guide-tab-${k}`);
+    if (pane) pane.style.display = (k === tab) ? 'flex' : 'none';
+    if (btn) {
+      if (k === tab) {
+        btn.classList.add('red');
+      } else {
+        btn.classList.remove('red');
+      }
+    }
+  });
 }
 
 // ── Connected Accounts Modal ───────────────────────────────────────────────
