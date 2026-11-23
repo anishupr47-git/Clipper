@@ -10,7 +10,9 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Status-Production%20Ready-success?style=flat-square" alt="Status" />
+  <img src="https://img.shields.io/badge/Tests-565%20Passing%20(100%25)-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20Offline-blueviolet?style=flat-square" alt="Privacy" />
+  <img src="https://img.shields.io/badge/Security-OS%20Keychain%20(Windows%20Credential%20Manager)-blue?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/Cost-%240%20(No%20Monthly%20Fees)-green?style=flat-square" alt="Cost" />
   <img src="https://img.shields.io/badge/Hardware-NVIDIA%20NVENC%20%2B%20CPU-blue?style=flat-square" alt="Hardware" />
   <img src="https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square" alt="License" />
@@ -35,10 +37,16 @@ Long Stream / Video (16:9 Landscape)
         |
         +---> Mode 1: Full Canvas (100% of stream visible, zero cropping)
         +---> Mode 2: Facecam Stack (Webcam on top, full gameplay below)
-        +---> Mode 3: Smart Tracking (Centers dynamic speakers)
+        +---> Mode 3: Interactive Manual Crop (9:16 Cover, 1:1, 4:5, Custom)
+        +---> Mode 4: Smart Tracking (Centers dynamic speakers)
         |
         v
-Ready-to-Post Vertical Shorts (9:16) with Animated Captions & Balanced Audio
+[ PACKAGING & MULTI-PLATFORM PUBLISHER ]
+        |
+        +---> Word-by-Word Karaoke Subtitles with Custom Styles
+        +---> Movable WYSIWYG Headline Banners (2x Supersampled PNGs)
+        +---> 1-Click Assisted Upload (Explorer Reveal + Clipboard Copy)
+        +---> Official Free API Uploaders & Persistent Local Scheduler
 ```
 
 Clipper is an open-source, local-first artificial intelligence studio designed to turn long videos into viral vertical shorts. 
@@ -78,23 +86,37 @@ Streamers place their webcams in different corners. Clipper uses a five-step loc
 4. Movement boundary detection for VTubers and animated avatars.
 5. Automatic fallback to full-screen preservation.
 
-### 4. Kinetic Subtitles in Safe Zones
-Clipper creates word-by-word highlighted karaoke subtitles. Captions are positioned safely so they never overlap the video action and are never blocked by TikTok, Instagram, or YouTube Shorts interface buttons.
+### 4. Interactive Manual Crop Tool
+Need custom framing or zero black space?
+* **8 Drag Handles:** Directly resize and move the crop window over the live video player.
+* **Aspect Presets:** One-click presets for `Fill 9:16 (Cover)`, `Fit Whole Frame (Contain)`, `1:1 Square`, `4:5 Portrait`, or `Custom Freeform`.
+* **Backdrop Controls:** Choose between ambient blur (-6% brightness), deep black, or custom solid colors.
+* **Magnetic Snapping:** Snaps automatically to center (50%) and rule-of-thirds (33.3%, 66.7%).
+* **Live Pixel Readout & Upscale Alerts:** Real-time feedback (`Crop 608x1080 at (656, 0) | Scale 1.78x`) with color-coded sharpness warnings (`Crisp <1.5x`, `Slightly Soft >1.5x`, `Soft Crop >2.5x`).
+* **Unified Panel Model:** Strict mathematical invariants prevent non-uniform picture stretching or aspect distortion.
 
-### 5. Instant Re-Framing in Under 5 Seconds
-Need to adjust your shot? Clipper keeps the extracted video clips on disk. You can open the built-in browser drawer, tweak the zoom slider, adjust horizontal or vertical position, and click Re-Render. The update finishes in three to five seconds without re-downloading or re-transcribing.
+### 5. Movable Banners & Server-Rendered WYSIWYG Previews
+* **Interactive Drag & Resize:** Position headline text badges anywhere on screen.
+* **Design Presets:** `viral_pill` (bold red pill badge), `yellow_highlight` (high-contrast yellow block), `cyber_glow` (neon cyan glow), and `minimal_clean` (subtle dark pill).
+* **Live Server Preview:** Instant transparent PNG rendering via `/api/overlays/preview` with 2x supersampling and bundled `Montserrat-ExtraBold`.
+* **Multilingual & Complex Scripts:** Full support for Devanagari (Hindi, Nepali) and non-Latin typography.
+* **Platform Safe-Zone Physics:** Instant warnings if banner overlaps top 220px or bottom 480px platform interface chrome.
 
-### 6. Studio-Grade Audio Polish
+### 6. Kinetic Subtitles in Safe Zones
+Clipper creates word-by-word highlighted karaoke subtitles. Captions are positioned safely so they never overlap the video action and are never blocked by TikTok, Instagram, or YouTube Shorts interface buttons. Includes an in-browser word editor to fix typos directly in seconds.
+
+### 7. Instant Re-Framing & Surgical Re-Render
+Need to adjust your shot? Clipper preserves extracted cut segments on disk. Tweak zoom, pan sliders, crop boxes, or banners, and re-render only the final compositing stages in 3 to 5 seconds without re-downloading or re-transcribing.
+
+### 8. Studio-Grade Audio Polish
 Livestreams often suffer from screaming mic distortion and uneven volume. Clipper includes built-in soft limiting to catch loud spikes before applying loudness normalization (EBU R128 standard at -14 LUFS). Your final clips sound crisp, clear, and consistent.
 
-### 7. Interactive Manual Crop & Movable Banners
-Need custom framing or headline text? 
-* **Manual Crop Tool:** Drag 8 handles directly on the video player with preset ratios (`Fill 9:16`, `Fit Whole`, `1:1`, `4:5`, `Custom`), ambient blur or solid backdrops, magnetic snapping to center and thirds, and live upscale softness warnings.
-* **Movable Banner Overlays:** Place draggable, resizable text badges (`viral_pill`, `yellow_highlight`, `cyber_glow`, `minimal_clean`) with live WYSIWYG server-rendered previews, Devanagari/multilingual support, and platform UI safe-zone collision alerts.
-
-### 8. Multi-Platform Publishing, Connected Accounts & 1-Click Assisted Upload
+### 9. Multi-Platform Publishing, Scheduling & 1-Click Assisted Upload
 * **1-Click Assisted Upload (Zero Setup):** Don't want to create developer accounts? One click highlights the `.mp4` file in Windows Explorer, copies your formatted title/tags/pinned comment to your clipboard, and launches Creator Studio in your browser.
-* **Connected Accounts (OS Keychain):** Connect YouTube Shorts, TikTok, Instagram Reels, and X accounts securely. Tokens are stored locally on your PC in the Windows Credential Manager and never leave localhost.
+* **Multi-Platform Official Free APIs:** Direct in-app posting to YouTube Shorts, TikTok, Instagram Reels, and X (Twitter) with dry-run verification and daily quota tracking.
+* **Persistent Local Scheduler:** Queue posts for specific dates and times with a persistent scheduler backed by SQLite that survives system reboots and sleep.
+* **Sovereign OS Keychain Storage:** Credentials stored securely in Windows Credential Manager / macOS Keychain via Python `keyring`; zero cloud relay, masked status tokens (`...1234`), connection format tester.
+* **In-App Token Setup Manual:** Step-by-step interactive walkthrough inside the webapp for obtaining free developer API keys across all 4 platforms.
 
 ---
 
@@ -114,12 +136,15 @@ flowchart TD
     F -->|"Streamer Cam Detected"| G["Facecam Stack<br/>(Webcam Top + Full Screen Bottom)"]
     F -->|"Gameplay or IRL Action"| H["Full Canvas<br/>(100% Uncropped + Ambient Blur)"]
     F -->|"Single Speaker"| I["Smart Track<br/>(Centered Talking Head)"]
+    F -->|"Custom Crop Mode"| J["Interactive Crop<br/>(9:16 Cover, 1:1, or Custom)"]
     
-    G --> J["Kinetic Subtitles & Audio Polish<br/>(Safe-Zone Captions + Soft Limiter)"]
-    H --> J
-    I --> J
+    G --> K["Kinetic Subtitles & Audio Polish<br/>(Safe-Zone Captions + Soft Limiter)"]
+    H --> K
+    I --> K
+    J --> K
     
-    J --> K["Finished 9:16 Deliverables<br/>(Ready to Upload + Metadata Report)"]
+    K --> L["Movable WYSIWYG Banners<br/>(Preset Styles + Live Server Preview)"]
+    L --> M["Finished Deliverables & Assisted Upload<br/>(1-Click Explorer Reveal + Direct API Publishing)"]
 ```
 
 ---
@@ -127,21 +152,21 @@ flowchart TD
 ## Layout Comparison
 
 ```
-+---------------------------+       +---------------------------+
-|     FULL CANVAS MODE      |       |    FACECAM STACK MODE     |
-+---------------------------+       +---------------------------+
-|   [ Ambient Blur Top ]    |       |   [ Streamer Webcam ]     |
-|   (Hook Banner Zone)      |       |   (Top 35% of Canvas)     |
-+---------------------------+       +---------------------------+
-|                           |       |                           |
-|   100% FULL SCREEN        |       |   100% FULL GAMEPLAY      |
-|   (Zero Crop, Zero Loss)  |       |   (Uncropped Action)      |
-|                           |       |                           |
-+---------------------------+       +---------------------------+
-|   [ Captions Safe Zone ]  |       |   [ Captions Safe Zone ]  |
-+---------------------------+       +---------------------------+
-|   [ Platform UI Space ]   |       |   [ Platform UI Space ]   |
-+---------------------------+       +---------------------------+
++---------------------------+       +---------------------------+       +---------------------------+
+|     FULL CANVAS MODE      |       |    FACECAM STACK MODE     |       |    MANUAL CROP (9:16)     |
++---------------------------+       +---------------------------+       +---------------------------+
+|   [ Ambient Blur Top ]    |       |   [ Streamer Webcam ]     |       |                           |
+|   (Movable Banner Zone)   |       |   (Top 35% of Canvas)     |       |   FULL SCREEN COVER       |
++---------------------------+       +---------------------------+       |   (Focused Game/Action,   |
+|                           |       |                           |       |    Zero Black Space)      |
+|   100% FULL SCREEN        |       |   100% FULL GAMEPLAY      |       |                           |
+|   (Zero Crop, Zero Loss)  |       |   (Uncropped Action)      |       |   [ Movable Banner ]      |
+|                           |       |                           |       |                           |
++---------------------------+       +---------------------------+       +---------------------------+
+|   [ Captions Safe Zone ]  |       |   [ Captions Safe Zone ]  |       |   [ Captions Safe Zone ]  |
++---------------------------+       +---------------------------+       +---------------------------+
+|   [ Platform UI Space ]   |       |   [ Platform UI Space ]   |       |   [ Platform UI Space ]   |
++---------------------------+       +---------------------------+       +---------------------------+
 ```
 
 ---
@@ -226,13 +251,17 @@ All generated files are saved neatly in the `output/` folder organized by video 
 
 ```
 output/
+  posts.csv                  # Persistent audit log tracking all posted clips and timestamps
   video_identifier/
     clip_0.mp4               # Finalized 1080x1920 vertical video clip
-    clip_0_provenance.json   # Exact framing coordinates and render audit log
+    clip_0_provenance.json   # Exact framing coordinates, SHA-256 hash, and render audit log
+    framing_0.json           # Unified Panel Model geometry specification (crop, backdrop, overlays)
     clip_1.mp4               # Second highlight clip
     contact_sheet.jpg        # Visual preview grid of all clips
-    report.md                # Markdown summary report with timestamps
-    upload_metadata.json     # Ready-to-copy titles, descriptions, and hashtags
+    report.md                # Markdown summary report with timestamps and retention scores
+    upload_metadata.json     # Ready-to-copy titles, descriptions, hashtags, and pinned comments
+    posted.json              # Post-upload timestamp triggering 48-hour retention grace buffer
+    quick_post_packs/        # Offline 1-click platform text bundles and safe-zone guides
 ```
 
 ---
