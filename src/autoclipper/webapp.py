@@ -951,6 +951,227 @@ async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
     return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
 
 
+# ==============================================================================
+# Fix Gear: Unified Panel Model Framing & Re-render Endpoints
+# ==============================================================================
+
+
+class PanelSpec(BaseModel):
+    src: tuple[float, float, float, float]
+    dst: tuple[float, float, float, float]
+    fit: str = "contain"
+    focus: tuple[float, float] = (0.5, 0.5)
+
+
+class FramingRequest(BaseModel):
+    canvas: tuple[int, int] = (1080, 1920)
+    backdrop: dict[str, Any] = {"type": "blur", "brightness": -0.06}
+    panels: list[PanelSpec]
+    apply_to_all: bool = False
+    rerender: bool = False
+
+
+def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict[str, Any]:
+    import re
+    import time
+    from autoclipper import panel_model as pm
+    from autoclipper.render import render_clip
+
+    if not re.match(r"^[A-Za-z0-9_-]{1,64}$", video_id):
+        raise HTTPException(422, "Invalid video_id format")
+    if idx < 0:
+        raise HTTPException(422, "Invalid clip index")
+    if len(req.panels) > 4:
+        raise HTTPException(422, "Maximum 4 panels allowed")
+    if len(req.panels) == 0:
+        raise HTTPException(422, "At least 1 panel required")
+
+    cfg = _get_config()
+    cw, ch = req.canvas[0], req.canvas[1]
+    sw, sh = 1920, 1080  # standard base; probe actual source if available
+
+    work_dir = (cfg.resolved_work_dir / video_id).resolve()
+    cut_file = work_dir / f"cut_{idx}.mp4"
+    if cut_file.is_file():
+        try:
+            import cv2
+            cap = cv2.VideoCapture(str(cut_file))
+            if cap.isOpened():
+                sw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or sw
+                sh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or sh
+                cap.release()
+        except Exception:
+            pass
+
+    clamped_panels: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    resolved_info: list[dict[str, Any]] = []
+
+    for i, p in enumerate(req.panels):
+        fit = p.fit.lower().strip()
+        if fit not in ("contain", "expand", "cover"):
+            raise HTTPException(422, f"Invalid fit '{p.fit}'. Must be contain, expand, or cover")
+
+        # Clamp src and dst
+        sx = min(max(float(p.src[0]), 0.0), 1.0)
+        sy = min(max(float(p.src[1]), 0.0), 1.0)
+        sww = min(max(float(p.src[2]), 0.001), 1.0 - sx)
+        shh = min(max(float(p.src[3]), 0.001), 1.0 - sy)
+
+        dx = min(max(float(p.dst[0]), 0.0), 1.0)
+        dy = min(max(float(p.dst[1]), 0.0), 1.0)
+        dww = min(max(float(p.dst[2]), 0.001), 1.0 - dx)
+        dhh = min(max(float(p.dst[3]), 0.001), 1.0 - dy)
+
+        panel_dict = {
+            "src": (sx, sy, sww, shh),
+            "dst": (dx, dy, dww, dhh),
+            "fit": fit,
+            "focus": p.focus,
+        }
+        clamped_panels.append(panel_dict)
+
+        (c_src, c_dst) = pm.panel_rects(sw, sh, cw, ch, panel_dict)
+        upscale = c_dst[2] / max(1, c_src[2])
+
+        warn = None
+        if upscale > 2.5:
+            warn = "soft, consider a wider crop"
+        elif upscale > 1.5:
+            warn = "slightly soft"
+        if warn:
+            warnings.append(f"Panel {i + 1}: {warn} (upscale {upscale:.2f}x)")
+
+        resolved_info.append({
+            "panel_idx": i,
+            "crop_source_px": c_src,
+            "place_canvas_px": c_dst,
+            "upscale": round(upscale, 2),
+            "fit": fit,
+        })
+
+    framing_obj = {
+        "canvas": [cw, ch],
+        "backdrop": req.backdrop,
+        "panels": clamped_panels,
+        "fidelity": "user_cropped",
+        "warnings": warnings,
+        "resolved": resolved_info,
+    }
+
+    # Store framing JSON
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = (cfg.resolved_output_dir / video_id).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    (work_dir / f"framing_{idx}.json").write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
+    (out_dir / f"framing_{idx}.json").write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
+
+    render_time_s = None
+    out_path = out_dir / f"clip_{idx}.mp4"
+
+    if req.rerender:
+        t0 = time.perf_counter()
+        source_media = cut_file if cut_file.is_file() else (work_dir / "source.mp4")
+        ass_file = work_dir / f"subtitles_{idx}.ass"
+        if not ass_file.is_file():
+            ass_file = work_dir / "subtitles.ass"
+
+        render_clip(
+            source_media,
+            ass_file if ass_file.is_file() else None,
+            out_path,
+            cfg,
+            streamer_config=framing_obj,
+        )
+        render_time_s = round(time.perf_counter() - t0, 2)
+
+    return {
+        "ok": True,
+        "video_id": video_id,
+        "idx": idx,
+        "framing": framing_obj,
+        "warnings": warnings,
+        "render_time_s": render_time_s,
+        "output_path": str(out_path) if req.rerender else None,
+    }
+
+
+@app.get("/api/clips/{video_id}/{idx}/framing")
+@app.get("/api/clip/{video_id}/{idx}/framing")
+async def api_get_clip_framing(video_id: str, idx: int) -> JSONResponse:
+    """Retrieve current panel model framing specification for a clip."""
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    work_dir = cfg.resolved_work_dir / video_id
+
+    framing_file = out_dir / f"framing_{idx}.json"
+    if not framing_file.is_file():
+        framing_file = work_dir / f"framing_{idx}.json"
+
+    if framing_file.is_file():
+        try:
+            data = json.loads(framing_file.read_text(encoding="utf-8"))
+            return JSONResponse({"ok": True, "framing": data})
+        except Exception:
+            pass
+
+    # Default to standard FULL_FIT panel
+    default_framing = {
+        "canvas": [1080, 1920],
+        "backdrop": {"type": "blur", "brightness": -0.06},
+        "panels": [
+            {"src": [0.0, 0.0, 1.0, 1.0], "dst": [0.0, 590.0 / 1920.0, 1.0, 608.0 / 1920.0], "fit": "contain"}
+        ],
+        "fidelity": "complete",
+    }
+    return JSONResponse({"ok": True, "framing": default_framing})
+
+
+@app.post("/api/clips/{video_id}/{idx}/framing")
+@app.post("/api/clip/{video_id}/{idx}/framing")
+async def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) -> JSONResponse:
+    """Store unified panel model framing specification (manual crop / multi-panel) and optionally re-render."""
+    try:
+        res = _execute_panel_framing(video_id=video_id, idx=idx, req=req)
+        return JSONResponse(res)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Panel framing update failed for %s clip %d: %s", video_id, idx, exc)
+        raise HTTPException(500, f"Panel framing failed: {exc}")
+
+
+@app.post("/api/clips/{video_id}/{idx}/rerender")
+@app.post("/api/clip/{video_id}/{idx}/rerender")
+async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
+    """Trigger re-render of clip using its stored panel framing specification."""
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    work_dir = cfg.resolved_work_dir / video_id
+
+    framing_file = out_dir / f"framing_{idx}.json"
+    if not framing_file.is_file():
+        framing_file = work_dir / f"framing_{idx}.json"
+
+    panels_spec = [PanelSpec(src=(0.0, 0.0, 1.0, 1.0), dst=(0.0, 590.0 / 1920.0, 1.0, 608.0 / 1920.0), fit="contain")]
+    backdrop_spec = {"type": "blur", "brightness": -0.06}
+
+    if framing_file.is_file():
+        try:
+            data = json.loads(framing_file.read_text(encoding="utf-8"))
+            backdrop_spec = data.get("backdrop", backdrop_spec)
+            p_raw = data.get("panels", [])
+            if p_raw:
+                panels_spec = [PanelSpec(**p) for p in p_raw]
+        except Exception:
+            pass
+
+    req = FramingRequest(canvas=(1080, 1920), backdrop=backdrop_spec, panels=panels_spec, rerender=True)
+    res = _execute_panel_framing(video_id=video_id, idx=idx, req=req)
+    return JSONResponse(res)
+
+
 class CaptionStyleRequest(BaseModel):
     style: str
 
@@ -1159,6 +1380,227 @@ async def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
         cfg=cfg,
     )
     return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
+
+
+# ==============================================================================
+# Fix Gear: Unified Panel Model Framing & Re-render Endpoints
+# ==============================================================================
+
+
+class PanelSpec(BaseModel):
+    src: tuple[float, float, float, float]
+    dst: tuple[float, float, float, float]
+    fit: str = "contain"
+    focus: tuple[float, float] = (0.5, 0.5)
+
+
+class FramingRequest(BaseModel):
+    canvas: tuple[int, int] = (1080, 1920)
+    backdrop: dict[str, Any] = {"type": "blur", "brightness": -0.06}
+    panels: list[PanelSpec]
+    apply_to_all: bool = False
+    rerender: bool = False
+
+
+def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict[str, Any]:
+    import re
+    import time
+    from autoclipper import panel_model as pm
+    from autoclipper.render import render_clip
+
+    if not re.match(r"^[A-Za-z0-9_-]{1,64}$", video_id):
+        raise HTTPException(422, "Invalid video_id format")
+    if idx < 0:
+        raise HTTPException(422, "Invalid clip index")
+    if len(req.panels) > 4:
+        raise HTTPException(422, "Maximum 4 panels allowed")
+    if len(req.panels) == 0:
+        raise HTTPException(422, "At least 1 panel required")
+
+    cfg = _get_config()
+    cw, ch = req.canvas[0], req.canvas[1]
+    sw, sh = 1920, 1080  # standard base; probe actual source if available
+
+    work_dir = (cfg.resolved_work_dir / video_id).resolve()
+    cut_file = work_dir / f"cut_{idx}.mp4"
+    if cut_file.is_file():
+        try:
+            import cv2
+            cap = cv2.VideoCapture(str(cut_file))
+            if cap.isOpened():
+                sw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or sw
+                sh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or sh
+                cap.release()
+        except Exception:
+            pass
+
+    clamped_panels: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    resolved_info: list[dict[str, Any]] = []
+
+    for i, p in enumerate(req.panels):
+        fit = p.fit.lower().strip()
+        if fit not in ("contain", "expand", "cover"):
+            raise HTTPException(422, f"Invalid fit '{p.fit}'. Must be contain, expand, or cover")
+
+        # Clamp src and dst
+        sx = min(max(float(p.src[0]), 0.0), 1.0)
+        sy = min(max(float(p.src[1]), 0.0), 1.0)
+        sww = min(max(float(p.src[2]), 0.001), 1.0 - sx)
+        shh = min(max(float(p.src[3]), 0.001), 1.0 - sy)
+
+        dx = min(max(float(p.dst[0]), 0.0), 1.0)
+        dy = min(max(float(p.dst[1]), 0.0), 1.0)
+        dww = min(max(float(p.dst[2]), 0.001), 1.0 - dx)
+        dhh = min(max(float(p.dst[3]), 0.001), 1.0 - dy)
+
+        panel_dict = {
+            "src": (sx, sy, sww, shh),
+            "dst": (dx, dy, dww, dhh),
+            "fit": fit,
+            "focus": p.focus,
+        }
+        clamped_panels.append(panel_dict)
+
+        (c_src, c_dst) = pm.panel_rects(sw, sh, cw, ch, panel_dict)
+        upscale = c_dst[2] / max(1, c_src[2])
+
+        warn = None
+        if upscale > 2.5:
+            warn = "soft, consider a wider crop"
+        elif upscale > 1.5:
+            warn = "slightly soft"
+        if warn:
+            warnings.append(f"Panel {i + 1}: {warn} (upscale {upscale:.2f}x)")
+
+        resolved_info.append({
+            "panel_idx": i,
+            "crop_source_px": c_src,
+            "place_canvas_px": c_dst,
+            "upscale": round(upscale, 2),
+            "fit": fit,
+        })
+
+    framing_obj = {
+        "canvas": [cw, ch],
+        "backdrop": req.backdrop,
+        "panels": clamped_panels,
+        "fidelity": "user_cropped",
+        "warnings": warnings,
+        "resolved": resolved_info,
+    }
+
+    # Store framing JSON
+    work_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = (cfg.resolved_output_dir / video_id).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    (work_dir / f"framing_{idx}.json").write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
+    (out_dir / f"framing_{idx}.json").write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
+
+    render_time_s = None
+    out_path = out_dir / f"clip_{idx}.mp4"
+
+    if req.rerender:
+        t0 = time.perf_counter()
+        source_media = cut_file if cut_file.is_file() else (work_dir / "source.mp4")
+        ass_file = work_dir / f"subtitles_{idx}.ass"
+        if not ass_file.is_file():
+            ass_file = work_dir / "subtitles.ass"
+
+        render_clip(
+            source_media,
+            ass_file if ass_file.is_file() else None,
+            out_path,
+            cfg,
+            streamer_config=framing_obj,
+        )
+        render_time_s = round(time.perf_counter() - t0, 2)
+
+    return {
+        "ok": True,
+        "video_id": video_id,
+        "idx": idx,
+        "framing": framing_obj,
+        "warnings": warnings,
+        "render_time_s": render_time_s,
+        "output_path": str(out_path) if req.rerender else None,
+    }
+
+
+@app.get("/api/clips/{video_id}/{idx}/framing")
+@app.get("/api/clip/{video_id}/{idx}/framing")
+async def api_get_clip_framing(video_id: str, idx: int) -> JSONResponse:
+    """Retrieve current panel model framing specification for a clip."""
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    work_dir = cfg.resolved_work_dir / video_id
+
+    framing_file = out_dir / f"framing_{idx}.json"
+    if not framing_file.is_file():
+        framing_file = work_dir / f"framing_{idx}.json"
+
+    if framing_file.is_file():
+        try:
+            data = json.loads(framing_file.read_text(encoding="utf-8"))
+            return JSONResponse({"ok": True, "framing": data})
+        except Exception:
+            pass
+
+    # Default to standard FULL_FIT panel
+    default_framing = {
+        "canvas": [1080, 1920],
+        "backdrop": {"type": "blur", "brightness": -0.06},
+        "panels": [
+            {"src": [0.0, 0.0, 1.0, 1.0], "dst": [0.0, 590.0 / 1920.0, 1.0, 608.0 / 1920.0], "fit": "contain"}
+        ],
+        "fidelity": "complete",
+    }
+    return JSONResponse({"ok": True, "framing": default_framing})
+
+
+@app.post("/api/clips/{video_id}/{idx}/framing")
+@app.post("/api/clip/{video_id}/{idx}/framing")
+async def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) -> JSONResponse:
+    """Store unified panel model framing specification (manual crop / multi-panel) and optionally re-render."""
+    try:
+        res = _execute_panel_framing(video_id=video_id, idx=idx, req=req)
+        return JSONResponse(res)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Panel framing update failed for %s clip %d: %s", video_id, idx, exc)
+        raise HTTPException(500, f"Panel framing failed: {exc}")
+
+
+@app.post("/api/clips/{video_id}/{idx}/rerender")
+@app.post("/api/clip/{video_id}/{idx}/rerender")
+async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
+    """Trigger re-render of clip using its stored panel framing specification."""
+    cfg = _get_config()
+    out_dir = cfg.resolved_output_dir / video_id
+    work_dir = cfg.resolved_work_dir / video_id
+
+    framing_file = out_dir / f"framing_{idx}.json"
+    if not framing_file.is_file():
+        framing_file = work_dir / f"framing_{idx}.json"
+
+    panels_spec = [PanelSpec(src=(0.0, 0.0, 1.0, 1.0), dst=(0.0, 590.0 / 1920.0, 1.0, 608.0 / 1920.0), fit="contain")]
+    backdrop_spec = {"type": "blur", "brightness": -0.06}
+
+    if framing_file.is_file():
+        try:
+            data = json.loads(framing_file.read_text(encoding="utf-8"))
+            backdrop_spec = data.get("backdrop", backdrop_spec)
+            p_raw = data.get("panels", [])
+            if p_raw:
+                panels_spec = [PanelSpec(**p) for p in p_raw]
+        except Exception:
+            pass
+
+    req = FramingRequest(canvas=(1080, 1920), backdrop=backdrop_spec, panels=panels_spec, rerender=True)
+    res = _execute_panel_framing(video_id=video_id, idx=idx, req=req)
+    return JSONResponse(res)
 
 
 @app.get("/api/caption-styles")
