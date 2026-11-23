@@ -1,19 +1,56 @@
 # AutoClipper Roadmap Progress (`docs/PROGRESS.md`)
 
-Governed by `V3_PLAN.md`. Updated after each completed task.
+Governed by `V3_PLAN.md` and `Fix Gear Spec v2`. Updated after each completed task.
 
 ---
 
 ## Current Status
-- **Current Phase:** Phase 10: Multi-Platform Publishing, Scheduling & Analytics
-- **Active Task:** Phase 10 Complete (YouTube Shorts, TikTok, Instagram Reels, X)
-- **Gate Status:** Gate 10 Complete (537 Tests Passing, 100% Green, 0 Regressions)
+- **Current Phase:** Fix Gear Spec v2: Manual Crop, Movable Banner & Connected Accounts
+- **Active Task:** Fix Gear Spec v2 Complete (Manual Crop Handles, WYSIWYG Banner Overlays, OS Keychain Security, Assisted 1-Click Upload)
+- **Gate Status:** Complete (567 Tests Passing, 100% Green, 0 Regressions)
 
 ---
 
 ## Task Log
 
-### Phase 10: Multi-Platform Publishing, Scheduling & Analytics
+### Fix Gear Spec v2: Manual Crop, Movable Banner & Connected Accounts
+- [x] **Task FG.6: Interactive Manual Crop, Movable Banner & Connected Accounts UI**
+  - **Date:** 2026-11-23
+  - **Commits:** `2848607`, `27fede1`
+  - **What changed:** Built interactive manual crop tool with 4 corner / 4 edge handles, aspect ratio presets (`Fill 9:16 cover`, `Fit whole contain`, `1:1`, `4:5`, `custom`), ambient blur vs solid backdrop, magnetic snapping to center/thirds, live readout with soft upscale warnings, safe zone guides toggle, and re-render button in `src/autoclipper/templates/index.html`. Built movable banner tool on preview player with drag & resize handles, style presets (`viral_pill`, `yellow_highlight`, `cyber_glow`, `minimal_clean`), font size slider (28-72px), timing selector, live debounced WYSIWYG preview fetching from `/api/overlays/preview`, safe zone collision warnings, and burn/re-render button. Added Connected Accounts modal (`#accounts-modal`) in header for YouTube, TikTok, Instagram Reels, and X with masked status badges, connection testing, and OS Keychain storage. Added prominent 1-click Assisted Upload button (`executeAssistedUpload`) which reveals the file in Windows Explorer, copies metadata bundle to clipboard, opens platform studio, logs to `posts.csv`, and displays toast notification.
+  - **How verified:** Tested via `tests/unit/test_manual_crop_ui.py` confirming presence of all UI components, modals, buttons, and handlers.
+
+- [x] **Task FG.5: Reveal, Assist, Credential Test & Mark-Posted Endpoints**
+  - **Date:** 2026-11-23
+  - **Commits:** `62a4c50`, `6351b82`
+  - **What changed:** Implemented `POST /api/publish/{video_id}/{idx}/reveal` (opens Windows Explorer with clip selected), `POST /api/publish/{video_id}/{idx}/assist` (Tier 0 Assisted Manual Upload payload with studio link, safe zones, metadata bundle, and pre-formatted clipboard string), `POST /api/publish/credentials/test` (connection testing per platform), and `POST /api/clips/{video_id}/{idx}/mark-posted` (audit trail logging in `posts.csv` and retention grace buffer trigger) in `src/autoclipper/webapp.py`.
+  - **How verified:** 4 unit tests in `tests/unit/test_assisted_upload.py` passing in 0.50s, verifying credentials status, assist response structure, reveal path resolution, and CSV audit logging.
+
+- [x] **Task FG.4: Sovereign OS Keychain Storage & Public Account Status**
+  - **Date:** 2026-11-23
+  - **Commits:** `9ab16b2`, `060fe7f`, `56a1f88`
+  - **What changed:** Upgraded `CredentialsManager` in `src/autoclipper/api_publishers.py` to store credentials natively in OS Keychain (`AutoClipper` service via `keyring` in Windows Credential Manager / macOS Keychain) with local encrypted file fallback (`data/credentials.json`). Added `get_public_account_status()` returning strictly masked tokens (`...1234`) ensuring raw secrets are never exposed to the web client. Added `use_keyring=False` isolation option for hermetic test suites.
+  - **How verified:** 8 unit tests in `tests/unit/test_api_publishers.py` passing in 0.20s with full keyring isolation.
+
+- [x] **Task FG.3: Movable Banner Engine & WYSIWYG Server Preview**
+  - **Date:** 2026-11-23
+  - **Commits:** `8bcb4dd`, `552960b`, `9d30d5f`
+  - **What changed:** Built `src/autoclipper/banner_overlay.py` with 2x supersampled Pillow rendering, bundled `Montserrat-ExtraBold` font, Devanagari non-Latin script detection (`is_devanagari_text`), built-in style presets (`viral_pill`, `yellow_highlight`, `cyber_glow`, `minimal_clean`), timing resolver (`first 5s`, `full`, `last 5s`), and verified FFmpeg fade filter chain (`fade=t=in... fade=t=out... overlay=x:y`). Added `POST /api/overlays/preview` endpoint in `webapp.py` returning base64 transparent PNG data URIs for client-side live preview.
+  - **How verified:** 5 unit tests in `tests/unit/test_banner_overlay.py` passing in 0.16s, verifying PNG rendering, Devanagari detection, timing, presets, and FFmpeg filter generation.
+
+- [x] **Task FG.2: Local Web API Hardening & Platform Limits**
+  - **Date:** 2026-11-23
+  - **Commits:** `cdae969`, `72054a9`, `31dba6b`
+  - **What changed:** Built `src/autoclipper/platform_limits.yaml` storing platform limits, outbound domain allowlist, API versions, studio upload links, safe zones, and auth endpoints. Added `SecurityHardeningMiddleware` in `src/autoclipper/webapp.py` enforcing Host header verification (`127.0.0.1`, `localhost`, `testserver`), Origin verification blocking cross-origin CSRF from external websites, and injecting cryptographic `SESSION_TOKEN` (`X-Session-Token` guard).
+  - **How verified:** 5 unit tests in `tests/unit/test_security_hardening.py` passing in 0.35s, confirming DNS rebinding rejection, external origin blocking, and session token enforcement.
+
+- [x] **Task FG.1: Single Panel Model & Unified Framing Engine**
+  - **Date:** 2026-11-23
+  - **Commits:** `1a1a480`, `330673c`, `2f36685`, `87016c3`, `a0bee06`, `8dc3ea1`
+  - **What changed:** Built `src/autoclipper/panel_model.py` unifying all framing layouts into one Panel Model (backdrop + list of panels `src [0..1] -> dst [0..1]`). Supports `contain`, `expand` (facecam), and `cover` (manual crop) with uniform aspect scaling and even dimension invariants. Wired into `render.py` and implemented `GET/POST /api/clips/{video_id}/{idx}/framing` and `POST /api/clips/{video_id}/{idx}/rerender` with Pydantic validation, coordinate clamping, and soft upscale warnings.
+  - **How verified:** 10 reference tests in `tests/unit/test_panel_model.py` (including real FFmpeg renders for blur and solid backdrops with SSIM > 0.99) and 3 unit tests in `tests/unit/test_framing_endpoint.py` passing.
+
+---
 - [x] **Task 10.5: Audience Retention Analytics & Feedback Learner Sync**
   - **Date:** 2026-11-23
   - **Commits:** `6b10935`, `b1ab52f`
