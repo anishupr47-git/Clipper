@@ -5,13 +5,44 @@ Governed by `V3_PLAN.md`. Updated after each completed task.
 ---
 
 ## Current Status
-- **Current Phase:** Framing & Fidelity (Catalog v3)
-- **Active Task:** Framing & Fidelity Complete (All 12 Steps Delivered)
-- **Gate Status:** Gate 9 Review -> Framing & Fidelity Steps 1–12 Complete (100% Green)
+- **Current Phase:** Phase 10: Multi-Platform Publishing, Scheduling & Analytics
+- **Active Task:** Phase 10 Complete (YouTube Shorts, TikTok, Instagram Reels, X)
+- **Gate Status:** Gate 10 Complete (537 Tests Passing, 100% Green, 0 Regressions)
 
 ---
 
 ## Task Log
+
+### Phase 10: Multi-Platform Publishing, Scheduling & Analytics
+- [x] **Task 10.5: Audience Retention Analytics & Feedback Learner Sync**
+  - **Date:** 2026-11-23
+  - **Commits:** `6b10935`, `b1ab52f`
+  - **What changed:** Built `src/autoclipper/analytics.py` implementing tracking and updating of post-publication metrics (views, retention, likes, shares, framing, platform) in `posts.csv`. Built `sync_analytics_to_feedback_learner` linking real-world performance back into `FeedbackWeightLearner` (`src/autoclipper/feedback.py`) to automatically personalize candidate scoring weights (prioritizing viral high-retention moment patterns).
+  - **How verified:** 2 unit tests in `tests/unit/test_analytics.py` passing in 0.19s, verifying `posts.csv` row creation, metrics updating, summary calculations, and feedback learner sync. Total 537 unit tests passing.
+
+- [x] **Task 10.4: Web Publishing Drawer & Scheduled Queue UI**
+  - **Date:** 2026-11-23
+  - **Commits:** `f22239c`, `d93ca6f`
+  - **What changed:** Built interactive Publishing Drawer in `src/autoclipper/templates/index.html` with platform tabs (Shorts, TikTok, Reels, X), real-time UI safe-zone compliance indicator, character count limits, title/caption editor, 1-click Quick Post Pack intent generator, official API direct upload (with required user confirmation and dry-run mode), and local datetime scheduling. Added top-level Scheduled Queue modal displaying all persistent queue entries. Implemented corresponding REST endpoints in `src/autoclipper/webapp.py`.
+  - **How verified:** Webapp routes tested with unit tests in `tests/unit/test_webapp.py`, verifying JSON responses, template compilation, and client-side drawer mechanics. Total 535 unit tests passing.
+
+- [x] **Task 10.3: Free Official API Connectors & Zero-Cost Developer Integrations**
+  - **Date:** 2026-11-23
+  - **Commits:** `cf1dbdf`, `dc56399`
+  - **What changed:** Built `src/autoclipper/api_publishers.py` providing 100% free official developer API integrations for YouTube Shorts (YouTube Data API v3 resumable chunked upload), TikTok (Content Posting API v2 init + upload), Instagram Reels (Meta Graph API v21.0 container init + publish), and X (v1.1 chunked media upload INIT/APPEND/FINALIZE + v2 tweet create). Implemented `CredentialsManager` storing secrets locally in `data/credentials.json` (gitignored), and zero-cost offline dry-run verification mode.
+  - **How verified:** 6 unit tests in `tests/unit/test_api_publishers.py` passing in 0.22s, verifying credential management, dry-run simulation across all 4 platforms, missing file handling, missing token error reporting, and mocked HTTP network flows. Total 535 unit tests passing.
+
+- [x] **Task 10.2: Local Persistent Scheduler Queue**
+  - **Date:** 2026-11-23
+  - **Commits:** `0464881`, `4c79f99`
+  - **What changed:** Built `src/autoclipper/scheduler.py` providing thread-safe persistent scheduling backed by `data/schedules.json`. Features lifecycle states (`PENDING` -> `DUE` -> `PUBLISHED` / `CANCELLED`), disk persistence surviving system sleep and reboots, filtering by platform and status, due-item time queries, and completion cleanup.
+  - **How verified:** 3 unit tests in `tests/unit/test_scheduler.py` passing in 0.16s, verifying JSON serialization roundtrip, disk persistence across instances, status transitions, and due-item queries. Total 529 unit tests passing.
+
+- [x] **Task 10.1: Multi-Platform Publisher Engine & Safe-Zone Validation**
+  - **Date:** 2026-11-23
+  - **Commits:** `2312807`, `3aec479`
+  - **What changed:** Built `src/autoclipper/publisher.py` with multi-platform models, platform normalization, safe-zone bounding boxes on 1080x1920 canvas avoiding UI chrome per platform (YouTube Shorts, TikTok, Instagram Reels, X), character limits, automatic hashtag formatting, and offline Quick Post Pack generation.
+  - **How verified:** 5 unit tests in `tests/unit/test_publisher.py` passing in 0.10s, verifying platform normalization, character truncation, safe-zone collision detection, and post pack file generation. Total 526 unit tests passing.
 
 ### Framing, Fidelity & Streamer Layouts (Catalog v3)
 - [x] **Framing Step 12: Production Verification on Kai Cenat Stream**
