@@ -14,6 +14,12 @@ Governed by `V3_PLAN.md` and `Fix Gear Spec v2`. Updated after each completed ta
 ## Task Log
 
 ### Fix Gear Spec v2: Manual Crop, Movable Banner & Connected Accounts
+- [x] **Task FG.7: In-App Token Setup Manual & Comprehensive Guide**
+  - **Date:** 2026-11-23
+  - **Commits:** `8c3a5f1`, `20a56b1`, `4d58071`, `481f36d`
+  - **What changed:** Created `docs/TOKEN_SETUP_GUIDE.md` detailing step-by-step instructions for obtaining free official developer API access tokens for YouTube Shorts (Google Cloud Console + OAuth 2.0 Playground), TikTok (TikTok for Developers Content Posting API), Instagram Reels (Meta for Developers Graph API + Account ID), and X (X Developer Portal free tier). Built interactive, tabbed in-app manual accordion directly inside the Connected Accounts modal in `src/autoclipper/templates/index.html` with external portal links and clear explanation of the zero-setup 1-Click Assisted Upload alternative.
+  - **How verified:** Verified with `tests/unit/test_manual_crop_ui.py` confirming rendering of `token-guide-content`, `toggleTokenGuide`, platform guide tabs, and zero-setup instructions.
+
 - [x] **Task FG.6: Interactive Manual Crop, Movable Banner & Connected Accounts UI**
   - **Date:** 2026-11-23
   - **Commits:** `2848607`, `27fede1`
