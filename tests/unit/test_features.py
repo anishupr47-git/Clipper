@@ -83,6 +83,13 @@ def test_compute_heatmap_overlap():
     # None peaks -> 0.0
     assert compute_heatmap_overlap(10.0, 20.0, None) == 0.0
 
+    # Arbitrary N-element tuples: 3-tuple, 5-tuple, and 100-element tuple
+    large_100_tuple = tuple([10.0, 20.0] + [0.5] * 98)
+    five_tuple = (10.0, 20.0, 0.9, "extra", True)
+    assert np.isclose(compute_heatmap_overlap(10.0, 20.0, [large_100_tuple]), 1.0)
+    assert np.isclose(compute_heatmap_overlap(10.0, 20.0, [five_tuple]), 1.0)
+    assert np.isclose(compute_heatmap_overlap(10.0, 20.0, [("bad",), None, (10.0, 20.0, 1.0)]), 1.0)
+
 
 def test_add_features_multi_modal_formula():
     """Verify final multi-modal formula: 0.45*llm + 0.20*heat + 0.15*energy + 0.10*heur + 0.10*agree."""
