@@ -1271,7 +1271,7 @@ function createClipCards(count) {
 
         <!-- Movable Banner Overlay -->
         <div id="banner-movable-wrapper-${i}" style="display:none;position:absolute;left:10%;top:12%;width:80%;height:auto;z-index:20;cursor:move;user-select:none;touch-action:none;box-sizing:border-box;">
-          <img id="banner-preview-img-${i}" src="" style="width:100%;height:auto;display:block;pointer-events:none;">
+          <img id="banner-preview-img-${i}" alt="" style="width:100%;height:auto;display:none;pointer-events:none;" onload="this.style.display='block';" onerror="this.style.display='none';">
           <div id="banner-resize-handle-${i}" style="position:absolute;bottom:-5px;right:-5px;width:12px;height:12px;background:#38bdf8;border:2px solid #fff;border-radius:2px;cursor:nwse-resize;pointer-events:auto;"></div>
         </div>
       </div>
@@ -3377,6 +3377,12 @@ async function toggleBannerEditor(i) {
       const textInput = document.getElementById(`banner-text-${i}`);
       if (textInput) textInput.value = hookTxt;
     }
+    const state = window.clipBannerState[i];
+    if (state && state.rect) {
+      wrapper.style.left = `${(state.rect[0] * 100).toFixed(1)}%`;
+      wrapper.style.top = `${(state.rect[1] * 100).toFixed(1)}%`;
+      wrapper.style.width = `${(state.rect[2] * 100).toFixed(1)}%`;
+    }
     setupBannerDragging(i);
     fetchBannerPreview(i);
   }
@@ -3421,7 +3427,14 @@ function onBannerSizeInput(i, val) {
 
 async function fetchBannerPreview(i) {
   const state = window.clipBannerState[i];
-  if (!state || !state.text.trim()) return;
+  const img = document.getElementById(`banner-preview-img-${i}`);
+  if (!state || !state.text.trim()) {
+    if (img) {
+      img.removeAttribute('src');
+      img.style.display = 'none';
+    }
+    return;
+  }
 
   const payload = {
     text: state.text.slice(0, 120),
@@ -3441,11 +3454,16 @@ async function fetchBannerPreview(i) {
     });
     const data = await res.json();
     if (res.ok && data.ok) {
-      const img = document.getElementById(`banner-preview-img-${i}`);
-      if (img) img.src = data.preview_data_uri;
+      const uri = data.preview_data_uri || data.data_url;
+      if (img && uri) {
+        img.src = uri;
+      }
+    } else {
+      if (img) img.style.display = 'none';
     }
   } catch (e) {
     console.debug('Failed loading banner preview:', e);
+    if (img) img.style.display = 'none';
   }
 }
 
@@ -3527,14 +3545,25 @@ async function applyBannerOverlay(i) {
   btn.disabled = true;
   btn.textContent = 'Burning...';
   try {
+    let panels = [{
+      src: [0.0, 0.0, 1.0, 1.0],
+      dst: [0.0, 0.0, 1.0, 1.0],
+      fit: 'contain'
+    }];
+    try {
+      const fRes = await fetch(`/api/clips/${videoId}/${i}/framing`);
+      if (fRes.ok) {
+        const fData = await fRes.json();
+        if (fData.ok && fData.framing && fData.framing.panels && fData.framing.panels.length > 0) {
+          panels = fData.framing.panels;
+        }
+      }
+    } catch (_) {}
+
     const payload = {
       canvas: [1080, 1920],
       backdrop: { type: 'blur', brightness: -0.06 },
-      panels: [{
-        src: [0.0, 0.0, 1.0, 1.0],
-        dst: [0.0, 0.0, 1.0, 1.0],
-        fit: 'contain'
-      }],
+      panels: panels,
       overlays: [{
         id: `banner_${i}`,
         type: 'banner',
