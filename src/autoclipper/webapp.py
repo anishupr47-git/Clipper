@@ -1212,6 +1212,63 @@ async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
     return JSONResponse(res)
 
 
+# ==============================================================================
+# Fix Gear: WYSIWYG Overlay Preview Endpoint (Spec v2 §3.2)
+# ==============================================================================
+
+
+class OverlayPreviewRequest(BaseModel):
+    id: str = "b1"
+    type: str = "banner"
+    text: str = ""
+    rect: list[float] = [0.12, 0.115, 0.76, 0.075]
+    font: dict[str, Any] = {"family": "Montserrat-ExtraBold", "size_px": 56}
+    style: str = "viral_pill"
+    timing: dict[str, Any] = {"mode": "first", "seconds": 5.0}
+    fade: float = 0.3
+    canvas: tuple[int, int] = (1080, 1920)
+
+
+@app.post("/api/overlays/preview")
+async def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
+    """Generate exact server-rendered PNG preview for client-side WYSIWYG editing."""
+    import base64
+    from autoclipper.banner_overlay import OverlayFont, OverlaySpec, OverlayTiming, render_banner_overlay_png
+
+    f_obj = OverlayFont(
+        family=req.font.get("family", "Montserrat-ExtraBold"),
+        size_px=int(req.font.get("size_px", 56)),
+    )
+    t_obj = OverlayTiming(
+        mode=req.timing.get("mode", "first"),
+        seconds=float(req.timing.get("seconds", 5.0)),
+        start_s=float(req.timing.get("start_s", 0.0)),
+        end_s=float(req.timing.get("end_s", 5.0)),
+    )
+    spec = OverlaySpec(
+        id=req.id,
+        type=req.type,
+        text=req.text,
+        rect=req.rect,
+        font=f_obj,
+        style=req.style,
+        timing=t_obj,
+        fade=req.fade,
+    )
+    png_bytes, place_rect = render_banner_overlay_png(
+        spec,
+        canvas_w=req.canvas[0],
+        canvas_h=req.canvas[1],
+    )
+    b64_str = base64.b64encode(png_bytes).decode("ascii")
+    return JSONResponse({
+        "ok": True,
+        "data_url": f"data:image/png;base64,{b64_str}",
+        "place_rect": list(place_rect),
+        "canvas": req.canvas,
+    })
+
+
 class CaptionStyleRequest(BaseModel):
     style: str
 
@@ -1641,6 +1698,63 @@ async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
     req = FramingRequest(canvas=(1080, 1920), backdrop=backdrop_spec, panels=panels_spec, rerender=True)
     res = _execute_panel_framing(video_id=video_id, idx=idx, req=req)
     return JSONResponse(res)
+
+
+# ==============================================================================
+# Fix Gear: WYSIWYG Overlay Preview Endpoint (Spec v2 §3.2)
+# ==============================================================================
+
+
+class OverlayPreviewRequest(BaseModel):
+    id: str = "b1"
+    type: str = "banner"
+    text: str = ""
+    rect: list[float] = [0.12, 0.115, 0.76, 0.075]
+    font: dict[str, Any] = {"family": "Montserrat-ExtraBold", "size_px": 56}
+    style: str = "viral_pill"
+    timing: dict[str, Any] = {"mode": "first", "seconds": 5.0}
+    fade: float = 0.3
+    canvas: tuple[int, int] = (1080, 1920)
+
+
+@app.post("/api/overlays/preview")
+async def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
+    """Generate exact server-rendered PNG preview for client-side WYSIWYG editing."""
+    import base64
+    from autoclipper.banner_overlay import OverlayFont, OverlaySpec, OverlayTiming, render_banner_overlay_png
+
+    f_obj = OverlayFont(
+        family=req.font.get("family", "Montserrat-ExtraBold"),
+        size_px=int(req.font.get("size_px", 56)),
+    )
+    t_obj = OverlayTiming(
+        mode=req.timing.get("mode", "first"),
+        seconds=float(req.timing.get("seconds", 5.0)),
+        start_s=float(req.timing.get("start_s", 0.0)),
+        end_s=float(req.timing.get("end_s", 5.0)),
+    )
+    spec = OverlaySpec(
+        id=req.id,
+        type=req.type,
+        text=req.text,
+        rect=req.rect,
+        font=f_obj,
+        style=req.style,
+        timing=t_obj,
+        fade=req.fade,
+    )
+    png_bytes, place_rect = render_banner_overlay_png(
+        spec,
+        canvas_w=req.canvas[0],
+        canvas_h=req.canvas[1],
+    )
+    b64_str = base64.b64encode(png_bytes).decode("ascii")
+    return JSONResponse({
+        "ok": True,
+        "data_url": f"data:image/png;base64,{b64_str}",
+        "place_rect": list(place_rect),
+        "canvas": req.canvas,
+    })
 
 
 @app.get("/api/caption-styles")
