@@ -19,8 +19,12 @@ def test_webapp_index_contains_fix_gear_ui_components():
     assert 'id="btn-accounts"' in html
     assert "Link Accounts" in html
 
-    # Connected Accounts Modal
+    # Connected Accounts Modal & Token Setup Manual
     assert 'id="accounts-modal"' in html
+    assert 'id="token-guide-content"' in html
+    assert "toggleTokenGuide()" in html
+    assert 'id="guide-tab-yt"' in html
+    assert 'id="guide-pane-zero"' in html
     assert 'id="input-yt-token"' in html
     assert 'id="input-tt-token"' in html
     assert 'id="input-ig-token"' in html
