@@ -86,3 +86,57 @@ def test_post_framing_upscale_warning():
     data = res.json()
     assert len(data["warnings"]) > 0
     assert any("soft" in w.lower() for w in data["warnings"])
+
+
+def test_post_framing_with_overlays():
+    payload = {
+        "canvas": [1080, 1920],
+        "panels": [
+            {"src": [0.0, 0.0, 1.0, 1.0], "dst": [0.0, 0.0, 1.0, 1.0], "fit": "contain"}
+        ],
+        "overlays": [
+            {
+                "id": "banner_0",
+                "type": "banner",
+                "text": "TEST HEADLINE BANNER",
+                "rect": [0.1, 0.12, 0.8, 0.08],
+                "font": {"family": "Montserrat-ExtraBold", "size_px": 56},
+                "style": "viral_pill",
+                "timing": {"mode": "first", "seconds": 5},
+            }
+        ],
+    }
+    res = client.post("/api/clips/testvid1234/0/framing", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert "overlays" in data["framing"]
+    assert len(data["framing"]["overlays"]) == 1
+    assert data["framing"]["overlays"][0]["text"] == "TEST HEADLINE BANNER"
+
+    # Verify retrieval
+    get_res = client.get("/api/clips/testvid1234/0/framing")
+    assert get_res.status_code == 200
+    get_data = get_res.json()
+    assert get_data["framing"]["overlays"][0]["text"] == "TEST HEADLINE BANNER"
+
+
+def test_api_overlay_preview_dual_fields():
+    payload = {
+        "id": "b1",
+        "type": "banner",
+        "text": "VIRAL HOOK PREVIEW",
+        "rect": [0.1, 0.12, 0.8, 0.08],
+        "font": {"family": "Montserrat-ExtraBold", "size_px": 56},
+        "style": "viral_pill",
+        "timing": {"mode": "first", "seconds": 5.0},
+    }
+    res = client.post("/api/overlays/preview", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert "data_url" in data
+    assert "preview_data_uri" in data
+    assert data["data_url"] == data["preview_data_uri"]
+    assert data["data_url"].startswith("data:image/png;base64,")
+
