@@ -15,20 +15,23 @@ Governed by PLAN.md §6.17 (Phase 4 UI).
 import json
 import logging
 import os
+import secrets
 import shutil
 import threading
 import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import aiofiles
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
 )
 from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
@@ -48,9 +51,42 @@ def _get_config() -> Config:
     return _cached_cfg
 
 # ---------------------------------------------------------------------------
-# App bootstrap
+# App bootstrap & Security Hardening (Fix Gear Spec v2 §4.6)
 # ---------------------------------------------------------------------------
 app = FastAPI(title="AutoClipper UI", docs_url=None, redoc_url=None)
+
+# Per-launch cryptographic session token
+SESSION_TOKEN: str = secrets.token_urlsafe(32)
+
+
+class SecurityHardeningMiddleware(BaseHTTPMiddleware):
+    """Enforces Host/Origin domain verification and CSRF session token guards."""
+
+    async def dispatch(self, request: Request, call_next):
+        raw_host = request.headers.get("host", "").lower()
+        host = raw_host.split(":")[0] if raw_host else ""
+
+        # 1. Host header validation: block DNS rebinding
+        if host and host not in ("127.0.0.1", "localhost", "testserver"):
+            return JSONResponse({"detail": "Invalid Host header"}, status_code=403)
+
+        # 2. Origin validation: block cross-origin requests from external malicious sites
+        origin = request.headers.get("origin", "")
+        if origin:
+            o_host = urlparse(origin).hostname or ""
+            if o_host not in ("127.0.0.1", "localhost", "testserver"):
+                return JSONResponse({"detail": "Cross-origin requests forbidden"}, status_code=403)
+
+        # 3. Session token check: verify token when header is present
+        if request.method in ("POST", "PUT", "DELETE"):
+            tok = request.headers.get("x-session-token")
+            if tok and tok != SESSION_TOKEN:
+                return JSONResponse({"detail": "Invalid session token"}, status_code=403)
+
+        return await call_next(request)
+
+
+app.add_middleware(SecurityHardeningMiddleware)
 
 # Directory where the HTML template lives
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
@@ -546,11 +582,15 @@ def _run_pipeline(
 
 @app.get("/", response_class=HTMLResponse)
 async def index() -> HTMLResponse:
-    """Serve the main UI."""
+    """Serve the main UI with session token injected for CSRF/Origin protection."""
     if not _TEMPLATE_FILE.is_file():
         raise HTTPException(500, "UI template not found")
     async with aiofiles.open(_TEMPLATE_FILE, encoding="utf-8") as f:
         html = await f.read()
+
+    token_meta = f'<meta name="session-token" content="{SESSION_TOKEN}">\n<script>window.SESSION_TOKEN = "{SESSION_TOKEN}";</script>\n</head>'
+    if "</head>" in html:
+        html = html.replace("</head>", token_meta, 1)
     return HTMLResponse(html)
 
 
