@@ -107,6 +107,7 @@
 <header>
   <div class="logo">Auto<span>Clipper</span></div>
   <div style="display:flex;gap:12px;align-items:center;">
+    <button id="btn-accounts" class="btn-sm" onclick="openAccountsModal()" style="color:#38bdf8;border-color:#0284c7;font-size:10px;">🔗 Link Accounts</button>
     <button id="btn-schedules" class="btn-sm" onclick="openSchedulesModal()" style="color:#aaa;border-color:#444;font-size:10px;">📅 Scheduled Queue</button>
     <button id="btn-setup" class="btn-sm" onclick="openSetupModal()" style="color:#e50914;border-color:#e50914;font-size:10px;">⚡ System Setup & Review</button>
     <div id="status-pill">Ready</div>
@@ -401,6 +402,89 @@
     </div>
   </div>
 
+  <!-- CONNECTED ACCOUNTS MODAL -->
+  <div id="accounts-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;align-items:center;justify-content:center;padding:24px;">
+    <div style="background:#111;border:1px solid #333;max-width:850px;width:100%;max-height:90vh;overflow-y:auto;padding:32px;display:flex;flex-direction:column;gap:20px;position:relative;border-radius:6px;box-shadow:0 8px 32px rgba(0,0,0,0.8);">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #222;padding-bottom:16px;">
+        <div>
+          <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:#38bdf8;">🔗 Connected Accounts (OS Keychain)</div>
+          <div style="font-size:11px;color:#888;margin-top:4px;">Local OS Credential Manager &bull; Windows Credential Manager / Keychain &bull; Zero Cloud Relay &bull; Tokens never leave localhost</div>
+        </div>
+        <button onclick="closeAccountsModal()" class="btn-sm" style="border:none;color:#aaa;font-size:16px;cursor:pointer;">✕</button>
+      </div>
+
+      <!-- Platform Cards Grid -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:16px;">
+        <!-- YouTube -->
+        <div style="background:#151515;border:1px solid #282828;padding:16px;border-radius:4px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;font-weight:800;color:#fff;">YouTube Shorts (API v3)</span>
+            <span id="acc-status-yt" class="badge" style="font-size:10px;padding:2px 8px;border-radius:3px;background:#222;color:#888;">Checking...</span>
+          </div>
+          <div style="font-size:10px;color:#777;">OAuth 2.0 User Access Token with upload scope:</div>
+          <input type="password" id="input-yt-token" placeholder="Paste access token or leave blank..." style="background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <div style="display:flex;gap:8px;">
+            <button class="btn-sm" onclick="testAccountConnection('youtube')" style="flex:1;">Test Connection</button>
+          </div>
+        </div>
+
+        <!-- TikTok -->
+        <div style="background:#151515;border:1px solid #282828;padding:16px;border-radius:4px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;font-weight:800;color:#fff;">TikTok (API v2)</span>
+            <span id="acc-status-tt" class="badge" style="font-size:10px;padding:2px 8px;border-radius:3px;background:#222;color:#888;">Checking...</span>
+          </div>
+          <div style="font-size:10px;color:#777;">TikTok Creator Access Token:</div>
+          <input type="password" id="input-tt-token" placeholder="Paste TikTok access token..." style="background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <div style="display:flex;gap:8px;">
+            <button class="btn-sm" onclick="testAccountConnection('tiktok')" style="flex:1;">Test Connection</button>
+          </div>
+        </div>
+
+        <!-- Instagram Reels -->
+        <div style="background:#151515;border:1px solid #282828;padding:16px;border-radius:4px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;font-weight:800;color:#fff;">Instagram Reels (Graph API)</span>
+            <span id="acc-status-ig" class="badge" style="font-size:10px;padding:2px 8px;border-radius:3px;background:#222;color:#888;">Checking...</span>
+          </div>
+          <div style="font-size:10px;color:#777;">Page Access Token & Instagram Business Account ID:</div>
+          <input type="password" id="input-ig-token" placeholder="Instagram Access Token..." style="background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <input type="text" id="input-ig-account" placeholder="Instagram Account ID (numeric)..." style="background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <div style="display:flex;gap:8px;">
+            <button class="btn-sm" onclick="testAccountConnection('instagram')" style="flex:1;">Test Connection</button>
+          </div>
+        </div>
+
+        <!-- X (Twitter) -->
+        <div style="background:#151515;border:1px solid #282828;padding:16px;border-radius:4px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;font-weight:800;color:#fff;">X / Twitter (API v2)</span>
+            <span id="acc-status-x" class="badge" style="font-size:10px;padding:2px 8px;border-radius:3px;background:#222;color:#888;">Checking...</span>
+          </div>
+          <div style="font-size:10px;color:#777;">X Bearer Token / OAuth 2.0 User Token:</div>
+          <input type="password" id="input-x-token" placeholder="X Bearer Token..." style="background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <div style="display:flex;gap:8px;">
+            <button class="btn-sm" onclick="testAccountConnection('x')" style="flex:1;">Test Connection</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action buttons & feedback -->
+      <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #222;padding-top:16px;">
+        <span id="accounts-feedback" style="font-size:11px;color:#888;">Credentials are saved into local Windows Credential Manager.</span>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-sm red" onclick="saveAccountsCredentials()" style="padding:8px 16px;font-weight:800;background:#0284c7;border-color:#0284c7;">Save to OS Keychain</button>
+          <button class="btn-sm" onclick="closeAccountsModal()" style="padding:8px 16px;">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION PILL -->
+  <div id="toast-pill" style="display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#151515;border:1px solid #22c55e;color:#fff;padding:10px 20px;border-radius:6px;font-size:12px;font-weight:700;z-index:100000;box-shadow:0 4px 20px rgba(0,0,0,0.8);align-items:center;gap:8px;">
+    <span id="toast-text"></span>
+  </div>
+
 </main>
 
 <footer>
@@ -559,6 +643,23 @@ function createClipCards(count) {
           <button class="clip-play-btn"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg></button>
         </div>
         <div class="clip-dur">— : —</div>
+
+        <!-- Interactive Crop Overlay -->
+        <div id="crop-overlay-wrap-${i}" style="display:none;position:absolute;inset:0;z-index:15;pointer-events:none;">
+          <div id="safe-zones-guide-${i}" style="display:none;position:absolute;inset:0;border-top:11.45% solid rgba(239,68,68,0.3);border-bottom:25% solid rgba(239,68,68,0.3);pointer-events:none;box-sizing:border-box;"></div>
+          <div id="crop-box-element-${i}" style="position:absolute;left:10%;top:10%;width:80%;height:80%;border:2px solid #e50914;box-shadow:0 0 0 9999px rgba(0,0,0,0.65);cursor:move;pointer-events:auto;box-sizing:border-box;">
+            <div class="crop-handle nw" style="position:absolute;top:-5px;left:-5px;width:10px;height:10px;background:#e50914;border:2px solid #fff;cursor:nwse-resize;"></div>
+            <div class="crop-handle ne" style="position:absolute;top:-5px;right:-5px;width:10px;height:10px;background:#e50914;border:2px solid #fff;cursor:nesw-resize;"></div>
+            <div class="crop-handle sw" style="position:absolute;bottom:-5px;left:-5px;width:10px;height:10px;background:#e50914;border:2px solid #fff;cursor:nesw-resize;"></div>
+            <div class="crop-handle se" style="position:absolute;bottom:-5px;right:-5px;width:10px;height:10px;background:#e50914;border:2px solid #fff;cursor:nwse-resize;"></div>
+          </div>
+        </div>
+
+        <!-- Movable Banner Overlay -->
+        <div id="banner-movable-wrapper-${i}" style="display:none;position:absolute;left:10%;top:12%;width:80%;height:auto;z-index:20;cursor:move;user-select:none;touch-action:none;box-sizing:border-box;">
+          <img id="banner-preview-img-${i}" src="" style="width:100%;height:auto;display:block;pointer-events:none;">
+          <div id="banner-resize-handle-${i}" style="position:absolute;bottom:-5px;right:-5px;width:12px;height:12px;background:#38bdf8;border:2px solid #fff;border-radius:2px;cursor:nwse-resize;pointer-events:auto;"></div>
+        </div>
       </div>
       <div class="clip-meta">
         <div class="clip-title-text">Clip ${i + 1} — Pending</div>
@@ -606,6 +707,105 @@ function createClipCards(count) {
             <span id="caption-edit-status-${i}" style="font-size:10px;color:#888;">Edit words or typos; changes persist into the final render.</span>
           </div>
         </div>
+        <!-- MANUAL CROP BOX -->
+        <div class="clip-crop-box" id="crop-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:#151515;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">✂️ Interactive Manual Crop</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" id="reset-crop-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetCrop(${i})">Reset</button>
+              <button class="btn-sm red" id="apply-crop-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyCropFraming(${i})">⚡ Re-Render Crop</button>
+            </div>
+          </div>
+
+          <!-- Ratio Buttons -->
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button class="btn-sm red" id="crop-ratio-cover-${i}" onclick="setCropRatio(${i}, '9:16_cover')" style="flex:1;font-size:9px;padding:4px 2px;">📱 Fill 9:16</button>
+            <button class="btn-sm" id="crop-ratio-contain-${i}" onclick="setCropRatio(${i}, 'contain')" style="flex:1;font-size:9px;padding:4px 2px;">📺 Fit Whole</button>
+            <button class="btn-sm" id="crop-ratio-11-${i}" onclick="setCropRatio(${i}, '1:1')" style="flex:1;font-size:9px;padding:4px 2px;">⏹️ 1:1</button>
+            <button class="btn-sm" id="crop-ratio-45-${i}" onclick="setCropRatio(${i}, '4:5')" style="flex:1;font-size:9px;padding:4px 2px;">📷 4:5</button>
+            <button class="btn-sm" id="crop-ratio-custom-${i}" onclick="setCropRatio(${i}, 'custom')" style="flex:1;font-size:9px;padding:4px 2px;">Custom</button>
+          </div>
+
+          <!-- Backdrop Selector -->
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <label style="font-size:10px;color:#888;font-weight:700;">Backdrop:</label>
+            <div style="display:flex;gap:4px;flex:1;">
+              <button class="btn-sm red" id="crop-bg-blur-${i}" onclick="setCropBackdrop(${i}, 'blur')" style="flex:1;font-size:9px;padding:3px;">Blur (-6%)</button>
+              <button class="btn-sm" id="crop-bg-black-${i}" onclick="setCropBackdrop(${i}, 'black')" style="flex:1;font-size:9px;padding:3px;">Deep Black</button>
+              <button class="btn-sm" id="crop-bg-solid-${i}" onclick="setCropBackdrop(${i}, 'solid')" style="flex:1;font-size:9px;padding:3px;">Solid Color</button>
+              <input type="color" id="crop-bg-color-${i}" value="#000000" style="display:none;width:30px;height:24px;border:none;background:none;cursor:pointer;" onchange="setCropBackdrop(${i}, 'solid')">
+            </div>
+          </div>
+
+          <!-- Live Readout & Upscale Warning -->
+          <div style="background:#111;border:1px solid #222;padding:6px 8px;border-radius:3px;display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span id="crop-readout-text-${i}" style="font-size:10px;font-family:monospace;color:#bbb;">Crop: 608x1080 at (656, 0) | 9:16</span>
+              <span id="crop-upscale-badge-${i}" style="font-size:10px;font-weight:700;color:#22c55e;">1.00x (Crisp)</span>
+            </div>
+            <div id="crop-warning-text-${i}" style="display:none;font-size:10px;font-weight:700;"></div>
+          </div>
+
+          <!-- Safe-Zone Toggle & Apply All -->
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label style="font-size:10px;color:#aaa;display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="crop-safe-zone-toggle-${i}" onchange="toggleSafeZoneGuides(${i})"> Safe Zone Guides
+            </label>
+            <label style="font-size:10px;color:#aaa;display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="crop-apply-all-${i}"> Apply to all clips
+            </label>
+          </div>
+        </div>
+
+        <!-- MOVABLE BANNER BOX -->
+        <div class="clip-banner-box" id="banner-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:#151515;border:1px solid #38bdf8;border-radius:4px;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#38bdf8;">🏷️ Movable Banner / Text Overlay</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" style="padding:2px 8px;font-size:9px;" onclick="toggleBannerEditor(${i})">Hide</button>
+              <button class="btn-sm red" id="save-banner-btn-${i}" style="padding:2px 8px;font-size:9px;background:#0284c7;border-color:#0284c7;" onclick="applyBannerOverlay(${i})">💾 Burn Banner</button>
+            </div>
+          </div>
+
+          <!-- Banner Text Input -->
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <label style="font-size:10px;color:#888;font-weight:700;">Banner Text (Max 120 chars)</label>
+            <input type="text" id="banner-text-${i}" maxlength="120" placeholder="Enter headline text..." oninput="onBannerTextInput(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;outline:none;">
+          </div>
+
+          <!-- Style Preset Buttons -->
+          <div style="display:flex;gap:4px;flex-wrap:wrap;">
+            <button class="btn-sm red" id="banner-style-pill-${i}" onclick="setBannerStyle(${i}, 'viral_pill')" style="flex:1;font-size:9px;padding:4px 2px;">🔴 Viral Pill</button>
+            <button class="btn-sm" id="banner-style-yellow-${i}" onclick="setBannerStyle(${i}, 'yellow_highlight')" style="flex:1;font-size:9px;padding:4px 2px;">🟡 Yellow</button>
+            <button class="btn-sm" id="banner-style-glow-${i}" onclick="setBannerStyle(${i}, 'cyber_glow')" style="flex:1;font-size:9px;padding:4px 2px;">🔵 Cyber Glow</button>
+            <button class="btn-sm" id="banner-style-clean-${i}" onclick="setBannerStyle(${i}, 'minimal_clean')" style="flex:1;font-size:9px;padding:4px 2px;">⚪ Minimal</button>
+          </div>
+
+          <!-- Font Size Slider & Timing -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div style="display:flex;flex-direction:column;gap:2px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <label style="font-size:10px;color:#888;">Font Size</label>
+                <span id="banner-size-val-${i}" style="font-size:10px;color:#fff;">56px</span>
+              </div>
+              <input type="range" id="banner-size-${i}" min="28" max="72" value="56" oninput="onBannerSizeInput(${i}, this.value)" style="width:100%;">
+            </div>
+            <div style="display:flex;flex-direction:column;gap:2px;">
+              <label style="font-size:10px;color:#888;">Timing</label>
+              <select id="banner-timing-${i}" onchange="onBannerTextInput(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;outline:none;">
+                <option value="first" selected>First 5s</option>
+                <option value="full">Full Clip</option>
+                <option value="last">Last 5s</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Collision and UI warning -->
+          <div id="banner-warning-${i}" style="display:none;font-size:10px;color:#eab308;background:#201800;border:1px solid #eab308;padding:4px 6px;border-radius:3px;">
+            ⚠️ In platform UI zone (may be obscured by icons/captions).
+          </div>
+        </div>
+
         <div class="clip-reframe-box" id="reframe-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:#151515;border:1px solid #e50914;border-radius:4px;flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">Framing, Fidelity & Streamer Layout</span>
@@ -737,16 +937,19 @@ function createClipCards(count) {
         </div>
         <div class="clip-actions">
           <div class="clip-action-row">
-            <button class="btn-sm" onclick="toggleTrimEditor(${i})">✂️ Trim</button>
+            <button class="btn-sm red" id="crop-toggle-btn-${i}" onclick="toggleCropEditor(${i})">✂️ Crop</button>
+            <button class="btn-sm" id="banner-toggle-btn-${i}" style="color:#38bdf8;border-color:#0284c7;" onclick="toggleBannerEditor(${i})">🏷️ Banner</button>
             <button class="btn-sm" onclick="toggleReframeEditor(${i})">🎯 Reframe</button>
+            <button class="btn-sm" onclick="toggleTrimEditor(${i})">✂️ Trim</button>
             <button class="btn-sm" onclick="toggleCaptionEditor(${i})">📝 Captions</button>
+          </div>
+          <div class="clip-action-row" style="margin-top:2px;">
+            <button class="btn-sm red" style="flex:2;font-weight:800;letter-spacing:1px;background:#16a34a;border-color:#16a34a;color:#fff;" onclick="executeAssistedUpload(${i})">🚀 Assisted Upload (1-Click)</button>
+            <button class="btn-sm" style="flex:1;" onclick="togglePublishDrawer(${i})">Publish / Schedule</button>
           </div>
           <div class="clip-action-row">
             <button class="btn-sm" onclick="copyCaption(${i})">📋 Copy Caption</button>
             <button class="btn-sm" onclick="copyMeta(${i})">📦 Copy All Meta</button>
-          </div>
-          <div class="clip-action-row" style="margin-top:2px;">
-            <button class="btn-sm red" style="flex:1;font-weight:800;letter-spacing:1px;background:#e50914;" onclick="togglePublishDrawer(${i})">🚀 Multi-Platform Publish & Schedule</button>
           </div>
           <div class="clip-action-row" style="margin-top:2px;">
             <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none;flex:2;font-weight:800;" download>⬇ Download MP4</a>
@@ -2004,6 +2207,733 @@ async function cancelScheduleItem(id) {
 
 async function clearCompletedSchedules() {
   refreshSchedulesList();
+}
+
+// ===========================================================================
+// Fix Gear Spec v2: Manual Crop, Movable Banner & Connected Accounts Logic
+// ===========================================================================
+
+// ── Toast Notification ─────────────────────────────────────────────────────
+function showToast(msg, isSuccess = true) {
+  const t = document.getElementById('toast-pill');
+  const txt = document.getElementById('toast-text');
+  if (!t || !txt) return;
+  txt.textContent = msg;
+  t.style.borderColor = isSuccess ? '#22c55e' : '#ef4444';
+  t.style.display = 'flex';
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => { t.style.display = 'none'; }, 3800);
+}
+
+// ── Connected Accounts Modal ───────────────────────────────────────────────
+function openAccountsModal() {
+  const modal = document.getElementById('accounts-modal');
+  if (modal) modal.style.display = 'flex';
+  loadAccountsCredentials();
+}
+
+function closeAccountsModal() {
+  const modal = document.getElementById('accounts-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+async function loadAccountsCredentials() {
+  try {
+    const res = await fetch('/api/publish/credentials');
+    if (!res.ok) return;
+    const data = await res.json();
+    const accs = data.accounts || {};
+
+    const updateBadge = (id, acc) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (acc && acc.connected) {
+        el.textContent = `🟢 Connected (${acc.masked || 'Active'})`;
+        el.style.background = '#064e3b';
+        el.style.color = '#34d399';
+      } else {
+        el.textContent = '⚪ Not Connected';
+        el.style.background = '#222';
+        el.style.color = '#888';
+      }
+    };
+
+    updateBadge('acc-status-yt', accs.youtube);
+    updateBadge('acc-status-tt', accs.tiktok);
+    updateBadge('acc-status-ig', accs.instagram);
+    updateBadge('acc-status-x', accs.x);
+  } catch (e) {
+    console.debug('Failed loading accounts credentials:', e);
+  }
+}
+
+async function saveAccountsCredentials() {
+  const fb = document.getElementById('accounts-feedback');
+  const payload = {};
+  const yt = document.getElementById('input-yt-token').value.trim();
+  const tt = document.getElementById('input-tt-token').value.trim();
+  const ig = document.getElementById('input-ig-token').value.trim();
+  const igAcc = document.getElementById('input-ig-account').value.trim();
+  const x = document.getElementById('input-x-token').value.trim();
+
+  if (yt) payload.YOUTUBE_ACCESS_TOKEN = yt;
+  if (tt) payload.TIKTOK_ACCESS_TOKEN = tt;
+  if (ig) payload.INSTAGRAM_ACCESS_TOKEN = ig;
+  if (igAcc) payload.INSTAGRAM_ACCOUNT_ID = igAcc;
+  if (x) payload.X_BEARER_TOKEN = x;
+
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+    const res = await fetch('/api/publish/credentials', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      if (fb) fb.innerHTML = '<span style="color:#22c55e;font-weight:700;">✓ Credentials saved to local OS Keychain!</span>';
+      showToast('Saved to OS Keychain (Windows Credential Manager)!', true);
+      loadAccountsCredentials();
+      document.getElementById('input-yt-token').value = '';
+      document.getElementById('input-tt-token').value = '';
+      document.getElementById('input-ig-token').value = '';
+      document.getElementById('input-ig-account').value = '';
+      document.getElementById('input-x-token').value = '';
+    } else {
+      if (fb) fb.innerHTML = '<span style="color:#ef4444;">Failed to save credentials.</span>';
+    }
+  } catch (e) {
+    if (fb) fb.innerHTML = `<span style="color:#ef4444;">Error: ${e.message}</span>`;
+  }
+}
+
+async function testAccountConnection(platform) {
+  const fb = document.getElementById('accounts-feedback');
+  if (fb) fb.textContent = `Testing ${platform} credential format...`;
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+    const res = await fetch('/api/publish/credentials/test', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ platform: platform })
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (fb) fb.innerHTML = `<span style="color:#22c55e;font-weight:700;">✓ ${data.message}</span>`;
+      showToast(data.message, true);
+    } else {
+      if (fb) fb.innerHTML = `<span style="color:#ef4444;">${data.error || 'Connection failed'}</span>`;
+      showToast(data.error || 'Connection failed', false);
+    }
+  } catch (e) {
+    if (fb) fb.innerHTML = `<span style="color:#ef4444;">Error: ${e.message}</span>`;
+  }
+}
+
+// ── Assisted Manual Upload (Tier 0) ────────────────────────────────────────
+async function executeAssistedUpload(i) {
+  if (!videoId) {
+    alert('Please run or select a video first.');
+    return;
+  }
+  try {
+    showToast('🚀 Launching Assisted Upload...', true);
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+    // 1. Fetch assist package
+    const assistRes = await fetch(`/api/publish/${videoId}/${i}/assist`, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ platform: 'youtube' })
+    });
+    if (!assistRes.ok) throw new Error('Assisted upload fetch failed');
+    const assistData = await assistRes.json();
+
+    // 2. Copy metadata bundle to clipboard
+    if (navigator.clipboard && assistData.metadata && assistData.metadata.bundle_text) {
+      await navigator.clipboard.writeText(assistData.metadata.bundle_text);
+    }
+
+    // 3. Open local folder and select MP4 in Windows Explorer
+    fetch(`/api/publish/${videoId}/${i}/reveal`, { method: 'POST', headers: headers });
+
+    // 4. Mark clip as posted
+    fetch(`/api/clips/${videoId}/${i}/mark-posted`, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ platform: 'youtube' })
+    });
+
+    // 5. Open studio upload url
+    if (assistData.upload_url) {
+      window.open(assistData.upload_url, '_blank');
+    }
+
+    showToast('📂 Opened MP4 in Explorer & Copied tags! Ready to drag & drop into Studio.', true);
+  } catch (err) {
+    alert('Assisted upload error: ' + err.message);
+  }
+}
+
+// ── Interactive Manual Crop State & Logic ──────────────────────────────────
+window.clipCropState = {};
+
+async function toggleCropEditor(i) {
+  const box = document.getElementById(`crop-box-${i}`);
+  const overlay = document.getElementById(`crop-overlay-wrap-${i}`);
+  if (!box || !overlay) return;
+
+  const isOpening = box.style.display === 'none' || box.style.display === '';
+  box.style.display = isOpening ? 'flex' : 'none';
+  overlay.style.display = isOpening ? 'block' : 'none';
+
+  if (isOpening) {
+    const reframeBox = document.getElementById(`reframe-box-${i}`);
+    if (reframeBox) reframeBox.style.display = 'none';
+    const bannerBox = document.getElementById(`banner-box-${i}`);
+    if (bannerBox) bannerBox.style.display = 'none';
+
+    if (!window.clipCropState[i]) {
+      window.clipCropState[i] = {
+        x: 0.15,
+        y: 0.0,
+        w: 0.5625,
+        h: 1.0,
+        ratio: '9:16_cover',
+        fit: 'cover',
+        backdrop: { type: 'blur', brightness: -0.06 }
+      };
+      if (videoId) {
+        try {
+          const res = await fetch(`/api/clips/${videoId}/${i}/framing`);
+          if (res.ok) {
+            const fData = await res.json();
+            const panel = (fData.framing && fData.framing.panels && fData.framing.panels[0]);
+            if (panel && panel.src) {
+              window.clipCropState[i].x = panel.src[0];
+              window.clipCropState[i].y = panel.src[1];
+              window.clipCropState[i].w = panel.src[2];
+              window.clipCropState[i].h = panel.src[3];
+              window.clipCropState[i].fit = panel.fit || 'cover';
+              window.clipCropState[i].backdrop = fData.framing.backdrop || { type: 'blur', brightness: -0.06 };
+            }
+          }
+        } catch (e) {
+          console.debug('Failed loading stored framing:', e);
+        }
+      }
+    }
+    updateCropBoxDOM(i);
+    setupCropDragging(i);
+  }
+}
+
+function toggleSafeZoneGuides(i) {
+  const chk = document.getElementById(`crop-safe-zone-toggle-${i}`);
+  const guide = document.getElementById(`safe-zones-guide-${i}`);
+  if (guide) guide.style.display = chk && chk.checked ? 'block' : 'none';
+}
+
+function setCropRatio(i, mode) {
+  const state = window.clipCropState[i] || {};
+  state.ratio = mode;
+  ['cover', 'contain', '11', '45', 'custom'].forEach(r => {
+    const b = document.getElementById(`crop-ratio-${r}-${i}`);
+    if (b) b.classList.remove('red');
+  });
+
+  if (mode === '9:16_cover') {
+    state.fit = 'cover';
+    state.w = 0.5625;
+    state.h = 1.0;
+    state.x = (1.0 - state.w) / 2.0;
+    state.y = 0.0;
+    const b = document.getElementById(`crop-ratio-cover-${i}`);
+    if (b) b.classList.add('red');
+  } else if (mode === 'contain') {
+    state.fit = 'contain';
+    state.w = 1.0;
+    state.h = 1.0;
+    state.x = 0.0;
+    state.y = 0.0;
+    const b = document.getElementById(`crop-ratio-contain-${i}`);
+    if (b) b.classList.add('red');
+  } else if (mode === '1:1') {
+    state.fit = 'contain';
+    state.w = 0.5625;
+    state.h = 0.5625;
+    state.x = (1.0 - state.w) / 2.0;
+    state.y = (1.0 - state.h) / 2.0;
+    const b = document.getElementById(`crop-ratio-11-${i}`);
+    if (b) b.classList.add('red');
+  } else if (mode === '4:5') {
+    state.fit = 'contain';
+    state.w = 0.6;
+    state.h = 0.75;
+    state.x = (1.0 - state.w) / 2.0;
+    state.y = (1.0 - state.h) / 2.0;
+    const b = document.getElementById(`crop-ratio-45-${i}`);
+    if (b) b.classList.add('red');
+  } else {
+    state.fit = 'cover';
+    const b = document.getElementById(`crop-ratio-custom-${i}`);
+    if (b) b.classList.add('red');
+  }
+
+  window.clipCropState[i] = state;
+  updateCropBoxDOM(i);
+}
+
+function setCropBackdrop(i, type) {
+  const state = window.clipCropState[i] || {};
+  ['blur', 'black', 'solid'].forEach(k => {
+    const b = document.getElementById(`crop-bg-${k}-${i}`);
+    if (b) b.classList.remove('red');
+  });
+
+  const colInput = document.getElementById(`crop-bg-color-${i}`);
+  if (type === 'blur') {
+    state.backdrop = { type: 'blur', brightness: -0.06 };
+    document.getElementById(`crop-bg-blur-${i}`)?.classList.add('red');
+    if (colInput) colInput.style.display = 'none';
+  } else if (type === 'black') {
+    state.backdrop = { type: 'solid', color: '#000000' };
+    document.getElementById(`crop-bg-black-${i}`)?.classList.add('red');
+    if (colInput) colInput.style.display = 'none';
+  } else {
+    const colVal = colInput ? colInput.value : '#101010';
+    state.backdrop = { type: 'solid', color: colVal };
+    document.getElementById(`crop-bg-solid-${i}`)?.classList.add('red');
+    if (colInput) colInput.style.display = 'inline-block';
+  }
+  window.clipCropState[i] = state;
+}
+
+function updateCropBoxDOM(i) {
+  const state = window.clipCropState[i];
+  if (!state) return;
+  const el = document.getElementById(`crop-box-element-${i}`);
+  if (!el) return;
+
+  state.x = Math.max(0.0, Math.min(1.0 - state.w, state.x));
+  state.y = Math.max(0.0, Math.min(1.0 - state.h, state.y));
+  state.w = Math.max(0.05, Math.min(1.0, state.w));
+  state.h = Math.max(0.05, Math.min(1.0, state.h));
+
+  el.style.left = `${(state.x * 100).toFixed(1)}%`;
+  el.style.top = `${(state.y * 100).toFixed(1)}%`;
+  el.style.width = `${(state.w * 100).toFixed(1)}%`;
+  el.style.height = `${(state.h * 100).toFixed(1)}%`;
+
+  const srcW = Math.round(state.w * 1920);
+  const srcH = Math.round(state.h * 1080);
+  const srcX = Math.round(state.x * 1920);
+  const srcY = Math.round(state.y * 1080);
+  const upscale = (1080.0 / Math.max(1, srcW)).toFixed(2);
+
+  const readout = document.getElementById(`crop-readout-text-${i}`);
+  if (readout) {
+    readout.textContent = `Crop: ${srcW}x${srcH} at (${srcX}, ${srcY}) | Scale: ${upscale}x`;
+  }
+
+  const badge = document.getElementById(`crop-upscale-badge-${i}`);
+  const warningEl = document.getElementById(`crop-warning-text-${i}`);
+  if (badge) {
+    const scaleVal = parseFloat(upscale);
+    if (scaleVal > 2.5) {
+      badge.textContent = `${upscale}x (Soft Crop)`;
+      badge.style.color = '#ef4444';
+      if (warningEl) {
+        warningEl.style.display = 'block';
+        warningEl.style.color = '#ef4444';
+        warningEl.textContent = '🛑 Upscale > 2.5x: Video may appear blurry. Consider a wider crop.';
+      }
+    } else if (scaleVal > 1.5) {
+      badge.textContent = `${upscale}x (Slightly Soft)`;
+      badge.style.color = '#eab308';
+      if (warningEl) {
+        warningEl.style.display = 'block';
+        warningEl.style.color = '#eab308';
+        warningEl.textContent = '⚠️ Upscale > 1.5x: Slight softness on vertical screens.';
+      }
+    } else {
+      badge.textContent = `${upscale}x (Crisp)`;
+      badge.style.color = '#22c55e';
+      if (warningEl) warningEl.style.display = 'none';
+    }
+  }
+}
+
+function setupCropDragging(i) {
+  const el = document.getElementById(`crop-box-element-${i}`);
+  const wrap = document.getElementById(`crop-overlay-wrap-${i}`);
+  if (!el || !wrap || el._dragInitialized) return;
+  el._dragInitialized = true;
+
+  let isDragging = false;
+  let isResizing = false;
+  let activeHandle = null;
+  let startX = 0, startY = 0;
+  let startLeft = 0, startTop = 0, startWidth = 0, startHeight = 0;
+
+  el.addEventListener('mousedown', (e) => {
+    if (e.target.classList.contains('crop-handle')) {
+      isResizing = true;
+      activeHandle = e.target;
+    } else {
+      isDragging = true;
+    }
+    startX = e.clientX;
+    startY = e.clientY;
+    const rect = el.getBoundingClientRect();
+    const wrapRect = wrap.getBoundingClientRect();
+    startLeft = (rect.left - wrapRect.left) / wrapRect.width;
+    startTop = (rect.top - wrapRect.top) / wrapRect.height;
+    startWidth = rect.width / wrapRect.width;
+    startHeight = rect.height / wrapRect.height;
+    e.preventDefault();
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging && !isResizing) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    const dx = (e.clientX - startX) / wrapRect.width;
+    const dy = (e.clientY - startY) / wrapRect.height;
+    const state = window.clipCropState[i];
+    if (!state) return;
+
+    if (isDragging) {
+      let nx = startLeft + dx;
+      let ny = startTop + dy;
+      const centerX = nx + state.w / 2.0;
+      if (Math.abs(centerX - 0.5) < 0.03) nx = 0.5 - state.w / 2.0;
+      const centerY = ny + state.h / 2.0;
+      if (Math.abs(centerY - 0.5) < 0.03) ny = 0.5 - state.h / 2.0;
+
+      state.x = Math.max(0.0, Math.min(1.0 - state.w, nx));
+      state.y = Math.max(0.0, Math.min(1.0 - state.h, ny));
+    } else if (isResizing) {
+      if (activeHandle.classList.contains('se')) {
+        state.w = Math.max(0.1, Math.min(1.0 - state.x, startWidth + dx));
+        state.h = Math.max(0.1, Math.min(1.0 - state.y, startHeight + dy));
+      } else if (activeHandle.classList.contains('sw')) {
+        const nw = Math.max(0.1, startWidth - dx);
+        state.x = Math.max(0.0, startLeft + (startWidth - nw));
+        state.w = nw;
+        state.h = Math.max(0.1, Math.min(1.0 - state.y, startHeight + dy));
+      } else if (activeHandle.classList.contains('ne')) {
+        state.w = Math.max(0.1, Math.min(1.0 - state.x, startWidth + dx));
+        const nh = Math.max(0.1, startHeight - dy);
+        state.y = Math.max(0.0, startTop + (startHeight - nh));
+        state.h = nh;
+      } else if (activeHandle.classList.contains('nw')) {
+        const nw = Math.max(0.1, startWidth - dx);
+        const nh = Math.max(0.1, startHeight - dy);
+        state.x = Math.max(0.0, startLeft + (startWidth - nw));
+        state.y = Math.max(0.0, startTop + (startHeight - nh));
+        state.w = nw;
+        state.h = nh;
+      }
+    }
+    updateCropBoxDOM(i);
+  });
+
+  window.addEventListener('mouseup', () => {
+    isDragging = false;
+    isResizing = false;
+    activeHandle = null;
+  });
+}
+
+async function applyCropFraming(i) {
+  const btn = document.getElementById(`apply-crop-btn-${i}`);
+  const state = window.clipCropState[i] || {
+    x: 0.15, y: 0.0, w: 0.5625, h: 1.0, fit: 'cover',
+    backdrop: { type: 'blur', brightness: -0.06 }
+  };
+  const applyAll = document.getElementById(`crop-apply-all-${i}`)?.checked || false;
+
+  btn.disabled = true;
+  btn.textContent = 'Cropping...';
+  try {
+    const payload = {
+      canvas: [1080, 1920],
+      backdrop: state.backdrop || { type: 'blur', brightness: -0.06 },
+      panels: [{
+        src: [state.x, state.y, state.w, state.h],
+        dst: [0.0, 0.0, 1.0, 1.0],
+        fit: state.fit || 'cover',
+        focus: [0.5, 0.5]
+      }],
+      rerender: true,
+      apply_to_all: applyAll
+    };
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+    const res = await fetch(`/api/clips/${videoId}/${i}/framing`, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      btn.textContent = '⚡ Done!';
+      showToast(`Clip ${i+1} cropped and re-rendered successfully!`, true);
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const v = card.querySelector('video');
+        if (v) {
+          v.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          v.load();
+        }
+      }
+    } else {
+      throw new Error(data.detail || 'Failed to crop clip');
+    }
+  } catch (err) {
+    alert('Crop error: ' + err.message);
+  } finally {
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = '⚡ Re-Render Crop';
+    }, 2500);
+  }
+}
+
+function resetCrop(i) {
+  setCropRatio(i, 'contain');
+  showToast('Reset to Full Frame contain.', true);
+}
+
+// ── Movable Banner State & Logic ───────────────────────────────────────────
+window.clipBannerState = {};
+
+async function toggleBannerEditor(i) {
+  const box = document.getElementById(`banner-box-${i}`);
+  const wrapper = document.getElementById(`banner-movable-wrapper-${i}`);
+  if (!box || !wrapper) return;
+
+  const isOpening = box.style.display === 'none' || box.style.display === '';
+  box.style.display = isOpening ? 'flex' : 'none';
+  wrapper.style.display = isOpening ? 'block' : 'none';
+
+  if (isOpening) {
+    const cropBox = document.getElementById(`crop-box-${i}`);
+    if (cropBox) cropBox.style.display = 'none';
+    const cropOverlay = document.getElementById(`crop-overlay-wrap-${i}`);
+    if (cropOverlay) cropOverlay.style.display = 'none';
+
+    if (!window.clipBannerState[i]) {
+      const card = document.getElementById(`card-${i}`);
+      const hookTxt = card?.querySelector('.clip-hook')?.textContent || 'WATCH TILL THE END';
+      window.clipBannerState[i] = {
+        text: hookTxt,
+        style: 'viral_pill',
+        size: 56,
+        timing: 'first',
+        rect: [0.1, 0.12, 0.8, 0.08]
+      };
+      const textInput = document.getElementById(`banner-text-${i}`);
+      if (textInput) textInput.value = hookTxt;
+    }
+    setupBannerDragging(i);
+    fetchBannerPreview(i);
+  }
+}
+
+function setBannerStyle(i, styleName) {
+  const state = window.clipBannerState[i] || {};
+  state.style = styleName;
+  ['pill', 'yellow', 'glow', 'clean'].forEach(k => {
+    document.getElementById(`banner-style-${k}-${i}`)?.classList.remove('red');
+  });
+  if (styleName === 'viral_pill') document.getElementById(`banner-style-pill-${i}`)?.classList.add('red');
+  if (styleName === 'yellow_highlight') document.getElementById(`banner-style-yellow-${i}`)?.classList.add('red');
+  if (styleName === 'cyber_glow') document.getElementById(`banner-style-glow-${i}`)?.classList.add('red');
+  if (styleName === 'minimal_clean') document.getElementById(`banner-style-clean-${i}`)?.classList.add('red');
+  window.clipBannerState[i] = state;
+  fetchBannerPreview(i);
+}
+
+function onBannerTextInput(i) {
+  const state = window.clipBannerState[i] || {};
+  const textInput = document.getElementById(`banner-text-${i}`);
+  const timingSelect = document.getElementById(`banner-timing-${i}`);
+  if (textInput) state.text = textInput.value;
+  if (timingSelect) state.timing = timingSelect.value;
+  window.clipBannerState[i] = state;
+
+  clearTimeout(window._bannerDebounce);
+  window._bannerDebounce = setTimeout(() => { fetchBannerPreview(i); }, 200);
+}
+
+function onBannerSizeInput(i, val) {
+  const state = window.clipBannerState[i] || {};
+  state.size = parseInt(val, 10);
+  const valEl = document.getElementById(`banner-size-val-${i}`);
+  if (valEl) valEl.textContent = `${val}px`;
+  window.clipBannerState[i] = state;
+
+  clearTimeout(window._bannerDebounce);
+  window._bannerDebounce = setTimeout(() => { fetchBannerPreview(i); }, 200);
+}
+
+async function fetchBannerPreview(i) {
+  const state = window.clipBannerState[i];
+  if (!state || !state.text.trim()) return;
+
+  const payload = {
+    text: state.text.slice(0, 120),
+    rect: state.rect || [0.1, 0.12, 0.8, 0.08],
+    font: { family: 'Montserrat-ExtraBold', size_px: state.size || 56 },
+    style: state.style || 'viral_pill',
+    timing: { mode: state.timing || 'first', seconds: 5 }
+  };
+
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+    const res = await fetch('/api/overlays/preview', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      const img = document.getElementById(`banner-preview-img-${i}`);
+      if (img) img.src = data.preview_data_uri;
+    }
+  } catch (e) {
+    console.debug('Failed loading banner preview:', e);
+  }
+}
+
+function setupBannerDragging(i) {
+  const wrapper = document.getElementById(`banner-movable-wrapper-${i}`);
+  const resizeHandle = document.getElementById(`banner-resize-handle-${i}`);
+  const card = document.getElementById(`card-${i}`);
+  const thumb = card?.querySelector('.clip-thumb');
+  if (!wrapper || !thumb || wrapper._dragInitialized) return;
+  wrapper._dragInitialized = true;
+
+  let isDragging = false;
+  let isResizing = false;
+  let startX = 0, startY = 0;
+  let startLeft = 0, startTop = 0, startWidth = 0;
+
+  wrapper.addEventListener('mousedown', (e) => {
+    if (e.target === resizeHandle) {
+      isResizing = true;
+    } else {
+      isDragging = true;
+    }
+    startX = e.clientX;
+    startY = e.clientY;
+    const rect = wrapper.getBoundingClientRect();
+    const thumbRect = thumb.getBoundingClientRect();
+    startLeft = (rect.left - thumbRect.left) / thumbRect.width;
+    startTop = (rect.top - thumbRect.top) / thumbRect.height;
+    startWidth = rect.width / thumbRect.width;
+    e.preventDefault();
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging && !isResizing) return;
+    const thumbRect = thumb.getBoundingClientRect();
+    const dx = (e.clientX - startX) / thumbRect.width;
+    const dy = (e.clientY - startY) / thumbRect.height;
+    const state = window.clipBannerState[i];
+    if (!state) return;
+
+    if (isDragging) {
+      let nx = Math.max(0.02, Math.min(0.98 - (state.rect[2] || 0.8), startLeft + dx));
+      let ny = Math.max(0.02, Math.min(0.9, startTop + dy));
+      wrapper.style.left = `${(nx * 100).toFixed(1)}%`;
+      wrapper.style.top = `${(ny * 100).toFixed(1)}%`;
+      state.rect[0] = nx;
+      state.rect[1] = ny;
+
+      const warnEl = document.getElementById(`banner-warning-${i}`);
+      if (warnEl) {
+        if (ny < 0.115 || ny > 0.75) {
+          warnEl.style.display = 'block';
+          warnEl.textContent = '⚠️ In platform safe zone (top 220px or bottom 480px: profile / captions may overlap banner).';
+        } else {
+          warnEl.style.display = 'none';
+        }
+      }
+    } else if (isResizing) {
+      let nw = Math.max(0.3, Math.min(0.96, startWidth + dx));
+      wrapper.style.width = `${(nw * 100).toFixed(1)}%`;
+      state.rect[2] = nw;
+    }
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (isDragging || isResizing) {
+      isDragging = false;
+      isResizing = false;
+      fetchBannerPreview(i);
+    }
+  });
+}
+
+async function applyBannerOverlay(i) {
+  const btn = document.getElementById(`save-banner-btn-${i}`);
+  const state = window.clipBannerState[i];
+  if (!state) return;
+
+  btn.disabled = true;
+  btn.textContent = 'Burning...';
+  try {
+    const payload = {
+      canvas: [1080, 1920],
+      backdrop: { type: 'blur', brightness: -0.06 },
+      panels: [{
+        src: [0.0, 0.0, 1.0, 1.0],
+        dst: [0.0, 0.0, 1.0, 1.0],
+        fit: 'contain'
+      }],
+      overlays: [{
+        id: `banner_${i}`,
+        type: 'banner',
+        text: state.text.slice(0, 120),
+        rect: state.rect || [0.1, 0.12, 0.8, 0.08],
+        font: { family: 'Montserrat-ExtraBold', size_px: state.size || 56 },
+        style: state.style || 'viral_pill',
+        timing: { mode: state.timing || 'first', seconds: 5 }
+      }],
+      rerender: true
+    };
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+    const res = await fetch(`/api/clips/${videoId}/${i}/framing`, {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      showToast('Banner burned and re-rendered into clip!', true);
+      const card = document.getElementById(`card-${i}`);
+      if (card) {
+        const v = card.querySelector('video');
+        if (v) {
+          v.src = `/api/clip/${videoId}/${i}?t=${Date.now()}`;
+          v.load();
+        }
+      }
+    } else {
+      throw new Error(data.detail || 'Banner burning failed');
+    }
+  } catch (err) {
+    alert('Banner error: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '💾 Burn Banner';
+  }
 }
 
 // ── Initialize Default 3 Cards on Load ─────────────────────────────────────
