@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Status-Production%20Ready-success?style=flat-square" alt="Status" />
-  <img src="https://img.shields.io/badge/Tests-588%20Passing%20(100%25)-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-670%2B%20Passing%20(100%25)-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20Offline-blueviolet?style=flat-square" alt="Privacy" />
   <img src="https://img.shields.io/badge/Security-OS%20Keychain%20(Windows%20Credential%20Manager)-blue?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/Cost-%240%20(No%20Monthly%20Fees)-green?style=flat-square" alt="Cost" />
@@ -117,6 +117,28 @@ Livestreams often suffer from screaming mic distortion and uneven volume. Clippe
 * **Persistent Local Scheduler:** Queue posts for specific dates and times with a persistent scheduler backed by SQLite that survives system reboots and sleep.
 * **Sovereign OS Keychain Storage:** Credentials stored securely in Windows Credential Manager / macOS Keychain via Python `keyring`; zero cloud relay, masked status tokens (`...1234`), connection format tester.
 * **In-App Token Setup Manual:** Step-by-step interactive walkthrough inside the webapp for obtaining free developer API keys across all 4 platforms.
+
+### 10. Ask Your Stream (Natural-Language Speech Retrieval)
+* **Instant Natural-Language Search:** Type what you want to find (*"when he rage quits"*, *"every time he screams"*, *"the car crash"*) and the timeline lights up with matching moments in well under a second.
+* **100% Local & Free ($0 Vector DB):** Dense embeddings through local Ollama (`bge-m3` or `nomic-embed-text`) + BM25 keyword postings + RRF fusion + acoustic loudness boost + optional listwise LLM judge.
+* **Two Search Modes:** **Find** (*"the best X"*: top-K high precision) and **All** (*"every time X"*: geometric elbow knee cutoff).
+* **Clip-Ready Windows:** Search results snap automatically to natural sentence boundaries, ready to preview, open in editor, or clip with one click.
+* **Keyboard Navigation:** Press `/` to focus search box, `n`/`N` to cycle through matches.
+
+### 11. Click-to-Trim Timeline & Auto-Trim Assistant
+* **Non-Destructive Multi-Segment Model:** A clip becomes an ordered list of kept intervals rather than a single in/out pair. The master source media is never touched.
+* **Tactile Shortcuts:** Press `S` to split at playhead, `Delete` / `Backspace` to ripple-delete selected segment, `I` / `O` to set in/out points, and `Ctrl+Z` / `Ctrl+Y` for undo and redo.
+* **Anti-Pop Concat Engine:** Video cuts use frame-accurate trims; audio tracks employ a seamless 30ms linear crossfade (`acrossfade=d=0.03:c1=tri:c2=tri`) to eliminate audio pops and clicks across segment joints.
+* **Time Remapping:** Subtitles and Faster-Whisper word timestamps are automatically remapped through the segment piecewise function; text inside cut regions is cleanly purged.
+* **Auto-Trim Assistant:** Scans candidate clips and highlights recommended cut regions as shaded overlays—catching leading/trailing dead air and hesitation pauses $\ge 0.7$s with zero silent deletion.
+* **Platform Limit Warning:** Live duration readout turns bold Signal Vermilion when total edit duration exceeds 60.0s for vertical platforms.
+
+### 12. Trend Scout Engine (Twitch & YouTube Stream Velocity)
+* **Velocity Over Vanity:** Discover breakout livestreams across Twitch and YouTube ranked by viewership acceleration ($\Delta\text{Viewers}$ vs channel average, clips/hour, view velocity) rather than raw follower totals.
+* **Dedicated "Rising" Tab:** Surfaces small and mid-tier streamers ($100\text{–}2{,}000\text{ viewers}$) experiencing sudden viral spikes ($+200\%\text{–}+800\%$).
+* **Twitch `vod_offset` Chat Heatmap:** Applies Gaussian kernel density estimation (KDE) over chat-created clip timestamps to automatically extract high-density viral peaks without manual scrubbing.
+* **Strict YouTube Quota Budgeter:** Limits YouTube Data API calls to $\le 4\text{ calls/hour}$ with a 30-minute cache to guarantee zero quota depletion.
+* **Creator Ethics & Allowlist Gate:** Channels on your allowlist show green **"Approved"** badges and a direct **"Import Stream"** button. Unlisted channels display **"Needs Permission"** with a one-click polite outreach clearance message generator.
 
 ---
 

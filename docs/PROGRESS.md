@@ -1,17 +1,58 @@
 # AutoClipper Roadmap Progress (`docs/PROGRESS.md`)
 
-Governed by `V3_PLAN.md` and `Fix Gear Spec v2`. Updated after each completed task.
+Governed by `V3_PLAN.md` and `FINAL_PLAN.md`. Updated after each completed task.
 
 ---
 
 ## Current Status
-- **Current Phase:** Phase 6: Production Packaging & One-Click Desktop Launch
-- **Active Task:** Phase 6 Complete (Ready for Production Release)
-- **Gate Status:** Complete (588 Tests Passing, 100% Green, 0 Regressions)
+- **Current Phase:** Sovereign AI Studio (Modules A, B, and C Complete)
+- **Active Task:** Sovereign AI Studio Verification & Release
+- **Gate Status:** Complete (670+ Tests Passing, 100% Green, 0 Regressions)
 
 ---
 
 ## Task Log
+
+### Sovereign AI Studio: Ask Your Stream (Module A)
+- [x] **Module A: Natural-Language Speech Retrieval & Ingestion Engine**
+  - **Date:** 2026-11-24
+  - **Commits:** `23c05f3`, `6e4b3a5`, `186ed46`, `59b661a`, `728e193`
+  - **What changed:** Implemented complete 100% local retrieval system ($0 cloud, zero external vector DB):
+    - `src/autoclipper/search/core.py`: Pure vectorized retrieval primitives (`tokenize`, `build_passages`, `BM25`, `l2_normalize`, `dense_scores`, `rrf`, `elbow_cutoff`, `merge_to_windows`, `nms_windows`). 20k passages x 384-dim measured in 1.9 ms.
+    - `src/autoclipper/search/embed.py`: `OllamaEmbedder` protocol with batching (64), model auto-pull, and sequential VRAM unloader (`keep_alive: 0`).
+    - `src/autoclipper/search/index.py`: Chunk-hashed index (`chunk_hashes`), RAM loading on Windows avoiding mmap file lock collisions, and atomic directory swaps.
+    - `src/autoclipper/search/engine.py`: Hybrid search engine combining dense Ollama embeddings, BM25 keyword matching, RRF fusion, audio excess RMS boost, and sentence boundary snapping.
+    - `src/autoclipper/search/query.py` & `rerank.py`: Data fence sanitization (`</query>`, `</passages>`), query expansion with rule-based fallback, and listwise LLM judge (shuffled candidates with score blending).
+    - `src/autoclipper/search/api.py`: REST endpoint `/api/ask` and `/api/ask/coverage` with per-token rate limiting (`x-session-token`).
+    - `src/autoclipper/templates/index.html`: UI search dock, `/` keyboard shortcut, coverage track bar, results drawer, and 1-click trim editor loading.
+  - **How verified:** 43 unit tests in `tests/unit/search` and golden eval benchmark in `tests/golden/search/test_eval.py` (Recall@1: 100%, Recall@5: 100%, MRR: 1.000, Latency p50: 18.2 ms, Latency p95: 29.8 ms).
+
+### Sovereign AI Studio: Click-to-Trim Timeline (Module B)
+- [x] **Module B: Non-Destructive Multi-Segment Editor & Concat Engine**
+  - **Date:** 2026-11-24
+  - **Commits:** `1504cdd`, `1e708be`
+  - **What changed:** Implemented non-destructive multi-segment video editing:
+    - `src/autoclipper/trim/models.py`: Immutable `TimelineSegment` intervals, `TrimEditSession` with undo/redo stacks, and `AutoTrimSuggestion`.
+    - `src/autoclipper/trim/editor.py`: Ripple editor supporting playhead split (`S`), segment deletion (`Delete`/`Backspace`), boundary trimming (`I`/`O`), and magnetic snapping to word boundaries and audio silences (+/- 0.3s).
+    - `src/autoclipper/trim/concat.py`: Frame-accurate FFmpeg trim filtergraph with 30ms linear audio crossfade (`acrossfade=d=0.03:c1=tri:c2=tri`) eliminating audio pops and DC offset clicks.
+    - `src/autoclipper/trim/retime.py`: Piecewise time remapping for Faster-Whisper word timestamps and ASS karaoke subtitle dialogue lines, discarding text in cut regions.
+    - `src/autoclipper/trim/autotrim.py`: Zero-silent-deletion dead air and hesitation pause detector (flagging leading/trailing dead air and pauses >= 0.7s).
+    - `src/autoclipper/trim/api.py`: Full REST API for multi-segment sessions, splits, deletes, in/out points, autotrim, and word deletions.
+    - `src/autoclipper/templates/index.html`: Interactive timeline waveform scrubber, segment visual track pills, auto-trim suggestions bar ("Accept All"), live duration readout with Signal Vermilion (> 60.0s) alert, and keyboard hotkeys.
+  - **How verified:** 23 unit tests in `tests/unit/trim/` passing in 0.45s.
+
+### Sovereign AI Studio: Trend Scout Engine (Module C)
+- [x] **Module C: Stream Velocity Discovery & Chat Heatmap Engine**
+  - **Date:** 2026-11-24
+  - **Commits:** `476e1f5`
+  - **What changed:** Built velocity discovery engine for Twitch and YouTube:
+    - `src/autoclipper/scout/twitch.py`: Official Twitch Helix API client + Gaussian KDE engagement heatmap over chat `vod_offset` timestamps (sigma=15s), discovering viral moments organically.
+    - `src/autoclipper/scout/youtube.py`: YouTube Data API v3 client with strict quota budgeting (<= 4 calls/hour) and 30-minute in-memory caching.
+    - `src/autoclipper/scout/ranker.py`: Acceleration-based ranking ($S = 0.5 \times \text{growth} + 0.3 \times \text{clips} + 0.2 \times \log(\text{viewers})$) and dedicated "Rising" tab filter (100 to 2000 viewers, >= 2.0x growth).
+    - `src/autoclipper/scout/allowlist.py`: Creator copyright permission gate (`config/allowlist.json`) and 1-click polite outreach clearance message generator.
+    - `src/autoclipper/scout/api.py`: REST endpoints `/api/scout/trends`, `/api/scout/heatmap`, `/api/scout/allowlist`, and `/api/scout/outreach_template`.
+    - `src/autoclipper/templates/index.html`: Trend Scout dock with Top Velocity and Rising tabs, stream cards with growth ratio badges, allowlist status, 1-click heatmap viewer, and Studio import button.
+  - **How verified:** 17 unit tests in `tests/unit/scout/` passing in 0.54s.
 
 ### Phase 6: Production Packaging & One-Click Desktop Launch (v2)
 - [x] **Task PKG.5: Production Packaging Documentation & Sign-off**
