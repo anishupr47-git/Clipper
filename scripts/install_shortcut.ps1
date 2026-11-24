@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Creates Windows Desktop and Start Menu shortcuts for AutoClipper.
 .DESCRIPTION
@@ -42,7 +42,7 @@ if ($CreateDesktop) {
         if (Test-Path $IconFile) {
             $Shortcut.IconLocation = "$IconFile,0"
         }
-        $Shortcut.Description = "AutoClipper — Sovereign AI Studio"
+        $Shortcut.Description = "AutoClipper - Sovereign AI Studio"
         $Shortcut.Save()
         Write-Host "[OK] Desktop shortcut created: $ShortcutPath" -ForegroundColor Green
     }
@@ -65,7 +65,7 @@ if ($CreateStartMenu) {
         if (Test-Path $IconFile) {
             $Shortcut.IconLocation = "$IconFile,0"
         }
-        $Shortcut.Description = "AutoClipper — Sovereign AI Studio"
+        $Shortcut.Description = "AutoClipper - Sovereign AI Studio"
         $Shortcut.Save()
         Write-Host "[OK] Start Menu shortcut created: $ShortcutPath" -ForegroundColor Green
     }
