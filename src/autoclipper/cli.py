@@ -842,5 +842,48 @@ def search_cmd(
         )
 
 
+@app.command(name="setup")
+def setup_cmd(
+    reconfigure: bool = typer.Option(
+        False, "--reconfigure", "-r", help="Force re-running calibration wizard even if already configured"
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Non-interactively accept recommended tier and downloads"
+    ),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Run First-Run Diagnostic Wizard to auto-calibrate hardware, models, and dependencies."""
+    from autoclipper.setup.wizard import run_wizard
+
+    success = run_wizard(reconfigure=reconfigure, auto_yes=yes, config_path=config)
+    if not success:
+        raise typer.Exit(code=1)
+
+
+@app.command(name="shortcut")
+def shortcut_cmd(
+    desktop: bool = typer.Option(True, "--desktop/--no-desktop", help="Create shortcut on user Desktop"),
+    start_menu: bool = typer.Option(True, "--start-menu/--no-start-menu", help="Create shortcut in Windows Start Menu"),
+) -> None:
+    """Create Windows Desktop and Start Menu shortcuts for AutoClipper."""
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    ps1_script = repo_root / "scripts" / "install_shortcut.ps1"
+    if not ps1_script.is_file():
+        console.print(f"[red]Error: Missing script {ps1_script}[/red]")
+        raise typer.Exit(code=1)
+
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1_script)]
+    if desktop:
+        cmd.append("-Desktop")
+    if start_menu:
+        cmd.append("-StartMenu")
+
+    res = subprocess.run(cmd, check=False)
+    if res.returncode != 0:
+        raise typer.Exit(code=res.returncode)
+
+
 if __name__ == "__main__":
     app()
