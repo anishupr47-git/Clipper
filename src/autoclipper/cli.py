@@ -361,8 +361,18 @@ def setup(
     json_output: bool = typer.Option(False, "--json", help="Output machine-readable JSON for scripting"),
     offline: bool = typer.Option(False, "--offline", help="Skip network operations and print manual instructions"),
     verify_flag: bool = typer.Option(False, "--verify", help="Run smoke verification tests on current environment"),
+    reconfigure: bool = typer.Option(False, "--reconfigure", "-r", help="Force re-running calibration wizard even if already configured"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
-    """Run flagship system check, review verdict, recommendation, and guided setup."""
+    """Run system check, review verdict, recommendation, and first-run hardware calibration wizard."""
+    if reconfigure or (not check and not plan and not dry_run and not verify_flag and not json_output):
+        from autoclipper.setup.wizard import run_wizard
+
+        success = run_wizard(reconfigure=reconfigure, auto_yes=yes, config_path=config)
+        if not success:
+            raise typer.Exit(code=1)
+        return
+
     import json
 
     from autoclipper.hardware import profiler, recommend, review
@@ -840,24 +850,6 @@ def search_cmd(
             title=f"Topic: {query[:30]}",
             config=config,
         )
-
-
-@app.command(name="setup")
-def setup_cmd(
-    reconfigure: bool = typer.Option(
-        False, "--reconfigure", "-r", help="Force re-running calibration wizard even if already configured"
-    ),
-    yes: bool = typer.Option(
-        False, "--yes", "-y", help="Non-interactively accept recommended tier and downloads"
-    ),
-    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
-) -> None:
-    """Run First-Run Diagnostic Wizard to auto-calibrate hardware, models, and dependencies."""
-    from autoclipper.setup.wizard import run_wizard
-
-    success = run_wizard(reconfigure=reconfigure, auto_yes=yes, config_path=config)
-    if not success:
-        raise typer.Exit(code=1)
 
 
 @app.command(name="shortcut")
