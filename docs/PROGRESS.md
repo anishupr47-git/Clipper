@@ -5,13 +5,44 @@ Governed by `V3_PLAN.md` and `Fix Gear Spec v2`. Updated after each completed ta
 ---
 
 ## Current Status
-- **Current Phase:** UI/UX Redesign: Swiss Hardware Studio & Production Packaging
-- **Active Task:** Swiss Hardware Studio Redesign Complete
-- **Gate Status:** Complete (565 Tests Passing, 100% Green, 0 Regressions)
+- **Current Phase:** Phase 6: Production Packaging & One-Click Desktop Launch
+- **Active Task:** Phase 6 Complete (Ready for Production Release)
+- **Gate Status:** Complete (588 Tests Passing, 100% Green, 0 Regressions)
 
 ---
 
 ## Task Log
+
+### Phase 6: Production Packaging & One-Click Desktop Launch (v2)
+- [x] **Task PKG.5: Production Packaging Documentation & Sign-off**
+  - **Date:** 2026-11-24
+  - **Commits:** Pending
+  - **What changed:** Documented canonical one-click launcher (`launch.bat`), native PowerShell COM shortcut generator (`scripts/install_shortcut.ps1`, `autoclipper shortcut`), and First-Run Auto-Diagnostic Calibration Wizard (`autoclipper setup`) across README.md and PROGRESS.md.
+  - **How verified:** Full unit test suite (`pytest tests/unit/ -q`) confirming all 588 tests pass (100% green, 0 regressions).
+
+- [x] **Task PKG.4: Canonical One-Click Windows Launcher (`launch.bat`)**
+  - **Date:** 2026-11-24
+  - **Commits:** `682ef57`, `b03b2c3`, `72247ac`
+  - **What changed:** Built unified `launch.bat` root entry point with working directory anchoring (`cd /d "%~dp0"`), `.venv` bootstrap ladder, Ollama daemon auto-start, first-run wizard check, port 8000 collision guard, background readiness poller waiting for HTTP 200, and foreground `uvicorn` with `--host 127.0.0.1` binding per FIX_GEAR_SPEC_v2 security law.
+  - **How verified:** Tested via `tests/unit/test_launcher_script.py` and `tests/unit/test_portable_bundle.py` (8 passed in 0.07s).
+
+- [x] **Task PKG.3: Native Shortcut Generator & Unified CLI Wiring**
+  - **Date:** 2026-11-24
+  - **Commits:** `98b2393`, `f822cdd`, `2f9568e`, `6d72ad7`, `1c0a84a`
+  - **What changed:** Created `scripts/install_shortcut.ps1` using native Windows `WScript.Shell` COM interface to create pinned Desktop and Start Menu `.lnk` shortcuts with high-resolution Swiss brand icon. Wired `autoclipper shortcut` command in `src/autoclipper/cli.py` and unified `setup` command with `--reconfigure` / `--config` options alongside legacy Phase 1A inspection flags.
+  - **How verified:** Tested via `tests/unit/test_shortcut_generator.py` (4 passed in 1.05s) and `tests/unit/test_cli_setup.py` (7 passed in 14.36s).
+
+- [x] **Task PKG.2: Auto-Diagnostic First-Run Wizard & Setup Engine**
+  - **Date:** 2026-11-24
+  - **Commits:** `3bbf851`, `a84c8cc`, `8065da0`
+  - **What changed:** Implemented `src/autoclipper/setup/wizard.py` integrating all 5 user-mandated fixes: (1) line-based regex config editor preserving comments, (2) disk space safety check via `ensure_free` before pulling Ollama models and `/api/tags` skip check for existing models, (3) comprehensive doctor pre-flight checks (FFmpeg with NVENC/libass, CUDA/cuDNN, Deno for yt-dlp, disk space) and Whisper model pre-caching with progress bar, (4) strict 3B minimum model baseline (`qwen2.5:3b-instruct-q4_K_M`) with explicit degradation warning if 1.5B is ever forced on low RAM, and (5) persistent `data/.configured` state file containing hardware hash.
+  - **How verified:** 8 unit tests in `tests/unit/test_first_run_wizard.py` passing in 0.39s.
+
+- [x] **Task PKG.1: Swiss Brand Icon Asset Synthesizer**
+  - **Date:** 2026-11-24
+  - **Commits:** `388dd34`, `b7a311e`, `a83bb21`, `6332aaa`
+  - **What changed:** Created `scripts/generate_icon.py` synthesizing authentic Clipper brand mark (chamfered framing bracket + interlocking C + vermilion aperture dot on Warm Alabaster squircle) into multi-resolution Windows `.ico` (16x16, 24x24, 32x32, 48x48, 64x64, 256x256) and 256px PNG saved to `assets/icons/autoclipper.ico` and `assets/icons/autoclipper.png`.
+  - **How verified:** Tested via `tests/unit/test_icon_asset.py` (4 passed in 0.30s).
 
 ### Swiss Hardware Studio UI/UX Redesign
 - [x] **Task UI.2: Classic Retro Swiss Typography & Original Clipper Logo**
