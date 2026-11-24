@@ -580,6 +580,12 @@ def _run_pipeline(
 # Routes
 # ---------------------------------------------------------------------------
 
+@app.get("/api/health")
+async def health_check() -> JSONResponse:
+    """Lightweight health probe endpoint for launchers and readiness monitors."""
+    return JSONResponse({"status": "ok", "app": "autoclipper"})
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index() -> HTMLResponse:
     """Serve the main UI with session token injected for CSRF/Origin protection."""
