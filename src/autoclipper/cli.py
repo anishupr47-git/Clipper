@@ -874,11 +874,18 @@ def shortcut_cmd(
         console.print(f"[red]Error: Missing script {ps1_script}[/red]")
         raise typer.Exit(code=1)
 
-    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1_script)]
-    if desktop:
-        cmd.append("-Desktop")
-    if start_menu:
-        cmd.append("-StartMenu")
+    cmd = [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(ps1_script),
+        "-Desktop",
+        "true" if desktop else "false",
+        "-StartMenu",
+        "true" if start_menu else "false",
+    ]
 
     res = subprocess.run(cmd, check=False)
     if res.returncode != 0:
