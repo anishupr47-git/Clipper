@@ -1332,14 +1332,31 @@ function createClipCards(count) {
         </div>
         <div class="clip-trim-box" id="trim-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:6px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Trim Handles (Seconds)</span>
-            <button class="btn-sm red" id="apply-trim-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyTrim(${i})">Re-render Clip</button>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Click-to-Trim Timeline</span>
+              <span id="timeline-dur-${i}" style="font-size:10px;font-weight:800;color:#fff;background:#333;padding:1px 5px;border-radius:3px;">-- / 60.0s</span>
+            </div>
+            <div style="display:flex;gap:4px;">
+              <button class="btn-sm" id="undo-trim-btn-${i}" style="padding:2px 6px;font-size:9px;" title="Undo (Ctrl+Z)" onclick="undoTimeline(${i})">↩️ Undo</button>
+              <button class="btn-sm" id="redo-trim-btn-${i}" style="padding:2px 6px;font-size:9px;" title="Redo (Ctrl+Y)" onclick="redoTimeline(${i})">↪️ Redo</button>
+              <button class="btn-sm red" id="apply-trim-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyTrim(${i})">Re-render Clip</button>
+            </div>
           </div>
-          <canvas id="waveform-canvas-${i}" width="260" height="32" style="width:100%;height:32px;background:#0d0d0d;border-radius:2px;margin:2px 0;"></canvas>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <label style="font-size:10px;color:#888;">Start: <input type="number" step="0.1" id="trim-start-${i}" style="width:65px;background:#222;border:1px solid #444;color:#fff;font-size:11px;padding:2px 4px;border-radius:3px;"></label>
-            <label style="font-size:10px;color:#888;">End: <input type="number" step="0.1" id="trim-end-${i}" style="width:65px;background:#222;border:1px solid #444;color:#fff;font-size:11px;padding:2px 4px;border-radius:3px;"></label>
-            <span id="trim-status-${i}" style="font-size:10px;color:#aaa;"></span>
+          <canvas id="waveform-canvas-${i}" width="260" height="32" style="width:100%;height:32px;background:#0d0d0d;border-radius:2px;margin:2px 0;cursor:pointer;" onclick="handleWaveformClick(event, ${i})"></canvas>
+          <div id="segment-track-${i}" style="display:flex;gap:2px;width:100%;height:14px;background:#151515;border-radius:2px;padding:1px;overflow:hidden;" title="Segments"></div>
+          <div id="autotrim-bar-${i}" style="display:none;align-items:center;justify-content:space-between;background:#222;border-left:3px solid #f59e0b;padding:3px 6px;border-radius:2px;font-size:9px;color:#eee;">
+            <span id="autotrim-desc-${i}"></span>
+            <button class="btn-sm" style="font-size:8px;padding:1px 5px;background:#f59e0b;color:#000;font-weight:800;" onclick="acceptAllAutoTrim(${i})">Accept All</button>
+          </div>
+          <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Split at current playhead (S)" onclick="splitCurrentPlayhead(${i})">✂️ Split (S)</button>
+            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Delete selected segment (Del)" onclick="deleteActiveSegment(${i})">🗑️ Delete (Del)</button>
+            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Set In point at playhead (I)" onclick="setPlayheadIn(${i})">⏮️ Set In (I)</button>
+            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Set Out point at playhead (O)" onclick="setPlayheadOut(${i})">⏭️ Set Out (O)</button>
+            <button class="btn-sm" id="autotrim-btn-${i}" style="font-size:9px;padding:2px 6px;color:#f59e0b;" onclick="runAutoTrim(${i})">✨ Auto Trim</button>
+            <label style="font-size:9px;color:#888;margin-left:auto;">In: <input type="number" step="0.1" id="trim-start-${i}" style="width:50px;background:#222;border:1px solid #444;color:#fff;font-size:10px;padding:1px 3px;border-radius:2px;"></label>
+            <label style="font-size:9px;color:#888;">Out: <input type="number" step="0.1" id="trim-end-${i}" style="width:50px;background:#222;border:1px solid #444;color:#fff;font-size:10px;padding:1px 3px;border-radius:2px;"></label>
+            <span id="trim-status-${i}" style="font-size:9px;color:#aaa;"></span>
           </div>
         </div>
         <div class="clip-caption-editor-box" id="caption-editor-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:6px;">
@@ -1961,6 +1978,304 @@ async function toggleTrimEditor(i) {
     } else if (waveformsCache[i]) {
       drawWaveform(i, waveformsCache[i]);
     }
+    initTrimSession(i);
+  }
+}
+
+// ── Multi-Segment Non-Destructive Timeline Deck ──────────────────────────
+const activeTrimSessions = {};
+const activeSelectedSegments = {};
+let lastFocusedClipIdx = 0;
+
+async function initTrimSession(i) {
+  lastFocusedClipIdx = i;
+  const sInput = document.getElementById(`trim-start-${i}`);
+  const eInput = document.getElementById(`trim-end-${i}`);
+  const start_s = sInput ? parseFloat(sInput.value) || 0 : 0;
+  const end_s = eInput ? parseFloat(eInput.value) || 30 : 30;
+
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  try {
+    const res = await fetch('/api/trim/session', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ video_id: vid, clip_idx: i, source_duration_s: 3600.0, start_s: start_s, end_s: end_s }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      activeTrimSessions[i] = data.session;
+      renderTimelineSegments(i, data.session);
+    }
+  } catch (err) {
+    console.error('Failed to init trim session', err);
+  }
+}
+
+function renderTimelineSegments(i, session) {
+  if (!session) return;
+  const track = document.getElementById(`segment-track-${i}`);
+  const durLabel = document.getElementById(`timeline-dur-${i}`);
+  const undoBtn = document.getElementById(`undo-trim-btn-${i}`);
+  const redoBtn = document.getElementById(`redo-trim-btn-${i}`);
+
+  if (durLabel) {
+    durLabel.textContent = `${session.total_duration_s.toFixed(1)}s / 60.0s`;
+    if (session.is_over_limit) {
+      durLabel.style.background = '#FF3B00';
+      durLabel.style.color = '#fff';
+      durLabel.style.fontWeight = '900';
+    } else {
+      durLabel.style.background = '#333';
+      durLabel.style.color = '#fff';
+      durLabel.style.fontWeight = '800';
+    }
+  }
+
+  if (undoBtn) undoBtn.disabled = !session.can_undo;
+  if (redoBtn) redoBtn.disabled = !session.can_redo;
+
+  if (track && session.segments) {
+    track.innerHTML = '';
+    const totalDur = session.total_duration_s || 1.0;
+    session.segments.forEach(seg => {
+      const pct = (seg.duration_s / totalDur) * 100;
+      const pill = document.createElement('div');
+      const isSel = activeSelectedSegments[i] === seg.segment_id;
+      pill.style.cssText = `flex:${seg.duration_s};min-width:12px;height:100%;background:${isSel ? '#e50914' : '#0284c7'};border-radius:2px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:700;color:#fff;overflow:hidden;`;
+      pill.title = `Segment ${seg.order_idx + 1}: ${seg.source_start_s.toFixed(1)}s – ${seg.source_end_s.toFixed(1)}s (${seg.duration_s.toFixed(1)}s)`;
+      pill.textContent = `${seg.duration_s.toFixed(1)}s`;
+      pill.onclick = (e) => {
+        e.stopPropagation();
+        activeSelectedSegments[i] = seg.segment_id;
+        renderTimelineSegments(i, session);
+      };
+      track.appendChild(pill);
+    });
+
+    if (!activeSelectedSegments[i] && session.segments.length > 0) {
+      activeSelectedSegments[i] = session.segments[0].segment_id;
+    }
+  }
+}
+
+function handleWaveformClick(e, i) {
+  lastFocusedClipIdx = i;
+  const canvas = document.getElementById(`waveform-canvas-${i}`);
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+
+  const card = document.getElementById(`card-${i}`);
+  if (card) {
+    const video = card.querySelector('video');
+    if (video && video.duration) {
+      video.currentTime = fraction * video.duration;
+    }
+  }
+}
+
+async function splitCurrentPlayhead(i) {
+  lastFocusedClipIdx = i;
+  const card = document.getElementById(`card-${i}`);
+  let splitSec = 0;
+  if (card) {
+    const video = card.querySelector('video');
+    if (video) {
+      const sInput = document.getElementById(`trim-start-${i}`);
+      const offset = sInput ? parseFloat(sInput.value) || 0 : 0;
+      splitSec = offset + (video.currentTime || 0);
+    }
+  }
+  if (!splitSec) return;
+
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  try {
+    const res = await fetch('/api/trim/split', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ video_id: vid, clip_idx: i, split_time_s: splitSec }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      activeTrimSessions[i] = data.session;
+      renderTimelineSegments(i, data.session);
+      showToast(`Split segment at ${splitSec.toFixed(1)}s`, true);
+    }
+  } catch (err) {
+    console.error('Split error', err);
+  }
+}
+
+async function deleteActiveSegment(i) {
+  lastFocusedClipIdx = i;
+  const segId = activeSelectedSegments[i];
+  if (!segId) return;
+
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  try {
+    const res = await fetch('/api/trim/delete', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ video_id: vid, clip_idx: i, segment_id: segId }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      activeTrimSessions[i] = data.session;
+      activeSelectedSegments[i] = (data.session.segments[0] || {}).segment_id;
+      renderTimelineSegments(i, data.session);
+      showToast('Deleted segment (ripple closed)', true);
+    }
+  } catch (err) {
+    console.error('Delete segment error', err);
+  }
+}
+
+async function setPlayheadIn(i) {
+  lastFocusedClipIdx = i;
+  const card = document.getElementById(`card-${i}`);
+  let inSec = 0;
+  if (card) {
+    const video = card.querySelector('video');
+    const sInput = document.getElementById(`trim-start-${i}`);
+    const offset = sInput ? parseFloat(sInput.value) || 0 : 0;
+    inSec = offset + (video ? video.currentTime || 0 : 0);
+  }
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  const res = await fetch('/api/trim/in_point', {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify({ video_id: vid, clip_idx: i, time_s: inSec }),
+  });
+  const data = await res.json();
+  if (res.ok && data.ok) {
+    activeTrimSessions[i] = data.session;
+    renderTimelineSegments(i, data.session);
+  }
+}
+
+async function setPlayheadOut(i) {
+  lastFocusedClipIdx = i;
+  const card = document.getElementById(`card-${i}`);
+  let outSec = 0;
+  if (card) {
+    const video = card.querySelector('video');
+    const sInput = document.getElementById(`trim-start-${i}`);
+    const offset = sInput ? parseFloat(sInput.value) || 0 : 0;
+    outSec = offset + (video ? video.currentTime || 0 : 0);
+  }
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  const res = await fetch('/api/trim/out_point', {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify({ video_id: vid, clip_idx: i, time_s: outSec }),
+  });
+  const data = await res.json();
+  if (res.ok && data.ok) {
+    activeTrimSessions[i] = data.session;
+    renderTimelineSegments(i, data.session);
+  }
+}
+
+async function undoTimeline(i) {
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  const res = await fetch('/api/trim/undo', {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify({ video_id: vid, clip_idx: i }),
+  });
+  const data = await res.json();
+  if (res.ok && data.ok) {
+    activeTrimSessions[i] = data.session;
+    renderTimelineSegments(i, data.session);
+  }
+}
+
+async function redoTimeline(i) {
+  const vid = window.currentVideoId || videoId || 'vid';
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  const res = await fetch('/api/trim/redo', {
+    method: 'POST',
+    headers: headers,
+    body: JSON.stringify({ video_id: vid, clip_idx: i }),
+  });
+  const data = await res.json();
+  if (res.ok && data.ok) {
+    activeTrimSessions[i] = data.session;
+    renderTimelineSegments(i, data.session);
+  }
+}
+
+async function runAutoTrim(i) {
+  lastFocusedClipIdx = i;
+  const vid = window.currentVideoId || videoId || 'vid';
+  const bar = document.getElementById(`autotrim-bar-${i}`);
+  const desc = document.getElementById(`autotrim-desc-${i}`);
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  try {
+    const res = await fetch('/api/trim/autotrim', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ video_id: vid, clip_idx: i, min_pause_s: 0.7 }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      if (bar && desc) {
+        if (data.count > 0) {
+          bar.style.display = 'flex';
+          desc.textContent = `Found ${data.count} dead air & pause regions (${data.suggestions.map(s => s.reason).join(', ')})`;
+        } else {
+          showToast('No dead air detected; dialogue is tight!', true);
+        }
+      }
+    }
+  } catch (err) {
+    console.error('AutoTrim error', err);
+  }
+}
+
+async function acceptAllAutoTrim(i) {
+  const vid = window.currentVideoId || videoId || 'vid';
+  const bar = document.getElementById(`autotrim-bar-${i}`);
+  const headers = { 'Content-Type': 'application/json' };
+  if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
+
+  try {
+    const res = await fetch('/api/trim/autotrim/apply', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({ video_id: vid, clip_idx: i }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      activeTrimSessions[i] = data.session;
+      renderTimelineSegments(i, data.session);
+      if (bar) bar.style.display = 'none';
+      showToast('Accepted auto-trim recommendations!', true);
+    }
+  } catch (err) {
+    console.error('Apply autotrim error', err);
   }
 }
 
@@ -3643,14 +3958,15 @@ let currentAskHits = [];
 let currentAskIndex = -1;
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === '/' && document.activeElement && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+  const isTyping = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+  if (e.key === '/' && !isTyping) {
     e.preventDefault();
     const input = document.getElementById('ask-search-input');
     if (input) {
       input.focus();
       input.select();
     }
-  } else if ((e.key === 'n' || e.key === 'N') && currentAskHits.length > 0 && (!document.activeElement || !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName))) {
+  } else if ((e.key === 'n' || e.key === 'N') && currentAskHits.length > 0 && !isTyping) {
     e.preventDefault();
     if (e.shiftKey || e.key === 'N') {
       currentAskIndex = (currentAskIndex - 1 + currentAskHits.length) % currentAskHits.length;
@@ -3658,6 +3974,28 @@ window.addEventListener('keydown', (e) => {
       currentAskIndex = (currentAskIndex + 1) % currentAskHits.length;
     }
     selectAskHit(currentAskIndex);
+  } else if (!isTyping) {
+    // ── Timeline Hotkeys (Module B) ──
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault();
+      if (e.shiftKey) redoTimeline(lastFocusedClipIdx);
+      else undoTimeline(lastFocusedClipIdx);
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y')) {
+      e.preventDefault();
+      redoTimeline(lastFocusedClipIdx);
+    } else if (e.key === 's' || e.key === 'S') {
+      e.preventDefault();
+      splitCurrentPlayhead(lastFocusedClipIdx);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      deleteActiveSegment(lastFocusedClipIdx);
+    } else if (e.key === 'i' || e.key === 'I') {
+      e.preventDefault();
+      setPlayheadIn(lastFocusedClipIdx);
+    } else if (e.key === 'o' || e.key === 'O') {
+      e.preventDefault();
+      setPlayheadOut(lastFocusedClipIdx);
+    }
   }
 });
 

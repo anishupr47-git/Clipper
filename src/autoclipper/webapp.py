@@ -89,7 +89,9 @@ class SecurityHardeningMiddleware(BaseHTTPMiddleware):
 app.add_middleware(SecurityHardeningMiddleware)
 
 from autoclipper.search.api import router as ask_router
+from autoclipper.trim.api import trim_router
 app.include_router(ask_router)
+app.include_router(trim_router)
 
 # Directory where the HTML template lives
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
