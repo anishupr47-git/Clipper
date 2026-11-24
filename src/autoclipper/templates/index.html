@@ -845,6 +845,24 @@
         <div id="ask-results-drawer" style="display:none;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;padding-right:4px;"></div>
       </div>
 
+      <!-- TREND SCOUT DOCK (Module C) -->
+      <div id="trend-scout-dock" class="trend-scout-container" style="margin-bottom:16px;padding:12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span style="font-size:11px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">Trend Scout</span>
+            <span style="font-size:9px;background:#222;color:#888;padding:2px 6px;border-radius:3px;font-family:monospace;">Twitch & YouTube Velocity</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn-sm" id="scout-tab-top" style="font-size:9px;padding:3px 8px;font-weight:700;background:#262626;color:#fff;" onclick="switchScoutTab('top')">Top Velocity</button>
+            <button class="btn-sm" id="scout-tab-rising" style="font-size:9px;padding:3px 8px;font-weight:700;background:transparent;color:#888;" onclick="switchScoutTab('rising')">🚀 Rising</button>
+            <button class="btn-sm red" id="run-scout-btn" onclick="executeRunScout()" style="font-size:9px;padding:3px 10px;font-weight:800;">Run Scout</button>
+          </div>
+        </div>
+
+        <!-- Scout Results Drawer -->
+        <div id="scout-results-drawer" style="display:none;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;padding-right:4px;"></div>
+      </div>
+
       <!-- CLIPS -->
   <div class="clips-header">
     <div class="label" style="margin-bottom:0">Generated Clips</div>
@@ -4136,6 +4154,139 @@ function renderCoverageTrack(coverage) {
     bar.style.cssText = `position:absolute;left:${leftPct}%;width:${Math.max(1, widthPct)}%;height:100%;background:#38bdf8;border-radius:1px;`;
     track.appendChild(bar);
   });
+}
+
+// ── Trend Scout Client (Module C) ──────────────────────────────────────────
+let scoutActiveTab = 'top';
+
+function switchScoutTab(tab) {
+  scoutActiveTab = tab;
+  const topBtn = document.getElementById('scout-tab-top');
+  const risingBtn = document.getElementById('scout-tab-rising');
+  if (topBtn && risingBtn) {
+    if (tab === 'top') {
+      topBtn.style.background = '#262626';
+      topBtn.style.color = '#fff';
+      risingBtn.style.background = 'transparent';
+      risingBtn.style.color = '#888';
+    } else {
+      topBtn.style.background = 'transparent';
+      topBtn.style.color = '#888';
+      risingBtn.style.background = '#262626';
+      risingBtn.style.color = '#fff';
+    }
+  }
+  executeRunScout();
+}
+
+async function executeRunScout() {
+  const btn = document.getElementById('run-scout-btn');
+  const drawer = document.getElementById('scout-results-drawer');
+  if (!drawer) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Scanning...';
+  }
+
+  try {
+    const res = await fetch(`/api/scout/trends?platform=all&tab=${scoutActiveTab}&limit=12`);
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.detail || 'Failed to scan trends');
+
+    drawer.style.display = 'flex';
+    drawer.innerHTML = '';
+
+    const items = data.items || [];
+    if (items.length === 0) {
+      drawer.innerHTML = '<div style="font-size:11px;color:#888;padding:8px;text-align:center;">No active trends found matching criteria.</div>';
+      return;
+    }
+
+    items.forEach(it => {
+      const card = document.createElement('div');
+      card.style.cssText = 'background:var(--bg-canvas);border:1px solid var(--border-hairline);border-radius:4px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;';
+
+      const platformBadge = it.platform === 'twitch' 
+        ? '<span style="font-size:8px;font-weight:800;color:#a855f7;background:rgba(168,85,247,0.15);padding:1px 4px;border-radius:2px;">TWITCH</span>'
+        : '<span style="font-size:8px;font-weight:800;color:#ef4444;background:rgba(239,68,68,0.15);padding:1px 4px;border-radius:2px;">YOUTUBE</span>';
+
+      const permissionBadge = it.is_allowlisted
+        ? '<span style="font-size:8px;font-weight:800;color:#16a34a;background:rgba(22,163,74,0.15);padding:1px 4px;border-radius:2px;">APPROVED</span>'
+        : '<span style="font-size:8px;font-weight:800;color:#d97706;background:rgba(217,119,6,0.15);padding:1px 4px;border-radius:2px;">NEEDS PERMISSION</span>';
+
+      const growthText = `+${Math.round((it.growth_ratio - 1.0) * 100)}%`;
+      const importUrl = it.vod_url || it.top_clip_url || '';
+
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            ${platformBadge}
+            <span style="font-size:11px;font-weight:800;color:var(--ink-primary);">${it.channel_name}</span>
+            <span style="font-size:9px;color:#888;">${it.current_viewers.toLocaleString()} viewers</span>
+            <span style="font-size:9px;font-weight:700;color:#16a34a;">${growthText}</span>
+          </div>
+          <div style="display:flex;gap:4px;">${permissionBadge}</div>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:var(--ink-primary);">${it.stream_title}</div>
+        <div style="font-size:10px;color:#888;display:flex;justify-content:space-between;align-items:center;">
+          <span>Category: <strong style="color:#bbb;">${it.ai_category}</strong> — ${it.why_trending}</span>
+          <span style="font-family:monospace;font-size:9px;">Velocity: ${it.velocity_score.toFixed(1)}</span>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:2px;">
+          ${it.platform === 'twitch' ? `<button class="btn-sm" style="font-size:9px;padding:2px 8px;" onclick="viewTwitchHeatmap('${it.channel_id}', '${it.channel_name.replace(/'/g, "\\'")}')">🔥 Heatmap</button>` : ''}
+          ${!it.is_allowlisted ? `<button class="btn-sm" style="font-size:9px;padding:2px 8px;color:#d97706;" onclick="copyOutreachMessage('${it.channel_name.replace(/'/g, "\\'")}', '${it.stream_title.replace(/'/g, "\\'")}')">📝 Copy Outreach</button>` : ''}
+          ${importUrl ? `<button class="btn-sm red" style="font-size:9px;padding:2px 8px;" onclick="importStreamToStudio('${importUrl}', '${it.stream_title.replace(/'/g, "\\'")}')">Import Stream</button>` : ''}
+        </div>
+      `;
+      drawer.appendChild(card);
+    });
+
+  } catch (err) {
+    showToast('Trend Scout scan error: ' + err.message, false);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Run Scout';
+    }
+  }
+}
+
+async function copyOutreachMessage(chanName, title) {
+  try {
+    const res = await fetch(`/api/scout/outreach_template?channel=${encodeURIComponent(chanName)}&title=${encodeURIComponent(title)}`);
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      await navigator.clipboard.writeText(data.message);
+      showToast(`Copied creator outreach message for ${chanName} to clipboard!`, true);
+    }
+  } catch (e) {
+    showToast('Failed to copy outreach template: ' + e, false);
+  }
+}
+
+async function viewTwitchHeatmap(broadcasterId, chanName) {
+  try {
+    const res = await fetch(`/api/scout/heatmap?broadcaster_id=${broadcasterId}`);
+    const data = await res.json();
+    if (res.ok && data.ok && data.peaks.length > 0) {
+      const topPeak = data.peaks[0];
+      showToast(`Twitch Chat Heatmap for ${chanName}: Top peak at ${topPeak.center_s}s (Density ${topPeak.density})`, true);
+      loadHitIntoEditor(topPeak.suggested_start_s, topPeak.suggested_end_s);
+    } else {
+      showToast(`No dense clip clusters found for ${chanName}`, false);
+    }
+  } catch (e) {
+    showToast('Failed to fetch Twitch heatmap: ' + e, false);
+  }
+}
+
+function importStreamToStudio(url, title) {
+  const urlInput = document.getElementById('source-url');
+  if (urlInput) {
+    urlInput.value = url;
+    showToast(`Imported ${title} into studio URL input!`, true);
+  }
 }
 
 // ── Initialize Default 3 Cards on Load ─────────────────────────────────────
