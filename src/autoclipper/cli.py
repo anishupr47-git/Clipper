@@ -852,6 +852,88 @@ def search_cmd(
         )
 
 
+@app.command(name="ask")
+def ask_cmd(
+    video_id: str = typer.Argument(..., help="Video ID whose stream index to search"),
+    query: str = typer.Argument(..., help="Natural-language search query (e.g. 'when he rage quits')"),
+    mode: str = typer.Option("find", "--mode", "-m", help="Search mode: 'find' (top-K) or 'all' (cutoff)"),
+    top: int = typer.Option(5, "--top", "-n", help="Number of ranked moments to return"),
+    audio_intent: str = typer.Option("none", "--audio-intent", help="Audio boost intent: none|loud|laugh|quiet"),
+    json_output: bool = typer.Option(False, "--json", help="Output results as JSON"),
+    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
+) -> None:
+    """Ask your stream: natural-language semantic & keyword retrieval over video speech."""
+    import json
+    from autoclipper.search.core import Sent
+    from autoclipper.search.embed import OllamaEmbedder
+    from autoclipper.search.engine import SearchEngine, SearchRequest
+    from autoclipper.search.index import build_search_index, load_search_index, validate_index
+
+    cfg = load_config(config)
+    work_base = cfg.resolved_work_dir
+    vid_dir = work_base / video_id
+    index_dir = vid_dir / "search_index"
+
+    embedder = OllamaEmbedder(profile="nomic-embed-text")
+
+    if not index_dir.exists() or not validate_index(index_dir, embedder.model_name, embedder.dim):
+        s_file = vid_dir / "sentences.json"
+        if not s_file.is_file():
+            console.print(
+                f"[red]Error: Neither search index nor sentences.json found for video '{video_id}' at {vid_dir}[/red]"
+            )
+            raise typer.Exit(code=1)
+
+        if not json_output:
+            console.print(f"[cyan]Building semantic search index for '{video_id}'...[/cyan]")
+        raw_sents = json.loads(s_file.read_text(encoding="utf-8"))
+        sents = [
+            Sent(
+                start_s=float(s.get("s", 0.0)),
+                end_s=float(s.get("e", 0.0)),
+                text=str(s.get("text", "")),
+            )
+            for s in raw_sents
+        ]
+        build_search_index(index_dir, sents, embedder)
+
+    search_idx = load_search_index(index_dir)
+    engine = SearchEngine(search_idx, embedder)
+
+    mode_val = "all" if mode.lower() == "all" else "find"
+    intent_val = audio_intent if audio_intent in ("none", "loud", "laugh", "quiet") else "none"
+
+    req = SearchRequest(
+        query=query,
+        mode=mode_val,  # type: ignore[arg-type]
+        top_k=top,
+        audio_intent=intent_val,  # type: ignore[arg-type]
+    )
+
+    resp = engine.search(req)
+
+    if json_output:
+        import sys
+        sys.stdout.write(json.dumps(resp.to_dict(), indent=2) + "\n")
+        return
+
+    console.print(
+        f"\n[bold red]Ask Your Stream:[/bold red] '{query}' on [{video_id}] ({len(resp.hits)} matching moments)"
+    )
+    if resp.partial:
+        console.print("  [yellow](Partial stream index)[/yellow]")
+
+    for i, h in enumerate(resp.hits, start=1):
+        evidence_str = ", ".join(h.evidence)
+        console.print(
+            f"\n[bold cyan]#{i} {h.start_s:.1f}s – {h.end_s:.1f}s[/bold cyan] "
+            f"[dim](Confidence: {h.confidence.upper()}, Score: {h.score:.2f}, Evidence: {evidence_str})[/dim]"
+        )
+        console.print(f'  "{h.snippet}"')
+        if h.matched_terms:
+            console.print(f"  [dim]Matched terms: {', '.join(h.matched_terms)}[/dim]")
+
+
 @app.command(name="shortcut")
 def shortcut_cmd(
     desktop: bool = typer.Option(True, "--desktop/--no-desktop", help="Create shortcut on user Desktop"),
