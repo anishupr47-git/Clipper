@@ -8,13 +8,17 @@
 
 [CmdletBinding()]
 param(
-    [switch]$Desktop = $true,
-    [switch]$StartMenu = $true,
+    [string]$Desktop = "true",
+    [string]$StartMenu = "true",
     [string]$CustomTarget = "",
-    [string]$CustomIcon = ""
+    [string]$CustomIcon = "",
+    [string]$CustomOutputDir = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+$CreateDesktop   = ($Desktop -ne "false" -and $Desktop -ne "0" -and $Desktop -ne "$false" -and $Desktop -ne "")
+$CreateStartMenu = ($StartMenu -ne "false" -and $StartMenu -ne "0" -and $StartMenu -ne "$false" -and $StartMenu -ne "")
 
 # Determine canonical paths relative to script location
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -28,9 +32,9 @@ Write-Host "Working Dir   : $RepoRoot"
 
 $WshShell = New-Object -ComObject WScript.Shell
 
-if ($Desktop) {
+if ($CreateDesktop) {
     try {
-        $DesktopPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
+        $DesktopPath = if ($CustomOutputDir -ne "") { $CustomOutputDir } else { [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop) }
         $ShortcutPath = Join-Path $DesktopPath "AutoClipper.lnk"
         $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
         $Shortcut.TargetPath = $TargetBat
@@ -47,7 +51,7 @@ if ($Desktop) {
     }
 }
 
-if ($StartMenu) {
+if ($CreateStartMenu) {
     try {
         $StartMenuPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::StartMenu)
         $ProgramsPath = Join-Path $StartMenuPath "Programs"
