@@ -10,7 +10,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Status-Production%20Ready-success?style=flat-square" alt="Status" />
-  <img src="https://img.shields.io/badge/Tests-565%20Passing%20(100%25)-brightgreen?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-588%20Passing%20(100%25)-brightgreen?style=flat-square" alt="Tests" />
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20Offline-blueviolet?style=flat-square" alt="Privacy" />
   <img src="https://img.shields.io/badge/Security-OS%20Keychain%20(Windows%20Credential%20Manager)-blue?style=flat-square" alt="Security" />
   <img src="https://img.shields.io/badge/Cost-%240%20(No%20Monthly%20Fees)-green?style=flat-square" alt="Cost" />
@@ -173,15 +173,29 @@ flowchart TD
 
 ## Quickstart Guide
 
-### Option 1: One-Click Launcher (Windows - Recommended)
+### Option 1: One-Click Desktop Launcher (Windows - Recommended)
+
+Effortlessly launch AutoClipper with zero terminal commands:
 
 1. Clone or download this repository:
    ```bash
    git clone https://github.com/anishupr47-git/Clipper.git
    cd Clipper
    ```
-2. Double-click the file named `launch.bat`.
-3. The launcher will automatically set up your environment, verify your models, and open the web studio in your browser at `http://127.0.0.1:8000`.
+2. Double-click **`launch.bat`** in the repository root.
+3. The launcher will automatically:
+   - Verify/bootstrap your virtual environment and dependencies.
+   - Start the local Ollama background engine.
+   - Run the **Auto-Diagnostic First-Run Wizard** (probes hardware, pre-caches Whisper, selects the optimal VRAM-safe model tier, and verifies disk space).
+   - Guard against port collisions and automatically open the Swiss Hardware Studio at `http://127.0.0.1:8000` in your default browser.
+
+#### Pinned Desktop & Start Menu Shortcut
+To create a clean, high-resolution desktop icon with the authentic Swiss geometric Clipper brand mark:
+```bash
+autoclipper shortcut
+# Or directly via PowerShell:
+powershell -ExecutionPolicy Bypass -File scripts\install_shortcut.ps1
+```
 
 ---
 
@@ -216,8 +230,8 @@ python -m venv .venv
 # 3. Install dependencies in editable mode
 pip install -e .
 
-# 4. Pull the local AI model using Ollama
-ollama pull qwen2.5:14b
+# 4. Run First-Run Setup & Calibration Wizard
+autoclipper setup
 
 # 5. Start the web application
 uvicorn autoclipper.webapp:app --host 127.0.0.1 --port 8000
@@ -241,6 +255,12 @@ autoclipper run "C:\Videos\podcast.mp4" --cpu
 
 # Run system diagnostic checks
 autoclipper doctor
+
+# Run first-run setup wizard or force hardware recalibration
+autoclipper setup --reconfigure
+
+# Generate Windows Desktop and Start Menu shortcut with brand icon
+autoclipper shortcut
 ```
 
 ---
