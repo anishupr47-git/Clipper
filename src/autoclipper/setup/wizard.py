@@ -129,7 +129,8 @@ def compute_hardware_hash(sys_profile: SystemProfile) -> str:
     if primary:
         token = f"{primary.name}:{primary.total_vram_mb}:{round(sys_profile.ram.total_gb)}"
     else:
-        token = f"CPU:{sys_profile.cpu.cores}:{round(sys_profile.ram.total_gb)}"
+        cores = getattr(sys_profile.cpu, "cores_logical", 4)
+        token = f"CPU:{cores}:{round(sys_profile.ram.total_gb)}"
     return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
 
 
