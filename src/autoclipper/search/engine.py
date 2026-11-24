@@ -23,6 +23,8 @@ import numpy as np
 from autoclipper.search import core as sc
 from autoclipper.search.embed import Embedder
 from autoclipper.search.index import SearchIndex
+from autoclipper.search.query import expand_query
+from autoclipper.search.rerank import rerank_candidates
 
 
 @dataclass(frozen=True)
@@ -70,9 +72,10 @@ class SearchResponse:
 class SearchEngine:
     """Local, sovereign semantic & keyword search engine over a video index."""
 
-    def __init__(self, index: SearchIndex, embedder: Embedder) -> None:
+    def __init__(self, index: SearchIndex, embedder: Embedder, llm: Any | None = None) -> None:
         self.index = index
         self.embedder = embedder
+        self.llm = llm
         # Build in-memory BM25 index over passages
         self.doc_tokens = [sc.tokenize(p.text) for p in index.passages]
         self.bm25 = sc.BM25(self.doc_tokens)
@@ -94,10 +97,18 @@ class SearchEngine:
                 timings_ms={"total": (time.perf_counter() - t0) * 1000.0},
             )
 
-        # 1. Query Variants
-        variants = list(req.query_variants) if req.query_variants else [query]
+        # 1. Query Expansion (LLM or heuristic fallback)
+        t_expand_start = time.perf_counter()
+        expanded = expand_query(query, llm=self.llm)
+        variants = list(req.query_variants) if req.query_variants else list(expanded.variants)
         if query not in variants:
             variants.insert(0, query)
+
+        mode_val = req.mode if req.mode in ("find", "all") else expanded.intent
+        audio_intent_val = (
+            req.audio_intent if req.audio_intent != "none" else expanded.audio_intent
+        )
+        timings["expand_ms"] = (time.perf_counter() - t_expand_start) * 1000.0
 
         # 2. Dense Retrieval
         t_dense_start = time.perf_counter()
@@ -141,7 +152,7 @@ class SearchEngine:
         # 5. Audio Boost (if energy series available and audio_intent is active)
         applied_audio_boost: set[int] = set()
         if self.index.energy is not None and len(self.index.energy) > 0:
-            if req.audio_intent in ("loud", "laugh"):
+            if audio_intent_val in ("loud", "laugh"):
                 energy_arr = self.index.energy
                 e_mean = float(np.mean(energy_arr))
                 e_std = max(1e-6, float(np.std(energy_arr)))
@@ -158,6 +169,14 @@ class SearchEngine:
                             applied_audio_boost.add(p_id)
         timings["fusion_ms"] = (time.perf_counter() - t_fuse_start) * 1000.0
 
+        # 5.5 Optional Listwise LLM Reranker
+        applied_rerank: set[int] = set()
+        if req.rerank and self.llm is not None and fused:
+            t_rerank_start = time.perf_counter()
+            fused = rerank_candidates(query, self.index.passages, fused, llm=self.llm)
+            applied_rerank.update(list(fused.keys())[:20])
+            timings["rerank_ms"] = (time.perf_counter() - t_rerank_start) * 1000.0
+
         if not fused:
             return SearchResponse(
                 hits=[],
@@ -170,7 +189,7 @@ class SearchEngine:
         sorted_candidates = sorted(fused.items(), key=lambda x: -x[1])
         scores_desc = [s for _, s in sorted_candidates]
 
-        if req.mode == "all":
+        if mode_val == "all":
             keep_count = sc.elbow_cutoff(scores_desc, min_keep=1, max_keep=req.top_k * 3)
         else:
             keep_count = min(req.top_k, len(sorted_candidates))
@@ -221,6 +240,8 @@ class SearchEngine:
                         evidence_list.append("words")
                     if pid in applied_audio_boost:
                         evidence_list.append("loud")
+                    if pid in applied_rerank:
+                        evidence_list.append("judge")
 
                 # De-duplicate evidence
                 evidence = tuple(sorted(set(evidence_list))) or ("meaning",)
