@@ -100,7 +100,8 @@ if %errorlevel% neq 0 (
 :: 3. First-Run Diagnostic Wizard & Hardware Calibration
 :: ---------------------------------------------------------------------
 echo.
-echo [3/4] Running system calibration check...
+echo [3/4] Running system pre-flight doctor and calibration check...
+"%PYTHON_EXE%" -m autoclipper.cli doctor
 "%PYTHON_EXE%" -m autoclipper.cli setup
 if %errorlevel% neq 0 (
     echo   [WARN] Setup reported a warning or manual skip. Proceeding to launch...
