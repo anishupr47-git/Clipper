@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "AutoClipper Ask Your Stream Golden Evaluation Dataset",
+  "transcripts": [
+    {
+      "video_id": "stream_gaming_session_01",
+      "duration_s": 300.0,
+      "sentences": [
+        { "s": 0.0, "e": 6.0, "text": "What is up chat, welcome back to another late night ranked stream." },
+        { "s": 7.0, "e": 14.0, "text": "Today we are queueing competitive matches and aiming for top fifty leaderboards." },
+        { "s": 15.0, "e": 22.0, "text": "Let me adjust my mic volume real quick before the first match starts." },
+        { "s": 25.0, "e": 34.0, "text": "First round is starting, enemy team picked aggressive flankers." },
+        { "s": 45.0, "e": 55.0, "text": "He literally headshotted me through smoke, no way that was legit!" },
+        { "s": 56.0, "e": 68.0, "text": "He screams at the top of his lungs, throws the wireless controller, and rage quits the game in complete fury!" },
+        { "s": 70.0, "e": 82.0, "text": "Okay take a deep breath, chat do not clip that, I repeat do not clip that." },
+        { "s": 90.0, "e": 102.0, "text": "Switching over to our review of the new NVIDIA GeForce RTX 5090 GPU benchmarks." },
+        { "s": 103.0, "e": 115.0, "text": "Under extreme ray tracing workload, power draw reached four hundred and fifty watts." },
+        { "s": 120.0, "e": 135.0, "text": "Someone in chat just donated fifty subs with the message look outside your window." },
+        { "s": 136.0, "e": 150.0, "text": "The streamer bursts out laughing uncontrollably, cracking up for two straight minutes." },
+        { "s": 155.0, "e": 168.0, "text": "Wiping tears from his eyes, that was the funniest donation timing I have ever seen." },
+        { "s": 180.0, "e": 195.0, "text": "Now driving the rally simulator through the mountain stage in heavy rain." },
+        { "s": 196.0, "e": 210.0, "text": "The sports car loses traction around the sharp hairpin bend, flips over, and crashes into the barrier!" },
+        { "s": 215.0, "e": 230.0, "text": "Total wreck, smoke pouring out of the engine block, chassis is completely ruined." },
+        { "s": 240.0, "e": 255.0, "text": "Wrapping up the broadcast for tonight, drop a follow and join the Discord community." },
+        { "s": 260.0, "e": 280.0, "text": "Thank you all for watching, see you tomorrow evening for the weekend tournament." }
+      ],
+      "queries": [
+        {
+          "id": "q1",
+          "query": "when he rage quits",
+          "mode": "find",
+          "audio_intent": "loud",
+          "expected_intervals": [[50.0, 75.0]]
+        },
+        {
+          "id": "q2",
+          "query": "every time he screams",
+          "mode": "all",
+          "audio_intent": "loud",
+          "expected_intervals": [[50.0, 75.0]]
+        },
+        {
+          "id": "q3",
+          "query": "the car crash",
+          "mode": "find",
+          "audio_intent": "none",
+          "expected_intervals": [[190.0, 218.0]]
+        },
+        {
+          "id": "q4",
+          "query": "hilarious laughing moment",
+          "mode": "find",
+          "audio_intent": "laugh",
+          "expected_intervals": [[130.0, 155.0]]
+        },
+        {
+          "id": "q5",
+          "query": "RTX 5090 GPU benchmarks",
+          "mode": "find",
+          "audio_intent": "none",
+          "expected_intervals": [[85.0, 118.0]]
+        }
+      ]
+    }
+  ]
+}
