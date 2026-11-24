@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import shlex
+import shutil
 import sys
 import urllib.request
 from dataclasses import dataclass
@@ -265,6 +266,20 @@ class SetupExecutor:
         if item.exact_command:
             try:
                 cmd_args = shlex.split(item.exact_command, posix=(sys.platform != "win32"))
+                if cmd_args:
+                    if cmd_args[0] == "autoclipper":
+                        cmd_args = [sys.executable, "-m", "autoclipper"] + cmd_args[1:]
+                    elif cmd_args[0] in ("python", "python3"):
+                        cmd_args = [sys.executable] + cmd_args[1:]
+                    elif not shutil.which(cmd_args[0]):
+                        venv_bin = Path(sys.executable).parent
+                        cand = venv_bin / cmd_args[0]
+                        cand_exe = venv_bin / f"{cmd_args[0]}.exe"
+                        if cand.is_file():
+                            cmd_args[0] = str(cand)
+                        elif cand_exe.is_file():
+                            cmd_args[0] = str(cand_exe)
+
                 proc = safe_run(cmd_args, timeout=1800)
                 if proc.returncode == 0:
                     res = ExecutionResult(

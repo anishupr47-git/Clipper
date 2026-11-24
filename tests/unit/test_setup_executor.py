@@ -165,3 +165,58 @@ def test_execute_plan_stops_on_blocking_failure():
         results = executor.execute_plan(plan)
         assert len(results) == 1
         assert results[0].success is False
+
+
+def test_command_autoclipper_resolution():
+    import sys
+    executor = SetupExecutor(auto_yes=True)
+    item = ActionItem(
+        id="smoke",
+        title="Smoke Test",
+        why="Verify binary resolution",
+        status=ActionStatus.PENDING,
+        blocking=False,
+        est_download_size_mb=0.0,
+        exact_command="autoclipper setup --verify",
+    )
+
+    with patch("autoclipper.setup.executor.safe_run") as mock_run:
+        mock_proc = MagicMock()
+        mock_proc.returncode = 0
+        mock_proc.stdout = "OK"
+        mock_proc.stderr = ""
+        mock_run.return_value = mock_proc
+
+        res = executor.execute_item(item)
+        assert res.success is True
+        mock_run.assert_called_once()
+        invoked_cmd = mock_run.call_args[0][0]
+        assert invoked_cmd == [sys.executable, "-m", "autoclipper", "setup", "--verify"]
+
+
+def test_command_python_resolution():
+    import sys
+    executor = SetupExecutor(auto_yes=True)
+    item = ActionItem(
+        id="py_task",
+        title="Python Task",
+        why="Verify python resolution",
+        status=ActionStatus.PENDING,
+        blocking=False,
+        est_download_size_mb=0.0,
+        exact_command="python -m unittest",
+    )
+
+    with patch("autoclipper.setup.executor.safe_run") as mock_run:
+        mock_proc = MagicMock()
+        mock_proc.returncode = 0
+        mock_proc.stdout = "OK"
+        mock_proc.stderr = ""
+        mock_run.return_value = mock_proc
+
+        res = executor.execute_item(item)
+        assert res.success is True
+        mock_run.assert_called_once()
+        invoked_cmd = mock_run.call_args[0][0]
+        assert invoked_cmd == [sys.executable, "-m", "unittest"]
+
