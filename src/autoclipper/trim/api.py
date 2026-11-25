@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
@@ -277,8 +277,18 @@ async def get_autotrim_suggestions(
     clip_start = session.segments[0].source_start_s
     clip_end = session.segments[-1].source_end_s
 
-    # Load words if transcript exists on disk
-    words_file = Path("transcripts") / req.video_id / "words.json"
+    # Validate video_id strictly before resolving transcript path inside work_dir
+    from autoclipper.config import load_config
+    from autoclipper.security.paths import PathSecurityError, safe_join
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", req.video_id):
+        raise HTTPException(status_code=400, detail="Invalid video_id")
+
+    cfg = load_config()
+    try:
+        words_file = safe_join(cfg.resolved_work_dir, req.video_id, "transcribe.json")
+    except PathSecurityError:
+        raise HTTPException(status_code=400, detail="Invalid video_id path")
     words: list[dict] = []
     if words_file.exists():
         try:

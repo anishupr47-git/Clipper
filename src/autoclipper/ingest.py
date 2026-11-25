@@ -33,6 +33,7 @@ from autoclipper.safety import (
     validate_url,
     validate_video_id,
 )
+from autoclipper.security.paths import safe_join
 from autoclipper.subtitles import fetch_subtitles_from_info
 
 logger = logging.getLogger(__name__)
@@ -126,9 +127,9 @@ def ingest(
             extracted_id = clean_url.split("watch?v=")[-1]
             video_id = validate_video_id(extracted_id)
 
-        work_dir = cfg.resolved_work_dir / video_id
+        work_dir = safe_join(cfg.resolved_work_dir, video_id)
         work_dir.mkdir(parents=True, exist_ok=True)
-        info_file = work_dir / "info.json"
+        info_file = safe_join(work_dir, "info.json")
 
         # Check existing cached download
         existing_sources = list(work_dir.glob("source.*"))
@@ -151,6 +152,15 @@ def ingest(
                 )
             except Exception:
                 pass
+
+        # X1 Rights Gate: fail closed before any network request if sources.yaml is missing/empty
+        sources_path = cfg.app_home / "sources.yaml"
+        allowed_channels, _ = load_sources_allowlist(sources_path)
+        if not unlisted_ok and (not sources_path.is_file() or not allowed_channels):
+            raise PermissionError(
+                "sources.yaml is missing or has no approved channels. "
+                "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
+            )
 
         # Pre-download info extraction
         _circuit_breaker.check()
@@ -183,15 +193,13 @@ def ingest(
         channel_id = str(info.get("channel_id") or "")
         channel_title = str(info.get("uploader") or info.get("channel") or "")
 
-        # [RESTRICTION DISABLED FOR TESTING PER USER REQUEST]
-        # sources_path = cfg.app_home / "sources.yaml"
-        # allowed_channels, _ = load_sources_allowlist(sources_path)
-        # if channel_id not in allowed_channels:
-        #     if not unlisted_ok:
-        #         raise PermissionError(
-        #             f"Channel {channel_id} ({channel_title}) is not listed in sources.yaml. "
-        #             "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
-        #         )
+        # X1 Rights Gate: enforce channel allowlist
+        if channel_id not in allowed_channels:
+            if not unlisted_ok:
+                raise PermissionError(
+                    f"Channel {channel_id} ({channel_title}) is not listed in sources.yaml. "
+                    "Secure creator permission and add to sources.yaml, or pass --unlisted-ok for local testing."
+                )
         duration = float(info.get("duration") or 0.0)
         logger.info("Proceeding with channel: %s (%s), duration: %.1fs", channel_id, channel_title, duration)
 
@@ -299,22 +307,21 @@ def ingest(
             raise FileNotFoundError(f"Local file does not exist: {local_path}")
 
         video_id = local_video_id(local_path)
-        # [RESTRICTION DISABLED FOR TESTING PER USER REQUEST]
-        # sources_path = cfg.app_home / "sources.yaml"
-        # _, allowed_names = load_sources_allowlist(sources_path)
-        # if not unlisted_ok:
-        #     if not source_name:
-        #         raise ValueError("Local file requires --source NAME matching an entry in sources.yaml, or --unlisted-ok")
-        #     if source_name not in allowed_names:
-        #         raise PermissionError(f"Source '{source_name}' is not cataloged in sources.yaml")
+        sources_path = cfg.app_home / "sources.yaml"
+        _, allowed_names = load_sources_allowlist(sources_path)
+        if not unlisted_ok:
+            if not source_name:
+                raise ValueError("Local file requires --source NAME matching an entry in sources.yaml, or --unlisted-ok")
+            if source_name not in allowed_names:
+                raise PermissionError(f"Source '{source_name}' is not cataloged in sources.yaml")
 
-        work_dir = cfg.resolved_work_dir / video_id
+        work_dir = safe_join(cfg.resolved_work_dir, video_id)
         work_dir.mkdir(parents=True, exist_ok=True)
-        dest_source = work_dir / f"source{local_path.suffix}"
+        dest_source = safe_join(work_dir, f"source{local_path.suffix}")
 
         if not dest_source.exists():
             try:
-                os.symlink(local_path, dest_source)
+                os.link(local_path, dest_source)
             except (OSError, NotImplementedError):
                 shutil.copy2(local_path, dest_source)
 
