@@ -26,6 +26,12 @@
       <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 2v4M8 10v4M2 8h4M10 8h4"/></svg>
       System Setup & Review
     </button>
+    <button id="btn-biometric-consent" class="btn-nav" data-action="openBiometricConsentDialog">
+      Biometric Consent
+    </button>
+    <button id="btn-emergency-lockdown" class="btn-nav" data-action="triggerEmergencyLockdown" style="border-color:#dc2626;color:#fca5a5;">
+      Emergency Lockdown
+    </button>
     <div id="status-pill">Ready</div>
   </div>
 </header>
@@ -889,6 +895,18 @@
       </div>
     
 </template>
+<dialog id="biometric-consent-modal" style="background:#141414;color:#f4f4f5;border:1px solid #27272a;border-radius:8px;padding:20px;max-width:440px;">
+  <h3 style="margin-top:0;">Biometric Processing Consent</h3>
+  <p style="font-size:13px;line-height:1.5;color:#d4d4d8;">
+    Face tracking and speaker voice diarization process biometric signals locally on your device.
+    Grant explicit consent to enable these features, or revoke consent at any time.
+  </p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+    <button class="btn-sm" data-action="closeBiometricConsentDialog">Cancel</button>
+    <button class="btn-sm" data-action="revokeBiometricConsent">Revoke</button>
+    <button class="btn-sm vermilion" data-action="grantBiometricConsent">I Consent</button>
+  </div>
+</dialog>
 <script type="module" src="/static/app.js"></script>
 
 </body>

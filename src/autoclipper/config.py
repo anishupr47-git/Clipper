@@ -48,7 +48,7 @@ class Config(BaseSettings):
     max_upload_bytes: int = 4 * 1024 * 1024 * 1024
     min_free_gb: float = 15.0
     posted_grace_hours: float = 48.0
-    keep_source: bool = True
+    keep_source: bool = False
     keep_cuts: bool = True
     caption_font: str = "Montserrat ExtraBold"
     caption_size: int | None = None

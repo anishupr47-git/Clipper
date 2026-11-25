@@ -177,11 +177,24 @@ def smooth_cx(
     return np.concatenate(result_segments)
 
 
+def require_biometric_consent(db_path: Path | str | None = None) -> None:
+    """Enforce explicit user consent before biometric face tracking (PV1)."""
+    from autoclipper import db as db_mod
+
+    conn = db_mod.get_connection(db_path)
+    try:
+        if not db_mod.has_biometric_consent(conn, "biometric"):
+            raise PermissionError("Biometric face tracking requires explicit user consent.")
+    finally:
+        conn.close()
+
+
 def plan(cut_path: Path, cfg: Config) -> FramePlan:
     """Generate per-frame framing plan (TRACK, STACK, BLUR) for a cut video.
 
     Sampled at 6 fps with OpenCV YuNet face detection and interpolated to full 30 fps.
     """
+    require_biometric_consent()
     cap = cv2.VideoCapture(str(cut_path))
     if not cap.isOpened():
         raise RuntimeError(f"Failed to open video file for framing analysis: {cut_path}")

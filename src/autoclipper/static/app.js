@@ -3034,6 +3034,52 @@ function importStreamToStudio(url, title) {
 createClipCards(3);
 
 
+// ── Phase 4: Biometric Consent & Emergency Lockdown ───────────────────────
+async function submitBiometricConsent(granted) {
+  const res = await fetch('/api/consent/biometric', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ granted: Boolean(granted), details: 'ui_consent_dialog' }),
+  });
+  const dlg = document.getElementById('biometric-consent-modal');
+  if (dlg && typeof dlg.close === 'function') dlg.close();
+  if (res.ok) {
+    alert(granted ? 'Biometric processing consent granted.' : 'Biometric processing consent revoked.');
+  }
+}
+
+function openBiometricConsentDialog() {
+  const dlg = document.getElementById('biometric-consent-modal');
+  if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+}
+
+function closeBiometricConsentDialog() {
+  const dlg = document.getElementById('biometric-consent-modal');
+  if (dlg && typeof dlg.close === 'function') dlg.close();
+}
+
+function grantBiometricConsent() {
+  return submitBiometricConsent(true);
+}
+
+function revokeBiometricConsent() {
+  return submitBiometricConsent(false);
+}
+
+async function triggerEmergencyLockdown() {
+  if (!window.confirm('Trigger Emergency Lockdown? This pauses publishing, rotates sessions, and revokes active tokens.')) {
+    return;
+  }
+  const res = await fetch('/api/admin/panic', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  if (res.ok) {
+    alert('Emergency Lockdown activated. Publish queue paused and sessions rotated.');
+  }
+}
+
 // ── DOM Event Wiring & Session Bootstrap ─────────────────────────────────
 function _wireUiActions() {
   const actions = {
@@ -3062,6 +3108,11 @@ function _wireUiActions() {
     selectGuideTab,
     testAccountConnection,
     saveAccountsCredentials,
+    openBiometricConsentDialog,
+    closeBiometricConsentDialog,
+    grantBiometricConsent,
+    revokeBiometricConsent,
+    triggerEmergencyLockdown,
   };
   document.querySelectorAll('[data-action]').forEach(el => {
     const fn = actions[el.dataset.action];
