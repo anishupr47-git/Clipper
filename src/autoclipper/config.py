@@ -22,7 +22,7 @@ class Config(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="AUTOCLIPPER_",
-        extra="ignore",
+        extra="forbid",
         case_sensitive=False,
     )
 

@@ -106,7 +106,7 @@ async def api_ask_stream(
                 status_code=404,
                 content={
                     "ok": False,
-                    "error": f"No transcript or search index found for video '{video_id}' at {vid_dir}",
+                    "error": f"No transcript or search index found for video '{video_id}'",
                 },
             )
 
@@ -125,7 +125,7 @@ async def api_ask_stream(
             logger.error("Failed to build search index for %s: %s", video_id, e)
             return JSONResponse(
                 status_code=500,
-                content={"ok": False, "error": f"Failed to build search index: {e}"},
+                content={"ok": False, "error": "Failed to build search index"},
             )
 
     try:
@@ -159,7 +159,7 @@ async def api_ask_stream(
         logger.error("Search execution failed for %s: %s", video_id, e)
         return JSONResponse(
             status_code=500,
-            content={"ok": False, "error": f"Search execution failed: {e}"},
+            content={"ok": False, "error": "Search execution failed"},
         )
 
 
@@ -193,4 +193,5 @@ async def api_ask_coverage(
             "created_at": meta_data.get("created_at", ""),
         })
     except Exception as e:
-        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)})
+        logger.error("Failed to read search coverage for %s: %s", video_id, e)
+        return JSONResponse(status_code=500, content={"ok": False, "error": "Failed to read search coverage"})

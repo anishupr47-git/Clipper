@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from autoclipper.safety import TokenBucket as RateLimiter
 from autoclipper.trim.autotrim import apply_auto_trim_suggestions, detect_auto_trim_suggestions
@@ -91,6 +91,7 @@ def _suggestion_to_dict(s: AutoTrimSuggestion) -> dict[str, Any]:
 
 
 class InitSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     source_duration_s: float = 120.0
@@ -99,36 +100,42 @@ class InitSessionRequest(BaseModel):
 
 
 class SplitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     split_time_s: float
 
 
 class DeleteSegmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     segment_id: str
 
 
 class BoundaryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     time_s: float
 
 
 class AutoTrimRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     min_pause_s: float = 0.7
 
 
 class ApplyAutoTrimRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     suggestion_ids: Optional[List[str]] = None
 
 
 class DeleteWordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str
     clip_idx: int = 0
     word_start_s: float

@@ -7,7 +7,7 @@ import threading
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from autoclipper.safety import TokenBucket as RateLimiter
 from autoclipper.scout.allowlist import (
@@ -98,6 +98,7 @@ def _peak_to_dict(p: HeatmapPeak) -> dict[str, Any]:
 
 
 class AllowlistActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     action: Literal["add", "remove"]
     channel: str
 
