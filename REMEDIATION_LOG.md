@@ -8,7 +8,8 @@
 | Phase 3 | `1fd53f3` (`0cbe924`) | Universal Wrapper Enforcement & `.semgrep.yml` | Complete |
 | Phase 4 | `c2a2977` (`4ac9403`) | Secrets, Account Isolation, DB Hardening, Privacy & Runtime Guards | Complete |
 | Pre-Phase-5 Gate | `9971f08` (`9bf29a7`) | Pre-Phase-5 Re-Review, Dead Code Purge & Test Alignment | Complete |
-| Phases 0–4 Grade A Lockdown | Working tree (post-`9971f08`) | Root-cause closure of `C1`, `C2`, `H1`, `H2`, `H3`, `M1`, `M2`, `M3`, `M4`, `L1` | Complete |
+| Phases 0–4 Grade A Lockdown | `0c4f01d` (`7e15360`) | Root-cause closure of `C1`, `C2`, `H1`, `H2`, `H3`, `M1`, `M2`, `M3`, `M4`, `L1` | Complete |
+| Phases 0–4 Final Polish | Post-`0c4f01d` (`f713e56`) | `expected_platform_id` pinning (PKCE + UI/API), `cli.py` `resolve_video_dir`, `Preset(extra="forbid")` & CTA persistence | Complete |
 
 ## Lockdown Pass Summary (Post-`9971f08`)
 
