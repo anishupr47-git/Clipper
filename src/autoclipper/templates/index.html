@@ -685,13 +685,13 @@
   <div class="label">Customization & Controls</div>
   <div class="params" style="margin-bottom:32px;">
     <div class="field" style="grid-column: 1 / -1; background:var(--surface-white); padding:12px 14px; border:1px solid var(--border-hairline); border-radius:var(--radius-sharp);">
-      <div class="field-label" style="color:var(--ink-primary); font-family:var(--font-mono); font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;">⚡ Brand Kit & One-Click Preset</div>
+      <div class="field-label" style="color:var(--ink-primary); font-family:var(--font-mono); font-size:10px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;">Brand Kit &amp; One-Click Preset</div>
       <select id="preset-select" onchange="onPresetChange()" style="width:100%; background:var(--surface-putty); border:1px solid var(--border-hairline); color:var(--ink-primary); padding:8px 12px; font-family:var(--font-ui); font-size:13px; font-weight:600; border-radius:var(--radius-sharp);">
         <option value="custom" selected>Custom / Manual Configuration</option>
-        <option value="podcast">🎙️ Podcast (9:16, Viral Yellow Impact, Low Zoom, Progress Bar)</option>
-        <option value="gaming">🎮 Gaming (9:16, Cyber Neon Glow, High Zoom, Twitch CTA)</option>
-        <option value="interview">🎤 Interview & Documentary (9:16, News Lower 3rd, Steady Track)</option>
-        <option value="lecture">📚 Lecture & Educational (16:9, Clean Minimalist, Study CTA)</option>
+        <option value="podcast">Podcast (9:16, Viral Yellow Impact, Low Zoom, Progress Bar)</option>
+        <option value="gaming">Gaming (9:16, Cyber Neon Glow, High Zoom, Twitch CTA)</option>
+        <option value="interview">Interview &amp; Documentary (9:16, News Lower 3rd, Steady Track)</option>
+        <option value="lecture">Lecture &amp; Educational (16:9, Clean Minimalist, Study CTA)</option>
       </select>
     </div>
     <div class="field">
@@ -812,55 +812,55 @@
     </div>
     <div class="preview-column">
       <!-- ASK YOUR STREAM SEARCH DOCK -->
-      <div id="ask-stream-dock" class="ask-stream-container" style="margin-bottom:16px;padding:12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div id="ask-stream-dock" class="ask-stream-container" style="margin-bottom:16px;padding:14px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:11px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">Ask Your Stream</span>
-            <span style="font-size:9px;background:#222;color:#888;padding:2px 6px;border-radius:3px;font-family:monospace;">Press / to focus</span>
+            <span style="font-family:var(--font-mono);font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:var(--accent-vermilion);">Ask Your Stream</span>
+            <span style="font-size:9px;background:var(--surface-putty);color:var(--ink-secondary);border:1px solid var(--border-hairline);padding:2px 6px;border-radius:var(--radius-sharp);font-family:var(--font-mono);">Press / to focus</span>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;">
-            <label style="font-size:10px;color:var(--ink-secondary);display:flex;align-items:center;gap:4px;cursor:pointer;">
-              <input type="checkbox" id="ask-mode-all" style="accent-color:#e50914;"> Mode: All Moments
+          <div style="display:flex;gap:12px;align-items:center;">
+            <label style="font-size:10px;color:var(--ink-secondary);font-family:var(--font-mono);display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="ask-mode-all" style="accent-color:var(--accent-vermilion);"> Mode: All Moments
             </label>
-            <label style="font-size:10px;color:var(--ink-secondary);display:flex;align-items:center;gap:4px;cursor:pointer;">
-              <input type="checkbox" id="ask-audio-boost" style="accent-color:#e50914;"> Audio Boost
+            <label style="font-size:10px;color:var(--ink-secondary);font-family:var(--font-mono);display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="ask-audio-boost" style="accent-color:var(--accent-vermilion);"> Audio Boost
             </label>
           </div>
         </div>
         <div style="display:flex;gap:8px;">
-          <input type="text" id="ask-search-input" placeholder="Search speech: 'when he rage quits', 'every time he screams', 'car crash'..." style="flex:1;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:12px;padding:8px 10px;border-radius:4px;" onkeydown="if(event.key==='Enter') executeAskStream()">
-          <button class="btn-sm red" id="ask-search-btn" onclick="executeAskStream()" style="padding:8px 16px;font-weight:800;">Search</button>
+          <input type="text" id="ask-search-input" placeholder="Search speech: 'when he rage quits', 'every time he screams', 'car crash'..." style="flex:1;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-family:var(--font-ui);font-size:12px;padding:8px 10px;border-radius:var(--radius-sharp);" onkeydown="if(event.key==='Enter') executeAskStream()">
+          <button class="btn-sm vermilion" id="ask-search-btn" onclick="executeAskStream()" style="padding:8px 16px;font-weight:800;">Search</button>
         </div>
         
         <!-- Coverage Track Bar -->
-        <div id="ask-coverage-wrapper" style="display:none;flex-direction:column;gap:3px;">
-          <div style="display:flex;justify-content:space-between;font-size:9px;color:#888;">
+        <div id="ask-coverage-wrapper" style="display:none;flex-direction:column;gap:4px;">
+          <div style="display:flex;justify-content:space-between;font-size:9px;color:var(--ink-secondary);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.06em;">
             <span>Coverage Track</span>
             <span id="ask-coverage-text">Indexed</span>
           </div>
-          <div style="width:100%;height:4px;background:#222;border-radius:2px;position:relative;overflow:hidden;" id="ask-coverage-track"></div>
+          <div style="width:100%;height:4px;background:var(--surface-putty);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);position:relative;overflow:hidden;" id="ask-coverage-track"></div>
         </div>
 
         <!-- Search Results Drawer -->
-        <div id="ask-results-drawer" style="display:none;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;padding-right:4px;"></div>
+        <div id="ask-results-drawer" style="display:none;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;padding-right:4px;padding-top:6px;border-top:1px solid var(--border-hairline);"></div>
       </div>
 
       <!-- TREND SCOUT DOCK (Module C) -->
-      <div id="trend-scout-dock" class="trend-scout-container" style="margin-bottom:16px;padding:12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div id="trend-scout-dock" class="trend-scout-container" style="margin-bottom:16px;padding:14px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:11px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">Trend Scout</span>
-            <span style="font-size:9px;background:#222;color:#888;padding:2px 6px;border-radius:3px;font-family:monospace;">Twitch & YouTube Velocity</span>
+            <span style="font-family:var(--font-mono);font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:var(--accent-vermilion);">Trend Scout</span>
+            <span style="font-size:9px;background:var(--surface-putty);color:var(--ink-secondary);border:1px solid var(--border-hairline);padding:2px 6px;border-radius:var(--radius-sharp);font-family:var(--font-mono);">Twitch &amp; YouTube Velocity</span>
           </div>
           <div style="display:flex;gap:6px;align-items:center;">
-            <button class="btn-sm" id="scout-tab-top" style="font-size:9px;padding:3px 8px;font-weight:700;background:#262626;color:#fff;" onclick="switchScoutTab('top')">Top Velocity</button>
-            <button class="btn-sm" id="scout-tab-rising" style="font-size:9px;padding:3px 8px;font-weight:700;background:transparent;color:#888;" onclick="switchScoutTab('rising')">🚀 Rising</button>
-            <button class="btn-sm red" id="run-scout-btn" onclick="executeRunScout()" style="font-size:9px;padding:3px 10px;font-weight:800;">Run Scout</button>
+            <button class="btn-sm" id="scout-tab-top" style="font-size:9px;padding:4px 8px;font-weight:700;background:var(--ink-primary);color:#fff;border-color:var(--ink-primary);" onclick="switchScoutTab('top')">Top Velocity</button>
+            <button class="btn-sm" id="scout-tab-rising" style="font-size:9px;padding:4px 8px;font-weight:700;background:transparent;color:var(--ink-secondary);" onclick="switchScoutTab('rising')">Rising</button>
+            <button class="btn-sm vermilion" id="run-scout-btn" onclick="executeRunScout()" style="font-size:9px;padding:4px 10px;font-weight:800;">Run Scout</button>
           </div>
         </div>
 
         <!-- Scout Results Drawer -->
-        <div id="scout-results-drawer" style="display:none;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;padding-right:4px;"></div>
+        <div id="scout-results-drawer" style="display:none;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;padding-right:4px;padding-top:6px;border-top:1px solid var(--border-hairline);"></div>
       </div>
 
       <!-- CLIPS -->
@@ -933,7 +933,7 @@
     <div style="background:var(--bg-canvas);border:1px solid var(--border-dark);border-radius:var(--radius-base);max-width:850px;width:100%;max-height:90vh;box-shadow:0 16px 48px rgba(0,0,0,0.15);overflow-y:auto;padding:32px;display:flex;flex-direction:column;gap:20px;position:relative;">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border-hairline);padding-bottom:16px;">
         <div>
-          <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--ink-primary); font-family:var(--font-ui);">📅 Multi-Platform Scheduled Queue</div>
+          <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--ink-primary); font-family:var(--font-ui);">Multi-Platform Scheduled Queue</div>
           <div style="font-size:11px;color:#666;margin-top:4px;">Persistent local queue &bull; Survives system sleep and reboots</div>
         </div>
         <button onclick="closeSchedulesModal()" class="btn-sm" style="border:none;color:#aaa;font-size:16px;cursor:pointer;">✕</button>
@@ -970,7 +970,7 @@
       </div>
 
       <div id="schedules-list-container" style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:4px;min-height:160px;max-height:360px;overflow-y:auto;padding:12px;">
-        <div id="schedules-empty-msg" style="color:#555;font-size:12px;text-align:center;padding:40px 0;">No scheduled posts queued. Schedule clips below using '🚀 Multi-Platform Publish & Schedule'.</div>
+        <div id="schedules-empty-msg" style="color:var(--ink-secondary);font-size:12px;text-align:center;padding:40px 0;">No scheduled posts queued. Schedule clips below using 'Multi-Platform Publish &amp; Schedule'.</div>
         <table id="schedules-table" style="display:none;width:100%;border-collapse:collapse;font-size:11px;">
           <thead>
             <tr style="border-bottom:1px solid var(--border-hairline);color:#888;text-align:left;">
@@ -994,50 +994,50 @@
     <div style="background:var(--bg-canvas);border:1px solid var(--border-dark);border-radius:var(--radius-base);max-width:850px;width:100%;max-height:90vh;box-shadow:0 16px 48px rgba(0,0,0,0.15);overflow-y:auto;padding:32px;display:flex;flex-direction:column;gap:20px;position:relative;border-radius:6px;box-shadow:0 8px 32px rgba(0,0,0,0.8);">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border-hairline);padding-bottom:16px;">
         <div>
-          <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--ink-primary); font-family:var(--font-ui);">🔗 Connected Accounts (OS Keychain)</div>
-          <div style="font-size:11px;color:#888;margin-top:4px;">Local OS Credential Manager &bull; Windows Credential Manager / Keychain &bull; Zero Cloud Relay &bull; Tokens never leave localhost</div>
+          <div style="font-size:16px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--ink-primary); font-family:var(--font-ui);">Connected Accounts (OS Keychain)</div>
+          <div style="font-size:11px;color:var(--ink-secondary);margin-top:4px;">Local OS Credential Manager &bull; Windows Credential Manager / Keychain &bull; Zero Cloud Relay &bull; Tokens never leave localhost</div>
         </div>
-        <button onclick="closeAccountsModal()" class="btn-sm" style="border:none;color:#aaa;font-size:16px;cursor:pointer;">✕</button>
+        <button onclick="closeAccountsModal()" class="btn-sm" style="border:none;color:var(--ink-secondary);font-size:16px;cursor:pointer;">✕</button>
       </div>
 
       <!-- TOKEN SETUP GUIDE ACCORDION / MANUAL -->
-      <div style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);border-radius:4px;overflow:hidden;">
+      <div style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);overflow:hidden;">
         <div onclick="toggleTokenGuide()" style="padding:10px 14px;background:var(--surface-putty);cursor:pointer;display:flex;justify-content:space-between;align-items:center;user-select:none;">
           <div style="display:flex;align-items:center;gap:8px;">
-            <span style="font-size:12px;font-weight:800;color:var(--ink-primary); font-family:var(--font-ui);">📖 Token Setup Manual (Click to show / hide instructions)</span>
-            <span style="font-size:10px;color:#aaa;background:#111;padding:2px 6px;border-radius:3px;">No setup needed if using Assisted Upload</span>
+            <span style="font-size:12px;font-weight:800;color:var(--ink-primary); font-family:var(--font-ui);">Token Setup Manual (Click to show / hide instructions)</span>
+            <span style="font-size:10px;color:var(--ink-secondary);background:var(--surface-white);border:1px solid var(--border-hairline);padding:2px 6px;border-radius:var(--radius-sharp);font-family:var(--font-mono);">No setup needed if using Assisted Upload</span>
           </div>
-          <span id="token-guide-arrow" style="font-size:12px;color:#888;">▼</span>
+          <span id="token-guide-arrow" style="font-size:12px;color:var(--ink-secondary);">▼</span>
         </div>
 
-        <div id="token-guide-content" style="display:none;padding:16px;border-top:1px solid #282828;flex-direction:column;gap:12px;font-size:11px;color:#ccc;line-height:1.5;">
+        <div id="token-guide-content" style="display:none;padding:16px;border-top:1px solid var(--border-hairline);flex-direction:column;gap:12px;font-size:11px;color:var(--ink-primary);line-height:1.5;">
           <!-- Guide Tabs -->
-          <div style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #2a2a2a;padding-bottom:10px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border-hairline);padding-bottom:10px;">
             <button class="btn-sm red" id="guide-tab-yt" onclick="selectGuideTab('yt')" style="font-size:9px;">YouTube Shorts</button>
             <button class="btn-sm" id="guide-tab-tt" onclick="selectGuideTab('tt')" style="font-size:9px;">TikTok</button>
             <button class="btn-sm" id="guide-tab-ig" onclick="selectGuideTab('ig')" style="font-size:9px;">Instagram Reels</button>
             <button class="btn-sm" id="guide-tab-x" onclick="selectGuideTab('x')" style="font-size:9px;">X / Twitter</button>
-            <button class="btn-sm" id="guide-tab-zero" onclick="selectGuideTab('zero')" style="font-size:9px;color:#22c55e;border-color:#16a34a;">⚡ Zero Setup (Assisted)</button>
+            <button class="btn-sm" id="guide-tab-zero" onclick="selectGuideTab('zero')" style="font-size:9px;color:#16a34a;border-color:#16a34a;">Zero Setup (Assisted)</button>
           </div>
 
           <!-- YouTube Instructions -->
           <div id="guide-pane-yt" style="display:flex;flex-direction:column;gap:6px;">
-            <div style="font-weight:700;color:#fff;">How to Get YouTube Data API v3 Access Token (10,000 units/day free):</div>
+            <div style="font-weight:700;color:var(--ink-primary);">How to Get YouTube Data API v3 Access Token (10,000 units/day free):</div>
             <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
-              <li>Go to <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--ink-primary); font-family:var(--font-ui);text-decoration:none;">Google Cloud Console</a> and create a project (e.g. <code>AutoClipper</code>).</li>
-              <li>Go to <b>APIs & Services &gt; Library</b>, search for <b>YouTube Data API v3</b>, and click <b>Enable</b>.</li>
-              <li>Go to <b>APIs & Services &gt; OAuth consent screen</b>: Choose <i>External</i>, enter your email, add scope <code>https://www.googleapis.com/auth/youtube.upload</code>, and add your YouTube account email as a Test User.</li>
+              <li>Go to <a href="https://console.cloud.google.com/" target="_blank" style="color:var(--accent-vermilion); font-family:var(--font-ui);text-decoration:none;">Google Cloud Console</a> and create a project (e.g. <code>AutoClipper</code>).</li>
+              <li>Go to <b>APIs &amp; Services &gt; Library</b>, search for <b>YouTube Data API v3</b>, and click <b>Enable</b>.</li>
+              <li>Go to <b>APIs &amp; Services &gt; OAuth consent screen</b>: Choose <i>External</i>, enter your email, add scope <code>https://www.googleapis.com/auth/youtube.upload</code>, and add your YouTube account email as a Test User.</li>
               <li>Go to <b>Credentials &gt; Create Credentials &gt; OAuth client ID</b> (Type: <i>Desktop App</i>). Copy your Client ID and Client Secret.</li>
-              <li><b>Fastest Token Method:</b> Open <a href="https://developers.google.com/oauthplayground" target="_blank" style="color:var(--ink-primary); font-family:var(--font-ui);text-decoration:none;">Google OAuth 2.0 Playground</a>. Click the gear icon ⚙️, check <i>Use your own OAuth credentials</i>, enter your Client ID & Secret. Select <code>YouTube Data API v3 &gt; ...youtube.upload</code>, click <i>Authorize APIs</i>, log in to your channel, and click <i>Exchange authorization code for tokens</i>.</li>
+              <li><b>Fastest Token Method:</b> Open <a href="https://developers.google.com/oauthplayground" target="_blank" style="color:var(--accent-vermilion); font-family:var(--font-ui);text-decoration:none;">Google OAuth 2.0 Playground</a>. Click the Settings (gear) icon, check <i>Use your own OAuth credentials</i>, enter your Client ID &amp; Secret. Select <code>YouTube Data API v3 &gt; ...youtube.upload</code>, click <i>Authorize APIs</i>, log in to your channel, and click <i>Exchange authorization code for tokens</i>.</li>
               <li>Copy the resulting <b>Access token</b> and paste it below under YouTube Shorts.</li>
             </ol>
           </div>
 
           <!-- TikTok Instructions -->
           <div id="guide-pane-tt" style="display:none;flex-direction:column;gap:6px;">
-            <div style="font-weight:700;color:#fff;">How to Get TikTok Content Posting API Token (Free):</div>
+            <div style="font-weight:700;color:var(--ink-primary);">How to Get TikTok Content Posting API Token (Free):</div>
             <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
-              <li>Visit the <a href="https://developers.tiktok.com/" target="_blank" style="color:var(--ink-primary); font-family:var(--font-ui);text-decoration:none;">TikTok for Developers Portal</a> and log in with your TikTok account.</li>
+              <li>Visit the <a href="https://developers.tiktok.com/" target="_blank" style="color:var(--accent-vermilion); font-family:var(--font-ui);text-decoration:none;">TikTok for Developers Portal</a> and log in with your TikTok account.</li>
               <li>Click <b>Manage Apps &gt; Add New App</b> (Name: <code>AutoClipper</code>).</li>
               <li>Add the <b>Content Posting API</b> product.</li>
               <li>Under Permissions, select <code>video.upload</code> and <code>video.publish</code>.</li>
@@ -1047,12 +1047,12 @@
 
           <!-- Instagram Instructions -->
           <div id="guide-pane-ig" style="display:none;flex-direction:column;gap:6px;">
-            <div style="font-weight:700;color:#fff;">How to Get Instagram Reels Graph API Token & Account ID:</div>
+            <div style="font-weight:700;color:var(--ink-primary);">How to Get Instagram Reels Graph API Token &amp; Account ID:</div>
             <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
               <li>In the Instagram mobile app, ensure your account is switched to <b>Professional / Creator</b> and linked to a Facebook Page.</li>
-              <li>Open <a href="https://developers.facebook.com/" target="_blank" style="color:var(--ink-primary); font-family:var(--font-ui);text-decoration:none;">Meta for Developers</a>, click <b>My Apps &gt; Create App</b> (Type: <i>Business</i>).</li>
+              <li>Open <a href="https://developers.facebook.com/" target="_blank" style="color:var(--accent-vermilion); font-family:var(--font-ui);text-decoration:none;">Meta for Developers</a>, click <b>My Apps &gt; Create App</b> (Type: <i>Business</i>).</li>
               <li>Add the <b>Instagram Graph API</b> product.</li>
-              <li>Open <a href="https://developers.facebook.com/tools/explorer/" target="_blank" style="color:var(--ink-primary); font-family:var(--font-ui);text-decoration:none;">Graph API Explorer</a>: select your App, add permissions <code>instagram_basic</code>, <code>instagram_business_content_publish</code>, <code>pages_show_list</code>.</li>
+              <li>Open <a href="https://developers.facebook.com/tools/explorer/" target="_blank" style="color:var(--accent-vermilion); font-family:var(--font-ui);text-decoration:none;">Graph API Explorer</a>: select your App, add permissions <code>instagram_basic</code>, <code>instagram_business_content_publish</code>, <code>pages_show_list</code>.</li>
               <li>Click <b>Generate Access Token</b>.</li>
               <li>Query <code>GET me/accounts?fields=instagram_business_account</code> to find your numeric <b>Instagram Account ID</b>.</li>
               <li>Paste both your Access Token and Account ID below under Instagram Reels.</li>
@@ -1061,10 +1061,10 @@
 
           <!-- X / Twitter Instructions -->
           <div id="guide-pane-x" style="display:none;flex-direction:column;gap:6px;">
-            <div style="font-weight:700;color:#fff;">How to Get X / Twitter Bearer Token (Free Developer Tier):</div>
+            <div style="font-weight:700;color:var(--ink-primary);">How to Get X / Twitter Bearer Token (Free Developer Tier):</div>
             <ol style="margin-left:18px;display:flex;flex-direction:column;gap:4px;">
-              <li>Visit <a href="https://developer.x.com/" target="_blank" style="color:var(--ink-primary); font-family:var(--font-ui);text-decoration:none;">X Developer Portal</a> and sign up for a Free Developer Account.</li>
-              <li>Create a <b>Project & App</b> (Name: <code>AutoClipper</code>).</li>
+              <li>Visit <a href="https://developer.x.com/" target="_blank" style="color:var(--accent-vermilion); font-family:var(--font-ui);text-decoration:none;">X Developer Portal</a> and sign up for a Free Developer Account.</li>
+              <li>Create a <b>Project &amp; App</b> (Name: <code>AutoClipper</code>).</li>
               <li>Under <b>User authentication settings</b>: set permissions to <i>Read and Write</i>, Type: <i>Web App / Bot</i>, Redirect URL: <code>http://127.0.0.1:8000</code>.</li>
               <li>Go to <b>Keys and Tokens</b>: generate your <b>Bearer Token</b> or User Access Token.</li>
               <li>Paste the Bearer Token string below under X / Twitter.</li>
@@ -1072,10 +1072,10 @@
           </div>
 
           <!-- Zero Setup / Assisted Upload Instructions -->
-          <div id="guide-pane-zero" style="display:none;flex-direction:column;gap:6px;background:#142319;border:1px solid #16a34a;padding:10px 12px;border-radius:4px;">
-            <div style="font-weight:800;color:#22c55e;">⚡ Don't want to create developer accounts? Use Assisted Upload!</div>
-            <p style="color:#dcfce7;">You don't need any API keys, developer approvals, or tokens. On any rendered clip card, simply click the green <b>🚀 Assisted Upload (1-Click)</b> button:</p>
-            <ul style="margin-left:18px;display:flex;flex-direction:column;gap:3px;color:#bbf7d0;">
+          <div id="guide-pane-zero" style="display:none;flex-direction:column;gap:6px;background:var(--surface-putty);border:1px solid #16a34a;padding:10px 12px;border-radius:var(--radius-sharp);">
+            <div style="font-weight:800;color:#15803d;">Don't want to create developer accounts? Use Assisted Upload!</div>
+            <p style="color:var(--ink-primary);">You don't need any API keys, developer approvals, or tokens. On any rendered clip card, simply click <b>Assisted Upload (1-Click)</b>:</p>
+            <ul style="margin-left:18px;display:flex;flex-direction:column;gap:3px;color:var(--ink-secondary);">
               <li>AutoClipper automatically selects the clip in your local Windows Explorer folder.</li>
               <li>AutoClipper automatically copies your Title, Caption, Hashtags, and Pinned Comment to your clipboard.</li>
               <li>AutoClipper opens YouTube Studio / TikTok Upload / Instagram in a new tab.</li>
@@ -1088,26 +1088,26 @@
       <!-- Platform Cards Grid -->
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(360px, 1fr));gap:16px;">
         <!-- YouTube -->
-        <div style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:16px;border-radius:4px;display:flex;flex-direction:column;gap:10px;">
+        <div style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:16px;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:12px;font-weight:800;color:#fff;">YouTube Shorts (API v3)</span>
-            <span id="acc-status-yt" class="badge" style="font-size:10px;padding:2px 8px;border-radius:3px;background:#222;color:#888;">Checking...</span>
+            <span style="font-size:12px;font-weight:800;color:var(--ink-primary);">YouTube Shorts (API v3)</span>
+            <span id="acc-status-yt" class="badge" style="font-size:10px;padding:2px 8px;border-radius:var(--radius-sharp);background:var(--surface-putty);color:var(--ink-secondary);font-family:var(--font-mono);">Checking...</span>
           </div>
-          <div style="font-size:10px;color:#777;">OAuth 2.0 User Access Token with upload scope:</div>
-          <input type="password" id="input-yt-token" placeholder="Paste access token or leave blank..." style="background:var(--surface-putty);border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <div style="font-size:10px;color:var(--ink-secondary);">OAuth 2.0 User Access Token with upload scope:</div>
+          <input type="password" id="input-yt-token" placeholder="Paste access token or leave blank..." style="background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:6px 8px;border-radius:var(--radius-sharp);">
           <div style="display:flex;gap:8px;">
             <button class="btn-sm" onclick="testAccountConnection('youtube')" style="flex:1;">Test Connection</button>
           </div>
         </div>
 
         <!-- TikTok -->
-        <div style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:16px;border-radius:4px;display:flex;flex-direction:column;gap:10px;">
+        <div style="background:var(--surface-white);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:16px;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:12px;font-weight:800;color:#fff;">TikTok (API v2)</span>
-            <span id="acc-status-tt" class="badge" style="font-size:10px;padding:2px 8px;border-radius:3px;background:#222;color:#888;">Checking...</span>
+            <span style="font-size:12px;font-weight:800;color:var(--ink-primary);">TikTok (API v2)</span>
+            <span id="acc-status-tt" class="badge" style="font-size:10px;padding:2px 8px;border-radius:var(--radius-sharp);background:var(--surface-putty);color:var(--ink-secondary);font-family:var(--font-mono);">Checking...</span>
           </div>
-          <div style="font-size:10px;color:#777;">TikTok Creator Access Token:</div>
-          <input type="password" id="input-tt-token" placeholder="Paste TikTok access token..." style="background:var(--surface-putty);border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;">
+          <div style="font-size:10px;color:var(--ink-secondary);">TikTok Creator Access Token:</div>
+          <input type="password" id="input-tt-token" placeholder="Paste TikTok access token..." style="background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:6px 8px;border-radius:var(--radius-sharp);">
           <div style="display:flex;gap:8px;">
             <button class="btn-sm" onclick="testAccountConnection('tiktok')" style="flex:1;">Test Connection</button>
           </div>
@@ -1356,70 +1356,70 @@ function createClipCards(count) {
           </div>
           <button class="btn-sm" id="copy-cta-btn-${i}" style="padding:4px 8px;font-size:10px;" onclick="copyCTA(${i})">Copy CTA</button>
         </div>
-        <div class="clip-trim-box" id="trim-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:6px;">
+        <div class="clip-trim-box" id="trim-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <div style="display:flex;align-items:center;gap:6px;">
-              <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Click-to-Trim Timeline</span>
-              <span id="timeline-dur-${i}" style="font-size:10px;font-weight:800;color:#fff;background:#333;padding:1px 5px;border-radius:3px;">-- / 60.0s</span>
+              <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-vermilion);">Click-to-Trim Timeline</span>
+              <span id="timeline-dur-${i}" style="font-family:var(--font-mono);font-size:9px;font-weight:700;color:var(--ink-primary);background:var(--surface-putty);border:1px solid var(--border-hairline);padding:1px 6px;border-radius:var(--radius-sharp);">-- / 60.0s</span>
             </div>
             <div style="display:flex;gap:4px;">
-              <button class="btn-sm" id="undo-trim-btn-${i}" style="padding:2px 6px;font-size:9px;" title="Undo (Ctrl+Z)" onclick="undoTimeline(${i})">↩️ Undo</button>
-              <button class="btn-sm" id="redo-trim-btn-${i}" style="padding:2px 6px;font-size:9px;" title="Redo (Ctrl+Y)" onclick="redoTimeline(${i})">↪️ Redo</button>
-              <button class="btn-sm red" id="apply-trim-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyTrim(${i})">Re-render Clip</button>
+              <button class="btn-sm" id="undo-trim-btn-${i}" style="padding:2px 6px;font-size:9px;" title="Undo (Ctrl+Z)" onclick="undoTimeline(${i})">Undo</button>
+              <button class="btn-sm" id="redo-trim-btn-${i}" style="padding:2px 6px;font-size:9px;" title="Redo (Ctrl+Y)" onclick="redoTimeline(${i})">Redo</button>
+              <button class="btn-sm vermilion" id="apply-trim-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyTrim(${i})">Re-render Clip</button>
             </div>
           </div>
-          <canvas id="waveform-canvas-${i}" width="260" height="32" style="width:100%;height:32px;background:#0d0d0d;border-radius:2px;margin:2px 0;cursor:pointer;" onclick="handleWaveformClick(event, ${i})"></canvas>
-          <div id="segment-track-${i}" style="display:flex;gap:2px;width:100%;height:14px;background:#151515;border-radius:2px;padding:1px;overflow:hidden;" title="Segments"></div>
-          <div id="autotrim-bar-${i}" style="display:none;align-items:center;justify-content:space-between;background:#222;border-left:3px solid #f59e0b;padding:3px 6px;border-radius:2px;font-size:9px;color:#eee;">
+          <canvas id="waveform-canvas-${i}" width="260" height="32" style="width:100%;height:32px;background:var(--ink-primary);border-radius:var(--radius-sharp);margin:2px 0;cursor:pointer;" onclick="handleWaveformClick(event, ${i})"></canvas>
+          <div id="segment-track-${i}" style="display:flex;gap:2px;width:100%;height:14px;background:var(--surface-putty);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:1px;overflow:hidden;" title="Segments"></div>
+          <div id="autotrim-bar-${i}" style="display:none;align-items:center;justify-content:space-between;background:var(--surface-putty);border-left:3px solid var(--accent-vermilion);padding:4px 8px;border-radius:var(--radius-sharp);font-size:9px;color:var(--ink-primary);">
             <span id="autotrim-desc-${i}"></span>
-            <button class="btn-sm" style="font-size:8px;padding:1px 5px;background:#f59e0b;color:#000;font-weight:800;" onclick="acceptAllAutoTrim(${i})">Accept All</button>
+            <button class="btn-sm vermilion" style="font-size:8px;padding:2px 6px;font-weight:800;" onclick="acceptAllAutoTrim(${i})">Accept All</button>
           </div>
           <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
-            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Split at current playhead (S)" onclick="splitCurrentPlayhead(${i})">✂️ Split (S)</button>
-            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Delete selected segment (Del)" onclick="deleteActiveSegment(${i})">🗑️ Delete (Del)</button>
-            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Set In point at playhead (I)" onclick="setPlayheadIn(${i})">⏮️ Set In (I)</button>
-            <button class="btn-sm" style="font-size:9px;padding:2px 6px;" title="Set Out point at playhead (O)" onclick="setPlayheadOut(${i})">⏭️ Set Out (O)</button>
-            <button class="btn-sm" id="autotrim-btn-${i}" style="font-size:9px;padding:2px 6px;color:#f59e0b;" onclick="runAutoTrim(${i})">✨ Auto Trim</button>
-            <label style="font-size:9px;color:#888;margin-left:auto;">In: <input type="number" step="0.1" id="trim-start-${i}" style="width:50px;background:#222;border:1px solid #444;color:#fff;font-size:10px;padding:1px 3px;border-radius:2px;"></label>
-            <label style="font-size:9px;color:#888;">Out: <input type="number" step="0.1" id="trim-end-${i}" style="width:50px;background:#222;border:1px solid #444;color:#fff;font-size:10px;padding:1px 3px;border-radius:2px;"></label>
-            <span id="trim-status-${i}" style="font-size:9px;color:#aaa;"></span>
+            <button class="btn-sm" style="font-size:9px;padding:3px 7px;" title="Split at current playhead (S)" onclick="splitCurrentPlayhead(${i})">Split (S)</button>
+            <button class="btn-sm" style="font-size:9px;padding:3px 7px;" title="Delete selected segment (Del)" onclick="deleteActiveSegment(${i})">Delete (Del)</button>
+            <button class="btn-sm" style="font-size:9px;padding:3px 7px;" title="Set In point at playhead (I)" onclick="setPlayheadIn(${i})">Set In (I)</button>
+            <button class="btn-sm" style="font-size:9px;padding:3px 7px;" title="Set Out point at playhead (O)" onclick="setPlayheadOut(${i})">Set Out (O)</button>
+            <button class="btn-sm" id="autotrim-btn-${i}" style="font-size:9px;padding:3px 7px;color:var(--accent-vermilion);border-color:var(--accent-vermilion);" onclick="runAutoTrim(${i})">Auto Trim</button>
+            <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);margin-left:auto;">In: <input type="number" step="0.1" id="trim-start-${i}" style="width:52px;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-family:var(--font-mono);font-size:10px;padding:2px 4px;border-radius:var(--radius-sharp);"></label>
+            <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);">Out: <input type="number" step="0.1" id="trim-end-${i}" style="width:52px;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-family:var(--font-mono);font-size:10px;padding:2px 4px;border-radius:var(--radius-sharp);"></label>
+            <span id="trim-status-${i}" style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);"></span>
           </div>
         </div>
-        <div class="clip-caption-editor-box" id="caption-editor-box-${i}" style="display:none;margin-top:8px;padding:8px 10px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:6px;">
+        <div class="clip-caption-editor-box" id="caption-editor-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:#e50914;">Caption Word Editor</span>
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-vermilion);">Caption Word Editor</span>
             <div style="display:flex;gap:6px;">
               <button class="btn-sm" id="reset-captions-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetCaptions(${i})">Reset</button>
-              <button class="btn-sm red" id="save-captions-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="saveCaptions(${i})">Save & Re-render</button>
+              <button class="btn-sm vermilion" id="save-captions-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="saveCaptions(${i})">Save &amp; Re-render</button>
             </div>
           </div>
-          <textarea id="caption-edit-area-${i}" style="width:100%;height:65px;background:#111;border:1px solid #333;color:#fff;font-size:11px;padding:4px;border-radius:3px;resize:vertical;" placeholder="Loading words..."></textarea>
+          <textarea id="caption-edit-area-${i}" style="width:100%;height:65px;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-family:var(--font-ui);font-size:11px;padding:6px 8px;border-radius:var(--radius-sharp);resize:vertical;" placeholder="Loading words..."></textarea>
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span id="caption-edit-status-${i}" style="font-size:10px;color:#888;">Edit words or typos; changes persist into the final render.</span>
+            <span id="caption-edit-status-${i}" style="font-size:10px;color:var(--ink-secondary);">Edit words or typos; changes persist into the final render.</span>
           </div>
         </div>
         <!-- MANUAL CROP BOX -->
-        <div class="clip-crop-box" id="crop-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:8px;">
+        <div class="clip-crop-box" id="crop-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">✂️ Interactive Manual Crop</span>
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-vermilion);">Interactive Manual Crop</span>
             <div style="display:flex;gap:6px;">
               <button class="btn-sm" id="reset-crop-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetCrop(${i})">Reset</button>
-              <button class="btn-sm red" id="apply-crop-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyCropFraming(${i})">⚡ Re-Render Crop</button>
+              <button class="btn-sm vermilion" id="apply-crop-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyCropFraming(${i})">Re-Render Crop</button>
             </div>
           </div>
 
           <!-- Ratio Buttons -->
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button class="btn-sm red" id="crop-ratio-cover-${i}" onclick="setCropRatio(${i}, '9:16_cover')" style="flex:1;font-size:9px;padding:4px 2px;">📱 Fill 9:16</button>
-            <button class="btn-sm" id="crop-ratio-contain-${i}" onclick="setCropRatio(${i}, 'contain')" style="flex:1;font-size:9px;padding:4px 2px;">📺 Fit Whole</button>
-            <button class="btn-sm" id="crop-ratio-11-${i}" onclick="setCropRatio(${i}, '1:1')" style="flex:1;font-size:9px;padding:4px 2px;">⏹️ 1:1</button>
-            <button class="btn-sm" id="crop-ratio-45-${i}" onclick="setCropRatio(${i}, '4:5')" style="flex:1;font-size:9px;padding:4px 2px;">📷 4:5</button>
+            <button class="btn-sm red" id="crop-ratio-cover-${i}" onclick="setCropRatio(${i}, '9:16_cover')" style="flex:1;font-size:9px;padding:4px 2px;">Fill 9:16</button>
+            <button class="btn-sm" id="crop-ratio-contain-${i}" onclick="setCropRatio(${i}, 'contain')" style="flex:1;font-size:9px;padding:4px 2px;">Fit Whole</button>
+            <button class="btn-sm" id="crop-ratio-11-${i}" onclick="setCropRatio(${i}, '1:1')" style="flex:1;font-size:9px;padding:4px 2px;">1:1</button>
+            <button class="btn-sm" id="crop-ratio-45-${i}" onclick="setCropRatio(${i}, '4:5')" style="flex:1;font-size:9px;padding:4px 2px;">4:5</button>
             <button class="btn-sm" id="crop-ratio-custom-${i}" onclick="setCropRatio(${i}, 'custom')" style="flex:1;font-size:9px;padding:4px 2px;">Custom</button>
           </div>
 
           <!-- Backdrop Selector -->
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-            <label style="font-size:10px;color:#888;font-weight:700;">Backdrop:</label>
+            <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Backdrop:</label>
             <div style="display:flex;gap:4px;flex:1;">
               <button class="btn-sm red" id="crop-bg-blur-${i}" onclick="setCropBackdrop(${i}, 'blur')" style="flex:1;font-size:9px;padding:3px;">Blur (-6%)</button>
               <button class="btn-sm" id="crop-bg-black-${i}" onclick="setCropBackdrop(${i}, 'black')" style="flex:1;font-size:9px;padding:3px;">Deep Black</button>
@@ -1429,61 +1429,61 @@ function createClipCards(count) {
           </div>
 
           <!-- Live Readout & Upscale Warning -->
-          <div style="background:#111;border:1px solid #222;padding:6px 8px;border-radius:3px;display:flex;flex-direction:column;gap:4px;">
+          <div style="background:var(--surface-putty);border:1px solid var(--border-hairline);padding:6px 8px;border-radius:var(--radius-sharp);display:flex;flex-direction:column;gap:4px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span id="crop-readout-text-${i}" style="font-size:10px;font-family:monospace;color:#bbb;">Crop: 608x1080 at (656, 0) | 9:16</span>
-              <span id="crop-upscale-badge-${i}" style="font-size:10px;font-weight:700;color:#22c55e;">1.00x (Crisp)</span>
+              <span id="crop-readout-text-${i}" style="font-size:10px;font-family:var(--font-mono);color:var(--ink-primary);">Crop: 608x1080 at (656, 0) | 9:16</span>
+              <span id="crop-upscale-badge-${i}" style="font-size:10px;font-family:var(--font-mono);font-weight:700;color:#15803d;">1.00x (Crisp)</span>
             </div>
             <div id="crop-warning-text-${i}" style="display:none;font-size:10px;font-weight:700;"></div>
           </div>
 
           <!-- Safe-Zone Toggle & Apply All -->
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <label style="font-size:10px;color:#aaa;display:flex;align-items:center;gap:4px;cursor:pointer;">
-              <input type="checkbox" id="crop-safe-zone-toggle-${i}" onchange="toggleSafeZoneGuides(${i})"> Safe Zone Guides
+            <label style="font-size:10px;color:var(--ink-secondary);display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="crop-safe-zone-toggle-${i}" onchange="toggleSafeZoneGuides(${i})" style="accent-color:var(--accent-vermilion);"> Safe Zone Guides
             </label>
-            <label style="font-size:10px;color:#aaa;display:flex;align-items:center;gap:4px;cursor:pointer;">
-              <input type="checkbox" id="crop-apply-all-${i}"> Apply to all clips
+            <label style="font-size:10px;color:var(--ink-secondary);display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="crop-apply-all-${i}" style="accent-color:var(--accent-vermilion);"> Apply to all clips
             </label>
           </div>
         </div>
 
         <!-- MOVABLE BANNER BOX -->
-        <div class="clip-banner-box" id="banner-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:8px;">
+        <div class="clip-banner-box" id="banner-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#38bdf8;">🏷️ Movable Banner / Text Overlay</span>
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-vermilion);">Movable Banner / Text Overlay</span>
             <div style="display:flex;gap:6px;">
               <button class="btn-sm" style="padding:2px 8px;font-size:9px;" onclick="toggleBannerEditor(${i})">Hide</button>
-              <button class="btn-sm red" id="save-banner-btn-${i}" style="padding:2px 8px;font-size:9px;background:#0284c7;border-color:#0284c7;" onclick="applyBannerOverlay(${i})">💾 Burn Banner</button>
+              <button class="btn-sm vermilion" id="save-banner-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyBannerOverlay(${i})">Burn Banner</button>
             </div>
           </div>
 
           <!-- Banner Text Input -->
           <div style="display:flex;flex-direction:column;gap:4px;">
-            <label style="font-size:10px;color:#888;font-weight:700;">Banner Text (Max 120 chars)</label>
-            <input type="text" id="banner-text-${i}" maxlength="120" placeholder="Enter headline text..." oninput="onBannerTextInput(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;outline:none;">
+            <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Banner Text (Max 120 chars)</label>
+            <input type="text" id="banner-text-${i}" maxlength="120" placeholder="Enter headline text..." oninput="onBannerTextInput(${i})" style="width:100%;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:6px 8px;border-radius:var(--radius-sharp);outline:none;">
           </div>
 
           <!-- Style Preset Buttons -->
           <div style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button class="btn-sm red" id="banner-style-pill-${i}" onclick="setBannerStyle(${i}, 'viral_pill')" style="flex:1;font-size:9px;padding:4px 2px;">🔴 Viral Pill</button>
-            <button class="btn-sm" id="banner-style-yellow-${i}" onclick="setBannerStyle(${i}, 'yellow_highlight')" style="flex:1;font-size:9px;padding:4px 2px;">🟡 Yellow</button>
-            <button class="btn-sm" id="banner-style-glow-${i}" onclick="setBannerStyle(${i}, 'cyber_glow')" style="flex:1;font-size:9px;padding:4px 2px;">🔵 Cyber Glow</button>
-            <button class="btn-sm" id="banner-style-clean-${i}" onclick="setBannerStyle(${i}, 'minimal_clean')" style="flex:1;font-size:9px;padding:4px 2px;">⚪ Minimal</button>
+            <button class="btn-sm red" id="banner-style-pill-${i}" onclick="setBannerStyle(${i}, 'viral_pill')" style="flex:1;font-size:9px;padding:4px 2px;">Viral Pill</button>
+            <button class="btn-sm" id="banner-style-yellow-${i}" onclick="setBannerStyle(${i}, 'yellow_highlight')" style="flex:1;font-size:9px;padding:4px 2px;">Yellow</button>
+            <button class="btn-sm" id="banner-style-glow-${i}" onclick="setBannerStyle(${i}, 'cyber_glow')" style="flex:1;font-size:9px;padding:4px 2px;">Cyber Glow</button>
+            <button class="btn-sm" id="banner-style-clean-${i}" onclick="setBannerStyle(${i}, 'minimal_clean')" style="flex:1;font-size:9px;padding:4px 2px;">Minimal</button>
           </div>
 
           <!-- Font Size Slider & Timing -->
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <div style="display:flex;flex-direction:column;gap:2px;">
               <div style="display:flex;justify-content:space-between;align-items:center;">
-                <label style="font-size:10px;color:#888;">Font Size</label>
-                <span id="banner-size-val-${i}" style="font-size:10px;color:#fff;">56px</span>
+                <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);text-transform:uppercase;">Font Size</label>
+                <span id="banner-size-val-${i}" style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--ink-primary);">56px</span>
               </div>
               <input type="range" id="banner-size-${i}" min="28" max="72" value="56" oninput="onBannerSizeInput(${i}, this.value)" style="width:100%;">
             </div>
             <div style="display:flex;flex-direction:column;gap:2px;">
-              <label style="font-size:10px;color:#888;">Timing</label>
-              <select id="banner-timing-${i}" onchange="onBannerTextInput(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;outline:none;">
+              <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);text-transform:uppercase;">Timing</label>
+              <select id="banner-timing-${i}" onchange="onBannerTextInput(${i})" style="width:100%;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:4px 6px;border-radius:var(--radius-sharp);outline:none;">
                 <option value="first" selected>First 5s</option>
                 <option value="full">Full Clip</option>
                 <option value="last">Last 5s</option>
@@ -1492,39 +1492,39 @@ function createClipCards(count) {
           </div>
 
           <!-- Collision and UI warning -->
-          <div id="banner-warning-${i}" style="display:none;font-size:10px;color:#eab308;background:#201800;border:1px solid #eab308;padding:4px 6px;border-radius:3px;">
-            ⚠️ In platform UI zone (may be obscured by icons/captions).
+          <div id="banner-warning-${i}" style="display:none;font-size:10px;color:#b45309;background:var(--surface-putty);border:1px solid #d97706;padding:4px 6px;border-radius:var(--radius-sharp);">
+            WARN: In platform UI zone (may be obscured by icons/captions).
           </div>
         </div>
 
-        <div class="clip-reframe-box" id="reframe-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:8px;">
+        <div class="clip-reframe-box" id="reframe-box-${i}" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);flex-direction:column;gap:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">Framing, Fidelity & Streamer Layout</span>
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-vermilion);">Framing, Fidelity &amp; Streamer Layout</span>
             <div style="display:flex;gap:6px;">
               <button class="btn-sm" id="reset-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="resetReframe(${i})">Reset</button>
-              <button class="btn-sm red" id="save-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyReframe(${i})">⚡ Re-Render</button>
+              <button class="btn-sm vermilion" id="save-reframe-btn-${i}" style="padding:2px 8px;font-size:9px;" onclick="applyReframe(${i})">Re-Render</button>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
             <div style="display:flex;flex-direction:column;gap:2px;">
-              <label style="font-size:10px;color:#888;font-weight:700;">Layout Strategy</label>
-              <select id="reframe-layout-${i}" onchange="updateReframeCanvas(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;outline:none;">
-                <option value="full_fit" selected>📺 Full Canvas (Zero Crop / Ambient Blur)</option>
-                <option value="dual_stack">🎮 Facecam Stack (Webcam Top + Stream Bottom)</option>
-                <option value="fill">📱 Full Cover Fill (9:16 Crop)</option>
-                <option value="pip">🖼️ Picture-in-Picture (Reaction Box)</option>
+              <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Layout Strategy</label>
+              <select id="reframe-layout-${i}" onchange="updateReframeCanvas(${i})" style="width:100%;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:4px 6px;border-radius:var(--radius-sharp);outline:none;">
+                <option value="full_fit" selected>Full Canvas (Zero Crop / Ambient Blur)</option>
+                <option value="dual_stack">Facecam Stack (Webcam Top + Stream Bottom)</option>
+                <option value="fill">Full Cover Fill (9:16 Crop)</option>
+                <option value="pip">Picture-in-Picture (Reaction Box)</option>
               </select>
             </div>
             <div style="display:flex;flex-direction:column;gap:2px;">
-              <label style="font-size:10px;color:#888;font-weight:700;">Backdrop</label>
-              <select id="reframe-backdrop-${i}" onchange="updateReframeCanvas(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;outline:none;">
+              <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Backdrop</label>
+              <select id="reframe-backdrop-${i}" onchange="updateReframeCanvas(${i})" style="width:100%;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:4px 6px;border-radius:var(--radius-sharp);outline:none;">
                 <option value="blur" selected>Ambient Blur (-6% bright)</option>
                 <option value="black">Deep Black</option>
               </select>
             </div>
           </div>
-          <div id="facecam-corner-row-${i}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:#1a1a1a;padding:4px 8px;border-radius:3px;">
-            <span style="font-size:10px;color:#888;font-weight:700;">Facecam Corner:</span>
+          <div id="facecam-corner-row-${i}" style="display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--surface-putty);border:1px solid var(--border-hairline);padding:4px 8px;border-radius:var(--radius-sharp);">
+            <span style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Facecam Corner:</span>
             <div style="display:flex;gap:4px;">
               <button class="btn-sm" id="corner-auto-${i}" style="padding:2px 6px;font-size:9px;" onclick="setFacecamCorner(${i}, 'Auto')">Auto</button>
               <button class="btn-sm" id="corner-tl-${i}" style="padding:2px 6px;font-size:9px;" onclick="setFacecamCorner(${i}, 'TL')">TL</button>
@@ -1533,40 +1533,40 @@ function createClipCards(count) {
               <button class="btn-sm" id="corner-br-${i}" style="padding:2px 6px;font-size:9px;" onclick="setFacecamCorner(${i}, 'BR')">BR</button>
             </div>
           </div>
-          <canvas id="reframe-canvas-${i}" width="280" height="56" style="width:100%;height:56px;background:#0d0d0d;border:1px solid #262626;border-radius:3px;cursor:crosshair;"></canvas>
+          <canvas id="reframe-canvas-${i}" width="280" height="56" style="width:100%;height:56px;background:var(--ink-primary);border:1px solid var(--border-dark);border-radius:var(--radius-sharp);cursor:crosshair;"></canvas>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span style="font-size:10px;color:#888;width:45px;">Zoom</span>
+            <span style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);width:45px;text-transform:uppercase;">Zoom</span>
             <input type="range" id="reframe-zoom-${i}" min="0.7" max="3.16" step="0.05" value="1.0" style="flex:1;" oninput="onZoomInput(${i}, this.value)">
-            <span id="reframe-zoom-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:58px;text-align:right;">1.00x (Fit)</span>
+            <span id="reframe-zoom-val-${i}" style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--ink-primary);width:62px;text-align:right;">1.00x (Fit)</span>
             <div style="display:flex;gap:3px;">
               <button class="btn-sm" style="padding:1px 5px;font-size:9px;" onclick="setQuickZoom(${i}, 1.0)">Fit</button>
               <button class="btn-sm" style="padding:1px 5px;font-size:9px;" onclick="setQuickZoom(${i}, 3.16)">Fill</button>
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span style="font-size:10px;color:#888;width:45px;">Pan X</span>
+            <span style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);width:45px;text-transform:uppercase;">Pan X</span>
             <input type="range" id="reframe-slider-${i}" min="0.0" max="1.0" step="0.02" value="0.5" style="flex:1;" oninput="document.getElementById('reframe-val-${i}').textContent = Math.round(this.value * 100) + '%'; updateReframeCanvas(${i});">
-            <span id="reframe-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:38px;text-align:right;">50%</span>
+            <span id="reframe-val-${i}" style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--ink-primary);width:38px;text-align:right;">50%</span>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
-            <span style="font-size:10px;color:#888;width:45px;">Pan Y</span>
+            <span style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);width:45px;text-transform:uppercase;">Pan Y</span>
             <input type="range" id="reframe-pany-${i}" min="0.0" max="1.0" step="0.02" value="0.45" style="flex:1;" oninput="document.getElementById('reframe-pany-val-${i}').textContent = Math.round(this.value * 100) + '%'; updateReframeCanvas(${i});">
-            <span id="reframe-pany-val-${i}" style="font-size:11px;font-weight:700;color:#fff;width:38px;text-align:right;">45%</span>
+            <span id="reframe-pany-val-${i}" style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--ink-primary);width:38px;text-align:right;">45%</span>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
-            <label style="font-size:10px;color:#aaa;display:flex;align-items:center;gap:4px;cursor:pointer;">
-              <input type="checkbox" id="reframe-apply-all-${i}"> Apply to all clips
+            <label style="font-size:10px;color:var(--ink-secondary);display:flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="reframe-apply-all-${i}" style="accent-color:var(--accent-vermilion);"> Apply to all clips
             </label>
-            <span id="reframe-upscale-badge-${i}" style="font-size:9px;color:#888;"></span>
+            <span id="reframe-upscale-badge-${i}" style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);"></span>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span id="reframe-status-${i}" style="font-size:10px;color:#888;">Full stream 100% visible, zero cropping.</span>
+            <span id="reframe-status-${i}" style="font-size:10px;color:var(--ink-secondary);">Full stream 100% visible, zero cropping.</span>
           </div>
         </div>
-        <div class="clip-publish-box" id="publish-box-${i}" style="display:none;margin-top:8px;padding:12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:4px;flex-direction:column;gap:10px;">
+        <div class="clip-publish-box" id="publish-box-${i}" style="display:none;margin-top:8px;padding:12px;background:var(--surface-white);border:1px solid var(--border-dark);border-radius:var(--radius-base);flex-direction:column;gap:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:9px;font-weight:900;letter-spacing:1.5px;text-transform:uppercase;color:#e50914;">🚀 Multi-Platform Publisher</span>
-            <button class="btn-sm" style="padding:2px 8px;font-size:9px;" onclick="togglePublishDrawer(${i})">✕ Close</button>
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--accent-vermilion);">Multi-Platform Publisher</span>
+            <button class="btn-sm" style="padding:2px 8px;font-size:9px;" onclick="togglePublishDrawer(${i})">Close</button>
           </div>
 
           <!-- Platform Selector Tabs -->
@@ -1578,72 +1578,72 @@ function createClipCards(count) {
           </div>
 
           <!-- Platform Spec & Safe-Zone Banner -->
-          <div id="pub-spec-banner-${i}" style="background:#1c1c1c;border:1px solid #2e2e2e;padding:6px 8px;border-radius:3px;font-size:10px;display:flex;justify-content:space-between;align-items:center;">
-            <span id="pub-safe-zone-text-${i}" style="color:#22c55e;font-weight:700;">✓ Safe Zone Verified (UI Safe)</span>
-            <span id="pub-char-limit-text-${i}" style="color:#888;">Title: 0/100</span>
+          <div id="pub-spec-banner-${i}" style="background:var(--surface-putty);border:1px solid var(--border-hairline);padding:6px 8px;border-radius:var(--radius-sharp);font-size:10px;display:flex;justify-content:space-between;align-items:center;">
+            <span id="pub-safe-zone-text-${i}" style="color:#15803d;font-weight:700;">Safe Zone Verified (UI Safe)</span>
+            <span id="pub-char-limit-text-${i}" style="font-family:var(--font-mono);color:var(--ink-secondary);">Title: 0/100</span>
           </div>
 
           <!-- Title & Caption Editor -->
           <div style="display:flex;flex-direction:column;gap:4px;">
-            <label style="font-size:10px;color:#888;font-weight:700;">Title</label>
-            <input type="text" id="pub-title-${i}" oninput="updatePublishCharCount(${i})" style="width:100%;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;outline:none;">
+            <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Title</label>
+            <input type="text" id="pub-title-${i}" oninput="updatePublishCharCount(${i})" style="width:100%;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:6px 8px;border-radius:var(--radius-sharp);outline:none;">
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
-            <label style="font-size:10px;color:#888;font-weight:700;">Caption & Hashtags</label>
-            <textarea id="pub-caption-${i}" oninput="updatePublishCharCount(${i})" style="width:100%;height:60px;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:6px 8px;border-radius:3px;outline:none;resize:vertical;"></textarea>
+            <label style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);font-weight:700;text-transform:uppercase;">Caption &amp; Hashtags</label>
+            <textarea id="pub-caption-${i}" oninput="updatePublishCharCount(${i})" style="width:100%;height:60px;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-size:11px;padding:6px 8px;border-radius:var(--radius-sharp);outline:none;resize:vertical;"></textarea>
           </div>
 
           <!-- Action Workflows: 1-Click Intent vs Official API -->
-          <div style="background:#191919;border:1px solid #2a2a2a;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column;gap:8px;">
+          <div style="background:var(--surface-putty);border:1px solid var(--border-hairline);padding:8px 10px;border-radius:var(--radius-sharp);display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:9px;font-weight:800;color:#aaa;text-transform:uppercase;">⚡ Quick Post Pack (100% Free / Zero API)</span>
+              <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;color:var(--ink-secondary);text-transform:uppercase;">Quick Post Pack (100% Free / Zero API)</span>
             </div>
-            <button class="btn-sm" onclick="generateQuickPostPack(${i})" style="width:100%;border-color:#e50914;color:#fff;padding:6px 8px;font-weight:700;">📋 Copy Caption & Open Web Uploader</button>
+            <button class="btn-sm red" onclick="generateQuickPostPack(${i})" style="width:100%;padding:6px 8px;font-weight:700;">Copy Caption &amp; Open Web Uploader</button>
           </div>
 
           <!-- Official Direct API Publishing -->
-          <div style="background:#191919;border:1px solid #2a2a2a;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column;gap:8px;">
+          <div style="background:var(--surface-putty);border:1px solid var(--border-hairline);padding:8px 10px;border-radius:var(--radius-sharp);display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:9px;font-weight:800;color:#aaa;text-transform:uppercase;">Official Free API Direct Post</span>
-              <label style="font-size:10px;color:#888;display:flex;align-items:center;gap:4px;">
-                <input type="checkbox" id="pub-dry-run-${i}" checked> Dry Run (Verify only)
+              <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;color:var(--ink-secondary);text-transform:uppercase;">Official Free API Direct Post</span>
+              <label style="font-size:10px;color:var(--ink-secondary);display:flex;align-items:center;gap:4px;">
+                <input type="checkbox" id="pub-dry-run-${i}" checked style="accent-color:var(--accent-vermilion);"> Dry Run (Verify only)
               </label>
             </div>
-            <label style="font-size:10px;color:#bbb;display:flex;align-items:center;gap:6px;">
-              <input type="checkbox" id="pub-confirm-${i}"> Explicitly confirm upload to my connected account
+            <label style="font-size:10px;color:var(--ink-primary);display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" id="pub-confirm-${i}" style="accent-color:var(--accent-vermilion);"> Explicitly confirm upload to my connected account
             </label>
             <button class="btn-sm red" id="pub-direct-btn-${i}" onclick="executeDirectPublish(${i})" style="width:100%;padding:6px 8px;">Upload Now via Official API</button>
           </div>
 
           <!-- Persistent Scheduling -->
-          <div style="background:#191919;border:1px solid #2a2a2a;padding:8px 10px;border-radius:4px;display:flex;flex-direction:column;gap:8px;">
-            <span style="font-size:9px;font-weight:800;color:#aaa;text-transform:uppercase;">⏰ Schedule for Later (Survives Reboots)</span>
+          <div style="background:var(--surface-putty);border:1px solid var(--border-hairline);padding:8px 10px;border-radius:var(--radius-sharp);display:flex;flex-direction:column;gap:8px;">
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:800;color:var(--ink-secondary);text-transform:uppercase;">Schedule for Later (Survives Reboots)</span>
             <div style="display:flex;gap:6px;align-items:center;">
-              <input type="datetime-local" id="pub-schedule-time-${i}" style="flex:1;background:#202020;border:1px solid #333;color:#fff;font-size:11px;padding:4px 6px;border-radius:3px;">
+              <input type="datetime-local" id="pub-schedule-time-${i}" style="flex:1;background:var(--bg-canvas);border:1px solid var(--border-hairline);color:var(--ink-primary);font-family:var(--font-mono);font-size:11px;padding:4px 6px;border-radius:var(--radius-sharp);">
               <button class="btn-sm" onclick="schedulePost(${i})" style="padding:6px 10px;font-weight:700;">Queue Post</button>
             </div>
           </div>
 
-          <div id="pub-status-${i}" style="font-size:10px;color:#888;line-height:1.4;"></div>
+          <div id="pub-status-${i}" style="font-size:10px;color:var(--ink-secondary);line-height:1.4;"></div>
         </div>
         <div class="clip-actions">
           <div class="clip-action-row">
-            <button class="btn-sm red" id="crop-toggle-btn-${i}" onclick="toggleCropEditor(${i})">✂️ Crop</button>
-            <button class="btn-sm" id="banner-toggle-btn-${i}" style="color:#38bdf8;border-color:#0284c7;" onclick="toggleBannerEditor(${i})">🏷️ Banner</button>
-            <button class="btn-sm" onclick="toggleReframeEditor(${i})">🎯 Reframe</button>
-            <button class="btn-sm" onclick="toggleTrimEditor(${i})">✂️ Trim</button>
-            <button class="btn-sm" onclick="toggleCaptionEditor(${i})">📝 Captions</button>
+            <button class="btn-sm" id="crop-toggle-btn-${i}" onclick="toggleCropEditor(${i})">Crop</button>
+            <button class="btn-sm" id="banner-toggle-btn-${i}" onclick="toggleBannerEditor(${i})">Banner</button>
+            <button class="btn-sm" onclick="toggleReframeEditor(${i})">Reframe</button>
+            <button class="btn-sm" onclick="toggleTrimEditor(${i})">Trim</button>
+            <button class="btn-sm" onclick="toggleCaptionEditor(${i})">Captions</button>
           </div>
           <div class="clip-action-row" style="margin-top:2px;">
-            <button class="btn-sm red" style="flex:2;font-weight:800;letter-spacing:1px;background:#16a34a;border-color:#16a34a;color:#fff;" onclick="executeAssistedUpload(${i})">🚀 Assisted Upload (1-Click)</button>
+            <button class="btn-sm vermilion" style="flex:2;font-weight:800;letter-spacing:0.06em;" onclick="executeAssistedUpload(${i})">Assisted Upload (1-Click)</button>
             <button class="btn-sm" style="flex:1;" onclick="togglePublishDrawer(${i})">Publish / Schedule</button>
           </div>
           <div class="clip-action-row">
-            <button class="btn-sm" onclick="copyCaption(${i})">📋 Copy Caption</button>
-            <button class="btn-sm" onclick="copyMeta(${i})">📦 Copy All Meta</button>
+            <button class="btn-sm" onclick="copyCaption(${i})">Copy Caption</button>
+            <button class="btn-sm" onclick="copyMeta(${i})">Copy All Meta</button>
           </div>
           <div class="clip-action-row" style="margin-top:2px;">
-            <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none;flex:2;font-weight:800;" download>⬇ Download MP4</a>
+            <a class="btn-sm red" id="dl-${i}" style="display:none;text-decoration:none;flex:2;font-weight:800;" download>Download MP4</a>
             <a class="btn-sm" id="dl-srt-${i}" style="display:none;text-decoration:none;flex:1;" download>.SRT</a>
             <a class="btn-sm" id="dl-vtt-${i}" style="display:none;text-decoration:none;flex:1;" download>.VTT</a>
           </div>
@@ -1884,12 +1884,13 @@ async function loadSetupReview() {
     cardEl.innerHTML = '';
     const verdicts = data.review.verdicts || {};
     for (const [comp, v] of Object.entries(verdicts)) {
-      const sym = v.status === 'ready' ? '✅' : (v.status === 'limits' ? '⚠️' : '❌');
+      const sym = v.status === 'ready' ? '[OK]' : (v.status === 'limits' ? '[WARN]' : '[FAIL]');
+      const symColor = v.status === 'ready' ? '#22c55e' : (v.status === 'limits' ? '#eab308' : '#FF3B00');
       const box = document.createElement('div');
-      box.style.background = '#0a0a0a';
+      box.style.background = '#0A0A0A';
       box.style.border = '1px solid #222';
       box.style.padding = '10px';
-      box.innerHTML = `<div style="font-weight:700;color:#fff;">${sym} ${v.name}</div><div style="color:#777;font-size:11px;margin-top:4px;">${v.headline}</div>`;
+      box.innerHTML = `<div style="font-weight:700;color:#fff;"><span style="font-family:var(--font-mono);font-size:10px;color:${symColor};margin-right:4px;">${sym}</span>${v.name}</div><div style="color:#9E9B93;font-size:11px;margin-top:4px;">${v.headline}</div>`;
       cardEl.appendChild(box);
     }
 
@@ -1905,9 +1906,10 @@ async function loadSetupReview() {
     listEl.innerHTML = '';
     const items = data.plan.items || [];
     for (const item of items) {
-      const sym = item.status === 'already_ok' ? '✅' : (item.status === 'pending' ? '⏳' : '⚙️');
+      const sym = item.status === 'already_ok' ? '[OK]' : (item.status === 'pending' ? '[WAIT]' : '[STEP]');
+      const symColor = item.status === 'already_ok' ? '#15803d' : (item.status === 'pending' ? '#b45309' : '#0A0A0A');
       const row = document.createElement('div');
-      row.innerHTML = `<span style="font-weight:700;">${sym} ${item.title}</span> &nbsp;<span style="color:#666;">(${item.why})</span>`;
+      row.innerHTML = `<span style="font-weight:700;"><span style="font-family:var(--font-mono);font-size:10px;color:${symColor};margin-right:4px;">${sym}</span>${item.title}</span> &nbsp;<span style="color:var(--ink-secondary);">(${item.why})</span>`;
       listEl.appendChild(row);
     }
   } catch (e) {
@@ -2835,10 +2837,10 @@ async function applyReframe(i) {
     const data = await res.json();
     if (res.ok && data.ok) {
       const renderSec = data.render_time_s || 3.5;
-      btn.textContent = '⚡ Done!';
+      btn.textContent = 'Done';
       if (statusEl) {
-        statusEl.innerHTML = `<span style="color:#22c55e;font-weight:700;">⚡ Reframed in ${renderSec}s!</span>` +
-          (data.warning ? ` <span style="color:#eab308;font-weight:700;">(${data.warning})</span>` : '');
+        statusEl.innerHTML = `<span style="color:#15803d;font-weight:700;">Reframed in ${renderSec}s</span>` +
+          (data.warning ? ` <span style="color:#b45309;font-weight:700;">(${data.warning})</span>` : '');
       }
       const card = document.getElementById(`card-${i}`);
       if (card) {
@@ -2850,7 +2852,7 @@ async function applyReframe(i) {
       }
       setTimeout(() => {
         btn.disabled = false;
-        btn.textContent = '⚡ Re-Render';
+        btn.textContent = 'Re-Render';
       }, 3000);
     } else {
       throw new Error(data.detail || 'Failed to reframe clip');
@@ -3287,13 +3289,13 @@ async function loadAccountsCredentials() {
       const el = document.getElementById(id);
       if (!el) return;
       if (acc && acc.connected) {
-        el.textContent = `🟢 Connected (${acc.masked || 'Active'})`;
-        el.style.background = '#064e3b';
-        el.style.color = '#34d399';
+        el.textContent = `Connected (${acc.masked || 'Active'})`;
+        el.style.background = '#dcfce7';
+        el.style.color = '#15803d';
       } else {
-        el.textContent = '⚪ Not Connected';
-        el.style.background = '#222';
-        el.style.color = '#888';
+        el.textContent = 'Not Connected';
+        el.style.background = 'var(--surface-putty)';
+        el.style.color = 'var(--ink-secondary)';
       }
     };
 
@@ -3377,7 +3379,7 @@ async function executeAssistedUpload(i) {
     return;
   }
   try {
-    showToast('🚀 Launching Assisted Upload...', true);
+    showToast('Launching Assisted Upload...', true);
     const headers = { 'Content-Type': 'application/json' };
     if (window.SESSION_TOKEN) headers['x-session-token'] = window.SESSION_TOKEN;
 
@@ -3410,7 +3412,7 @@ async function executeAssistedUpload(i) {
       window.open(assistData.upload_url, '_blank');
     }
 
-    showToast('📂 Opened MP4 in Explorer & Copied tags! Ready to drag & drop into Studio.', true);
+    showToast('Opened MP4 in Explorer & Copied tags. Ready to drag & drop into Studio.', true);
   } catch (err) {
     alert('Assisted upload error: ' + err.message);
   }
@@ -3587,7 +3589,7 @@ function updateCropBoxDOM(i) {
       if (warningEl) {
         warningEl.style.display = 'block';
         warningEl.style.color = '#ef4444';
-        warningEl.textContent = '🛑 Upscale > 2.5x: Video may appear blurry. Consider a wider crop.';
+        warningEl.textContent = 'Upscale > 2.5x: Video may appear blurry. Consider a wider crop.';
       }
     } else if (scaleVal > 1.5) {
       badge.textContent = `${upscale}x (Slightly Soft)`;
@@ -3595,7 +3597,7 @@ function updateCropBoxDOM(i) {
       if (warningEl) {
         warningEl.style.display = 'block';
         warningEl.style.color = '#eab308';
-        warningEl.textContent = '⚠️ Upscale > 1.5x: Slight softness on vertical screens.';
+        warningEl.textContent = 'WARN: Upscale > 1.5x: Slight softness on vertical screens.';
       }
     } else {
       badge.textContent = `${upscale}x (Crisp)`;
@@ -3718,7 +3720,7 @@ async function applyCropFraming(i) {
     });
     const data = await res.json();
     if (res.ok && data.ok) {
-      btn.textContent = '⚡ Done!';
+      btn.textContent = 'Done';
       showToast(`Clip ${i+1} cropped and re-rendered successfully!`, true);
       const card = document.getElementById(`card-${i}`);
       if (card) {
@@ -3736,7 +3738,7 @@ async function applyCropFraming(i) {
   } finally {
     setTimeout(() => {
       btn.disabled = false;
-      btn.textContent = '⚡ Re-Render Crop';
+      btn.textContent = 'Re-Render Crop';
     }, 2500);
   }
 }
@@ -3916,7 +3918,7 @@ function setupBannerDragging(i) {
       if (warnEl) {
         if (ny < 0.115 || ny > 0.75) {
           warnEl.style.display = 'block';
-          warnEl.textContent = '⚠️ In platform safe zone (top 220px or bottom 480px: profile / captions may overlap banner).';
+          warnEl.textContent = 'WARN: In platform safe zone (top 220px or bottom 480px: profile / captions may overlap banner).';
         } else {
           warnEl.style.display = 'none';
         }
@@ -4000,7 +4002,7 @@ async function applyBannerOverlay(i) {
     alert('Banner error: ' + err.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = '💾 Burn Banner';
+    btn.textContent = 'Burn Banner';
   }
 }
 
@@ -4094,7 +4096,7 @@ async function executeAskStream() {
     drawer.innerHTML = '';
 
     if (currentAskHits.length === 0) {
-      drawer.innerHTML = '<div style="font-size:11px;color:#888;padding:8px;text-align:center;">No direct matches found. Try rephrasing or broaden terms.</div>';
+      drawer.innerHTML = '<div style="font-size:11px;color:var(--ink-secondary);padding:8px;text-align:center;">No direct matches found. Try rephrasing or broaden terms.</div>';
       return;
     }
 
@@ -4104,27 +4106,27 @@ async function executeAskStream() {
       const card = document.createElement('div');
       card.className = 'ask-hit-card';
       card.id = `ask-hit-${idx}`;
-      card.style.cssText = 'background:var(--bg-canvas);border:1px solid var(--border-hairline);border-radius:4px;padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;gap:5px;';
+      card.style.cssText = 'background:var(--bg-canvas);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;gap:5px;';
       card.onclick = () => selectAskHit(idx);
 
       const evidenceBadges = (h.evidence || []).map(ev => 
-        `<span style="font-size:8px;font-weight:700;padding:1px 4px;border-radius:2px;background:#262626;color:#aaa;text-transform:uppercase;">${ev}</span>`
+        `<span style="font-family:var(--font-mono);font-size:8px;font-weight:700;padding:1px 5px;border-radius:var(--radius-sharp);background:var(--surface-putty);color:var(--ink-secondary);border:1px solid var(--border-hairline);text-transform:uppercase;">${ev}</span>`
       ).join(' ');
 
-      const confColor = h.confidence === 'high' ? '#16a34a' : (h.confidence === 'medium' ? '#ca8a04' : '#6b7280');
+      const confColor = h.confidence === 'high' ? '#15803d' : (h.confidence === 'medium' ? '#b45309' : '#6E6C66');
 
       card.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div style="display:flex;align-items:center;gap:6px;">
-            <span style="font-size:11px;font-weight:800;color:#e50914;">${h.start_s.toFixed(1)}s – ${h.end_s.toFixed(1)}s</span>
-            <span style="font-size:9px;font-weight:700;color:#fff;background:${confColor};padding:1px 4px;border-radius:2px;">${h.confidence.toUpperCase()}</span>
+            <span style="font-family:var(--font-mono);font-size:11px;font-weight:800;color:var(--accent-vermilion);">${h.start_s.toFixed(1)}s – ${h.end_s.toFixed(1)}s</span>
+            <span style="font-family:var(--font-mono);font-size:8px;font-weight:700;color:#fff;background:${confColor};padding:1px 5px;border-radius:var(--radius-sharp);">${h.confidence.toUpperCase()}</span>
           </div>
           <div style="display:flex;gap:4px;">${evidenceBadges}</div>
         </div>
         <div style="font-size:11px;color:var(--ink-primary);line-height:1.35;">"${h.snippet}"</div>
         <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:2px;">
           <button class="btn-sm" style="font-size:9px;padding:2px 8px;" onclick="event.stopPropagation(); loadHitIntoEditor(${h.start_s}, ${h.end_s})">Open in Editor</button>
-          <button class="btn-sm red" style="font-size:9px;padding:2px 8px;" onclick="event.stopPropagation(); generateClipFromHit(${h.start_s}, ${h.end_s})">Clip It</button>
+          <button class="btn-sm vermilion" style="font-size:9px;padding:2px 8px;" onclick="event.stopPropagation(); generateClipFromHit(${h.start_s}, ${h.end_s})">Clip It</button>
         </div>
       `;
       drawer.appendChild(card);
@@ -4146,8 +4148,8 @@ function selectAskHit(idx) {
   const hit = currentAskHits[idx];
 
   document.querySelectorAll('.ask-hit-card').forEach((c, i) => {
-    c.style.borderColor = (i === idx) ? '#e50914' : 'var(--border-hairline)';
-    c.style.background = (i === idx) ? 'rgba(229,9,20,0.06)' : 'var(--bg-canvas)';
+    c.style.borderColor = (i === idx) ? 'var(--accent-vermilion)' : 'var(--border-hairline)';
+    c.style.background = (i === idx) ? 'var(--accent-vermilion-subtle)' : 'var(--bg-canvas)';
   });
 
   loadHitIntoEditor(hit.start_s, hit.end_s);
@@ -4184,7 +4186,7 @@ function renderCoverageTrack(coverage) {
     const leftPct = (intv[0] / maxTime) * 100;
     const widthPct = ((intv[1] - intv[0]) / maxTime) * 100;
     const bar = document.createElement('div');
-    bar.style.cssText = `position:absolute;left:${leftPct}%;width:${Math.max(1, widthPct)}%;height:100%;background:#38bdf8;border-radius:1px;`;
+    bar.style.cssText = `position:absolute;left:${leftPct}%;width:${Math.max(1, widthPct)}%;height:100%;background:var(--accent-vermilion);border-radius:1px;`;
     track.appendChild(bar);
   });
 }
@@ -4198,15 +4200,19 @@ function switchScoutTab(tab) {
   const risingBtn = document.getElementById('scout-tab-rising');
   if (topBtn && risingBtn) {
     if (tab === 'top') {
-      topBtn.style.background = '#262626';
+      topBtn.style.background = 'var(--ink-primary)';
       topBtn.style.color = '#fff';
+      topBtn.style.borderColor = 'var(--ink-primary)';
       risingBtn.style.background = 'transparent';
-      risingBtn.style.color = '#888';
+      risingBtn.style.color = 'var(--ink-secondary)';
+      risingBtn.style.borderColor = 'var(--border-hairline)';
     } else {
       topBtn.style.background = 'transparent';
-      topBtn.style.color = '#888';
-      risingBtn.style.background = '#262626';
+      topBtn.style.color = 'var(--ink-secondary)';
+      topBtn.style.borderColor = 'var(--border-hairline)';
+      risingBtn.style.background = 'var(--ink-primary)';
       risingBtn.style.color = '#fff';
+      risingBtn.style.borderColor = 'var(--ink-primary)';
     }
   }
   executeRunScout();
@@ -4232,21 +4238,21 @@ async function executeRunScout() {
 
     const items = data.items || [];
     if (items.length === 0) {
-      drawer.innerHTML = '<div style="font-size:11px;color:#888;padding:8px;text-align:center;">No active trends found matching criteria.</div>';
+      drawer.innerHTML = '<div style="font-size:11px;color:var(--ink-secondary);padding:8px;text-align:center;">No active trends found matching criteria.</div>';
       return;
     }
 
     items.forEach(it => {
       const card = document.createElement('div');
-      card.style.cssText = 'background:var(--bg-canvas);border:1px solid var(--border-hairline);border-radius:4px;padding:8px 10px;display:flex;flex-direction:column;gap:5px;';
+      card.style.cssText = 'background:var(--bg-canvas);border:1px solid var(--border-hairline);border-radius:var(--radius-sharp);padding:8px 10px;display:flex;flex-direction:column;gap:5px;';
 
       const platformBadge = it.platform === 'twitch' 
-        ? '<span style="font-size:8px;font-weight:800;color:#a855f7;background:rgba(168,85,247,0.15);padding:1px 4px;border-radius:2px;">TWITCH</span>'
-        : '<span style="font-size:8px;font-weight:800;color:#ef4444;background:rgba(239,68,68,0.15);padding:1px 4px;border-radius:2px;">YOUTUBE</span>';
+        ? '<span style="font-family:var(--font-mono);font-size:8px;font-weight:800;color:#6d28d9;background:rgba(109,40,217,0.1);border:1px solid rgba(109,40,217,0.25);padding:1px 5px;border-radius:var(--radius-sharp);">TWITCH</span>'
+        : '<span style="font-family:var(--font-mono);font-size:8px;font-weight:800;color:var(--accent-vermilion);background:var(--accent-vermilion-subtle);border:1px solid rgba(255,59,0,0.25);padding:1px 5px;border-radius:var(--radius-sharp);">YOUTUBE</span>';
 
       const permissionBadge = it.is_allowlisted
-        ? '<span style="font-size:8px;font-weight:800;color:#16a34a;background:rgba(22,163,74,0.15);padding:1px 4px;border-radius:2px;">APPROVED</span>'
-        : '<span style="font-size:8px;font-weight:800;color:#d97706;background:rgba(217,119,6,0.15);padding:1px 4px;border-radius:2px;">NEEDS PERMISSION</span>';
+        ? '<span style="font-family:var(--font-mono);font-size:8px;font-weight:800;color:#15803d;background:rgba(21,128,61,0.1);border:1px solid rgba(21,128,61,0.25);padding:1px 5px;border-radius:var(--radius-sharp);">APPROVED</span>'
+        : '<span style="font-family:var(--font-mono);font-size:8px;font-weight:800;color:#b45309;background:rgba(180,83,9,0.1);border:1px solid rgba(180,83,9,0.25);padding:1px 5px;border-radius:var(--radius-sharp);">NEEDS PERMISSION</span>';
 
       const growthText = `+${Math.round((it.growth_ratio - 1.0) * 100)}%`;
       const importUrl = it.vod_url || it.top_clip_url || '';
@@ -4256,20 +4262,20 @@ async function executeRunScout() {
           <div style="display:flex;align-items:center;gap:6px;">
             ${platformBadge}
             <span style="font-size:11px;font-weight:800;color:var(--ink-primary);">${it.channel_name}</span>
-            <span style="font-size:9px;color:#888;">${it.current_viewers.toLocaleString()} viewers</span>
-            <span style="font-size:9px;font-weight:700;color:#16a34a;">${growthText}</span>
+            <span style="font-family:var(--font-mono);font-size:9px;color:var(--ink-secondary);">${it.current_viewers.toLocaleString()} viewers</span>
+            <span style="font-family:var(--font-mono);font-size:9px;font-weight:700;color:#15803d;">${growthText}</span>
           </div>
           <div style="display:flex;gap:4px;">${permissionBadge}</div>
         </div>
         <div style="font-size:11px;font-weight:600;color:var(--ink-primary);">${it.stream_title}</div>
-        <div style="font-size:10px;color:#888;display:flex;justify-content:space-between;align-items:center;">
-          <span>Category: <strong style="color:#bbb;">${it.ai_category}</strong> — ${it.why_trending}</span>
-          <span style="font-family:monospace;font-size:9px;">Velocity: ${it.velocity_score.toFixed(1)}</span>
+        <div style="font-size:10px;color:var(--ink-secondary);display:flex;justify-content:space-between;align-items:center;">
+          <span>Category: <strong style="color:var(--ink-primary);">${it.ai_category}</strong> — ${it.why_trending}</span>
+          <span style="font-family:var(--font-mono);font-size:9px;">Velocity: ${it.velocity_score.toFixed(1)}</span>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:2px;">
-          ${it.platform === 'twitch' ? `<button class="btn-sm" style="font-size:9px;padding:2px 8px;" onclick="viewTwitchHeatmap('${it.channel_id}', '${it.channel_name.replace(/'/g, "\\'")}')">🔥 Heatmap</button>` : ''}
-          ${!it.is_allowlisted ? `<button class="btn-sm" style="font-size:9px;padding:2px 8px;color:#d97706;" onclick="copyOutreachMessage('${it.channel_name.replace(/'/g, "\\'")}', '${it.stream_title.replace(/'/g, "\\'")}')">📝 Copy Outreach</button>` : ''}
-          ${importUrl ? `<button class="btn-sm red" style="font-size:9px;padding:2px 8px;" onclick="importStreamToStudio('${importUrl}', '${it.stream_title.replace(/'/g, "\\'")}')">Import Stream</button>` : ''}
+          ${it.platform === 'twitch' ? `<button class="btn-sm" style="font-size:9px;padding:2px 8px;" onclick="viewTwitchHeatmap('${it.channel_id}', '${it.channel_name.replace(/'/g, "\\'")}')">Heatmap</button>` : ''}
+          ${!it.is_allowlisted ? `<button class="btn-sm" style="font-size:9px;padding:2px 8px;color:#b45309;border-color:#d97706;" onclick="copyOutreachMessage('${it.channel_name.replace(/'/g, "\\'")}', '${it.stream_title.replace(/'/g, "\\'")}')">Copy Outreach</button>` : ''}
+          ${importUrl ? `<button class="btn-sm vermilion" style="font-size:9px;padding:2px 8px;" onclick="importStreamToStudio('${importUrl}', '${it.stream_title.replace(/'/g, "\\'")}')">Import Stream</button>` : ''}
         </div>
       `;
       drawer.appendChild(card);
