@@ -17,6 +17,7 @@ import numpy as np
 
 from autoclipper.config import Config
 from autoclipper.models import Clip
+from autoclipper.security.paths import resolve_video_dir
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +236,7 @@ def package_clips(
     credit_line: str = "",
 ) -> Path:
     """Package rendered clips and generate upload metadata, contact sheets, and reports."""
-    out_dir = cfg.resolved_output_dir / video_id
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     metadata_list: list[dict[str, Any]] = []

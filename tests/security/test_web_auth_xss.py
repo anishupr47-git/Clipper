@@ -218,12 +218,13 @@ def test_pydantic_extra_forbid(client: TestClient):
 
 
 def test_index_html_no_xss_sinks_inline_handlers_or_googleapis():
-    """index.html must not contain .innerHTML, on*=, googleapis, SESSION_TOKEN, or inline script/style."""
+    """index.html must not contain .innerHTML, on*=, style=, googleapis, SESSION_TOKEN, or inline script/style."""
     h = INDEX_HTML.read_text(encoding="utf-8")
     assert ".innerHTML" not in h
     assert "googleapis" not in h
     assert "SESSION_TOKEN" not in h
     assert not re.search(r"\son[a-z]+\s*=", h, re.I)
+    assert not re.search(r"\sstyle\s*=", h, re.I)
     assert "<style" not in h.lower()
     assert "<img src=x onerror=alert(1)>" not in h
 
@@ -242,6 +243,7 @@ def test_static_assets_and_security_headers(client: TestClient):
     assert "sessionStorage" not in js
     assert "history.replaceState" in js
     assert "/api/session/bootstrap" in js
+    assert "/api/session/csrf" in js
 
     for path in ("/", "/api/health", "/static/app.js", "/static/app.css"):
         res = client.get(path)
@@ -249,8 +251,110 @@ def test_static_assets_and_security_headers(client: TestClient):
         csp = res.headers.get("content-security-policy", "")
         assert "default-src 'self'" in csp
         assert "script-src 'self'" in csp
+        assert "style-src 'self'" in csp
+        assert "base-uri 'none'" in csp
         assert "unsafe-inline" not in csp
         assert "fonts.googleapis.com" not in csp
         assert res.headers.get("x-content-type-options") == "nosniff"
         assert res.headers.get("x-frame-options") == "DENY"
         assert res.headers.get("referrer-policy") == "no-referrer"
+
+
+def test_launch_bat_otp_bootstrap_and_fragment(client: TestClient, tmp_path: pathlib.Path):
+    """C1: launch.bat reads & deletes data/.launch_otp and opens #otp=; bootstrap sets autoclipper_session."""
+    from autoclipper.webapp import write_launch_otp_file
+
+    bat = (REPO_ROOT / "launch.bat").read_text(encoding="utf-8")
+    assert ".launch_otp" in bat
+    assert "#otp=" in bat
+    assert "?otp=" not in bat
+
+    otp, otp_path = write_launch_otp_file(data_dir=tmp_path)
+    assert otp_path.name == ".launch_otp"
+    assert otp_path.read_text(encoding="utf-8").strip() == otp
+    assert len(otp) >= 32
+
+    boot = client.post("/api/session/bootstrap", json={"otp": otp}, headers={"Sec-Fetch-Site": "same-origin"})
+    assert boot.status_code == 200
+    assert "autoclipper_session" in boot.cookies
+    set_cookie = boot.headers.get("set-cookie", "")
+    assert "HttpOnly" in set_cookie
+    assert "SameSite=strict" in set_cookie or "SameSite=Strict" in set_cookie
+
+
+def test_session_csrf_recovery_endpoint(client: TestClient):
+    """C1: GET /api/session/csrf recovers CSRF with valid cookie + same-origin, fails 403 otherwise."""
+    from autoclipper.webapp import app
+
+    # Fresh unauthenticated client without cookie -> 403
+    anon_client = TestClient(app, base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
+    r_no_cookie = anon_client.get("/api/session/csrf", headers={"Sec-Fetch-Site": "same-origin"})
+    assert r_no_cookie.status_code == 403
+
+    cookies, headers = _bootstrap_auth(client)
+    # Valid cookie + same-origin -> 200 with matching csrf_token
+    r_ok = client.get("/api/session/csrf", cookies=cookies, headers={"Sec-Fetch-Site": "same-origin"})
+    assert r_ok.status_code == 200
+    assert r_ok.json()["csrf_token"] == headers["X-CSRF-Token"]
+
+    # Cross-site header -> 403 even with valid cookie
+    r_cross = client.get("/api/session/csrf", cookies=cookies, headers={"Sec-Fetch-Site": "cross-site"})
+    assert r_cross.status_code == 403
+
+
+def test_middleware_enforces_json_checks_on_api_run_non_multipart(client: TestClient):
+    """M2: Non-multipart POST /api/run must not bypass JSON Content-Type / depth / size enforcement."""
+    cookies, headers = _bootstrap_auth(client)
+    r_plain = client.post(
+        "/api/run",
+        content=b"not multipart",
+        cookies=cookies,
+        headers={**headers, "Content-Type": "text/plain"},
+    )
+    assert r_plain.status_code == 415
+
+
+def test_all_untyped_payload_routes_reject_extra_fields_422(client: TestClient):
+    """M2: All 15 strict Pydantic payload routes must reject unknown extra fields with 422."""
+    cookies, headers = _bootstrap_auth(client)
+    routes = [
+        "/api/commands/parse",
+        "/api/batch",
+        "/api/publish/credentials",
+        "/api/publish/credentials/test",
+        "/api/accounts/disconnect",
+        "/api/oauth/pkce/start",
+        "/api/oauth/pkce/callback",
+        "/api/publish/vid_m2/0/assist",
+        "/api/clips/vid_m2/0/mark-posted",
+        "/api/publish/confirm-token",
+        "/api/publish/direct/vid_m2/0",
+        "/api/schedules",
+        "/api/consent/biometric",
+        "/api/admin/wipe-all-data",
+        "/api/admin/panic",
+    ]
+    for route in routes:
+        res = client.post(route, json={"unexpected_extra_m2": "boom"}, cookies=cookies, headers=headers)
+        assert res.status_code == 422, f"{route} accepted unknown extra field (got {res.status_code}: {res.text})"
+
+
+def test_oauth_pkce_callback_redacts_internal_errors(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """M2: api_oauth_pkce_callback must never leak raw exception text to clients."""
+    cookies, headers = _bootstrap_auth(client)
+
+    def _boom(**kwargs):
+        raise RuntimeError("SECRET_PKCE_INTERNAL_DETAIL_XYZ")
+
+    monkeypatch.setattr("autoclipper.api_publishers.exchange_pkce_code", _boom)
+    res = client.post(
+        "/api/oauth/pkce/callback",
+        json={"code": "abc", "state": "xyz"},
+        cookies=cookies,
+        headers=headers,
+    )
+    assert res.status_code == 502
+    body = res.json()
+    assert body.get("error") == "oauth_callback_failed"
+    assert body.get("request_id")
+    assert "SECRET_PKCE_INTERNAL_DETAIL_XYZ" not in res.text

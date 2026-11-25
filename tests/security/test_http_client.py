@@ -77,3 +77,42 @@ def test_http_client_byte_ceiling_enforced():
             resolver=fake_resolver,
             transport=fake_transport,
         )
+
+
+def test_default_transport_aborts_streaming_past_max_bytes_without_consuming_remaining():
+    """M1: _default_transport enforces max_bytes during iteration and aborts before reading remaining chunks."""
+    import httpx
+
+    from autoclipper.security.http_client import _default_transport
+
+    yielded_chunks = 0
+    stream_closed = False
+
+    class _CountingStream(httpx.SyncByteStream):
+        def __iter__(self):
+            nonlocal yielded_chunks
+            for _ in range(20):
+                yielded_chunks += 1
+                yield b"X" * 1024
+
+        def close(self) -> None:
+            nonlocal stream_closed
+            stream_closed = True
+
+    class _StreamingTransport(httpx.BaseTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, stream=_CountingStream())
+
+    with pytest.raises(HTTPPolicyError, match="byte cap"):
+        _default_transport(
+            "GET",
+            "https://api.twitch.tv/helix/streams",
+            "93.184.216.34",
+            {},
+            None,
+            10.0,
+            max_bytes=2048,
+            httpx_transport=_StreamingTransport(),
+        )
+    assert yielded_chunks == 3, f"Expected abort on 3rd chunk (>2048), consumed {yielded_chunks} chunks"
+    assert stream_closed is True

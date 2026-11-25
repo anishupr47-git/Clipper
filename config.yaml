@@ -1,6 +1,8 @@
 # AutoClipper Configuration (PLAN.md §6.1)
 model: "qwen2.5:14b"
+# Pin SHA-256 digest (from `ollama show --modelfile` / /api/tags) and set require_ollama_digest: true for strict M3 integrity
 ollama_model_digest: null
+require_ollama_digest: false
 num_ctx: 8192
 min_dur: 25.0
 max_dur: 40.0
@@ -15,7 +17,7 @@ fps: 30.0
 max_source_minutes: 240.0
 min_free_gb: 15.0
 posted_grace_hours: 48.0
-keep_source: true
+keep_source: false
 vram_baseline_mb: 1500
 rate_limit_requests_per_s: 0.333
 rate_limit_capacity: 2

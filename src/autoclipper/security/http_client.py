@@ -159,6 +159,8 @@ def _default_transport(
     *,
     form_data: dict[str, Any] | None = None,
     files: dict[str, Any] | None = None,
+    max_bytes: int | None = None,
+    httpx_transport: httpx.BaseTransport | None = None,
 ) -> tuple[int, dict[str, str], Iterable[bytes]]:
     parsed = urlparse(url)
     port = parsed.port or 443
@@ -183,11 +185,20 @@ def _default_transport(
     elif body is not None:
         req_kwargs["content"] = body
 
-    with httpx.Client(follow_redirects=False, timeout=timeout_s) as client:
+    client_kwargs: dict[str, Any] = {"follow_redirects": False, "timeout": timeout_s}
+    if httpx_transport is not None:
+        client_kwargs["transport"] = httpx_transport
+
+    with httpx.Client(**client_kwargs) as client:
         with client.stream(method, pinned_url, **req_kwargs) as resp:
             resp_headers = dict(resp.headers)
-            chunks = list(resp.iter_bytes())
-            return resp.status_code, resp_headers, chunks
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                if max_bytes is not None and len(buf) + len(chunk) > max_bytes:
+                    resp.close()
+                    raise HTTPPolicyError(f"Response exceeded {max_bytes}-byte cap")
+                buf.extend(chunk)
+            return resp.status_code, resp_headers, [bytes(buf)]
 
 
 def _append_query_params(url: str, params: dict[str, Any] | None) -> str:
@@ -236,7 +247,19 @@ class HardenedHTTPClient:
                 resolver=resolver,
                 extra_allowed_hosts=extra_allowed_hosts,
             )
-            if form_data is not None or files is not None:
+            if transport is None:
+                status, resp_headers, chunk_iter = _default_transport(
+                    method,
+                    current_url,
+                    pinned_ip,
+                    req_headers,
+                    body,
+                    timeout_s,
+                    form_data=form_data,
+                    files=files,
+                    max_bytes=max_bytes,
+                )
+            elif form_data is not None or files is not None:
                 status, resp_headers, chunk_iter = tx(
                     method,
                     current_url,

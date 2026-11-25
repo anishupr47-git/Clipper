@@ -135,8 +135,8 @@ for /f "tokens=*" %%a in ('powershell -NoProfile -Command "try { (Invoke-WebRequ
 
 if "!HEALTH_STATUS!"=="200" goto studio_already_running
 
-:: Spawn background readiness poller to launch browser once HTTP 200 is live
-start "" /B powershell -NoProfile -Command "for ($i=0; $i -lt 40; $i++) { try { $res = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health' -UseBasicParsing -TimeoutSec 1; if ($res.StatusCode -eq 200) { Start-Process 'http://127.0.0.1:8000'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
+:: Spawn background readiness poller to launch browser once HTTP 200 is live, read & delete one-time OTP
+start "" /B powershell -NoProfile -Command "for ($i=0; $i -lt 40; $i++) { try { $res = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health' -UseBasicParsing -TimeoutSec 1; if ($res.StatusCode -eq 200) { $otp = ''; if (Test-Path 'data\.launch_otp') { $otp = (Get-Content -Raw 'data\.launch_otp').Trim(); Remove-Item -Force 'data\.launch_otp' }; $target = if ($otp) { 'http://127.0.0.1:8000/#otp=' + $otp } else { 'http://127.0.0.1:8000/' }; Start-Process $target; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
 echo   AutoClipper studio running on http://127.0.0.1:8000 (Close this window to stop server)
 echo.
@@ -153,7 +153,16 @@ goto studio_exit
 :studio_already_running
 echo   [OK] AutoClipper instance is already running on port 8000.
 echo   Opening studio in default browser...
-start http://127.0.0.1:8000
+set "OTP="
+if exist "data\.launch_otp" (
+    set /p OTP=<"data\.launch_otp"
+    del /f /q "data\.launch_otp"
+)
+if defined OTP (
+    start "" "http://127.0.0.1:8000/#otp=!OTP!"
+) else (
+    start "" "http://127.0.0.1:8000/"
+)
 exit /b 0
 
 :studio_exit

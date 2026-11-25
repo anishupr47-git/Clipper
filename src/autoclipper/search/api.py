@@ -26,6 +26,7 @@ from autoclipper.search.index import (
     load_search_index,
     validate_index,
 )
+from autoclipper.security.paths import resolve_video_dir, safe_join
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +92,8 @@ async def api_ask_stream(
 
     cfg = load_config()
     work_base = cfg.resolved_work_dir
-    vid_dir = work_base / video_id
-    index_dir = vid_dir / "search_index"
+    vid_dir = resolve_video_dir(work_base, video_id)
+    index_dir = safe_join(vid_dir, "search_index")
 
     embedder = OllamaEmbedder(profile="nomic-embed-text")
 
@@ -172,7 +173,8 @@ async def api_ask_coverage(
 ) -> JSONResponse:
     """Return coverage intervals and index status for a video."""
     cfg = load_config()
-    index_dir = cfg.resolved_work_dir / video_id / "search_index"
+    vid_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
+    index_dir = safe_join(vid_dir, "search_index")
     meta_path = index_dir / "meta.json"
 
     if not meta_path.is_file():

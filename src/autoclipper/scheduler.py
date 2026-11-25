@@ -321,6 +321,26 @@ class SchedulerQueue:
                 )
                 return int(cur.rowcount)
 
+    def cancel_all_active(self) -> int:
+        """Cancel all PENDING or DUE scheduled posts across all accounts (OP2 panic lockdown)."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            with self._conn:
+                cur = self._conn.execute(
+                    """
+                    UPDATE scheduled_posts
+                    SET status = ?, updated_at = ?
+                    WHERE status IN (?, ?)
+                    """,
+                    (
+                        ScheduleStatus.CANCELLED.value,
+                        now_iso,
+                        ScheduleStatus.PENDING.value,
+                        ScheduleStatus.DUE.value,
+                    ),
+                )
+                return int(cur.rowcount)
+
     def clear_completed(self) -> int:
         """Remove all PUBLISHED and CANCELLED items from the SQLite queue."""
         with self._lock:

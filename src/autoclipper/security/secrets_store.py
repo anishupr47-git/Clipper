@@ -78,7 +78,61 @@ class SecretsStore:
         else:
             self.storage_path = Path(storage_path).resolve()
             ensure_user_only_dir(self.storage_path.parent)
+        self.index_path = self.storage_path.with_name("connected_accounts.json")
         self.use_keyring = use_keyring and (os.getenv("AUTOCLIPPER_DISABLE_KEYRING") != "1")
+
+    def _read_account_index(self) -> list[tuple[str, str]]:
+        if not self.index_path.is_file():
+            return []
+        try:
+            raw = json.loads(self.index_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                return []
+            out: list[tuple[str, str]] = []
+            for item in raw:
+                if isinstance(item, list) and len(item) == 2:
+                    out.append((str(item[0]), str(item[1])))
+            return out
+        except Exception:
+            return []
+
+    def _write_account_index(self, entries: list[tuple[str, str]]) -> None:
+        ensure_user_only_dir(self.index_path.parent)
+        tmp_path = self.index_path.with_suffix(".tmp")
+        unique_sorted = sorted(set(entries))
+        tmp_path.write_text(json.dumps([list(pair) for pair in unique_sorted], indent=2), encoding="utf-8")
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp_path, self.index_path)
+
+    def _register_account(self, platform: str, account_id: str) -> None:
+        entries = self._read_account_index()
+        pair = (platform.strip().lower(), account_id.strip())
+        if pair not in entries:
+            entries.append(pair)
+            self._write_account_index(entries)
+
+    def _unregister_account_if_empty(self, platform: str, account_id: str) -> None:
+        plat = platform.strip().lower()
+        acct = account_id.strip()
+        for f_name in ("access_token", "refresh_token", "expected_platform_id", "account_id"):
+            if self.get_account_secret(plat, acct, f_name) is not None:
+                return
+        entries = [p for p in self._read_account_index() if p != (plat, acct)]
+        self._write_account_index(entries)
+
+    def list_connected_accounts(self) -> list[tuple[str, str]]:
+        """Enumerate all registered (platform, account_id) pairs without exposing secrets (OP2)."""
+        found: set[tuple[str, str]] = set(self._read_account_index())
+        prefix = f"{self.SERVICE_PREFIX}:"
+        for key in self._read_fallback().keys():
+            if key.startswith(prefix):
+                parts = key[len(prefix) :].split(":", 2)
+                if len(parts) >= 2 and parts[0] and parts[1]:
+                    found.add((parts[0], parts[1]))
+        return sorted(found)
 
     @staticmethod
     def _namespaced_key(platform: str, account_id: str, field: str) -> tuple[str, str]:
@@ -112,6 +166,7 @@ class SecretsStore:
     def set_account_secret(self, platform: str, account_id: str, field: str, value: str) -> None:
         service, key_name = self._namespaced_key(platform, account_id, field)
         storage_key = f"{service}:{key_name}"
+        self._register_account(platform, account_id)
 
         if self.use_keyring:
             try:
@@ -159,6 +214,7 @@ class SecretsStore:
         if storage_key in data:
             del data[storage_key]
             self._write_fallback(data)
+        self._unregister_account_if_empty(platform, account_id)
 
 
 def secrets_store(*, storage_path: Path | str | None = None, use_keyring: bool = True) -> SecretsStore:

@@ -18,14 +18,20 @@ logger = logging.getLogger(__name__)
 
 _UPLOAD_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
 _ALLOWED_VIDEO_EXTS = frozenset({".mp4", ".mov", ".mkv", ".webm", ".m4v"})
+_ALLOWED_CTA_VIDEO_EXTS = frozenset({".mp4", ".mov", ".webm", ".mkv"})
+_ALLOWED_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 _ALLOWED_VIDEO_CODECS = frozenset({"h264", "hevc", "vp9", "av1"})
 _ALLOWED_AUDIO_CODECS = frozenset({"aac", "opus", "mp3"})
 _MAX_VIDEO_WIDTH = 7680
 _MAX_VIDEO_HEIGHT = 4320
+_MAX_IMAGE_PIXELS = 40_000_000
 _STREAM_CHUNK_BYTES = 1 << 20  # 1 MiB
 
 
-def validate_upload_filename(filename: str) -> str:
+def validate_upload_filename(
+    filename: str,
+    allowed_exts: frozenset[str] = _ALLOWED_VIDEO_EXTS,
+) -> str:
     """Strip to basename and validate against strict allowlist and path-safety rules (F1/F2)."""
     raw = (filename or "").strip()
     if not raw or ".." in raw or "/" in raw or "\\" in raw:
@@ -34,7 +40,7 @@ def validate_upload_filename(filename: str) -> str:
     if not _UPLOAD_FILENAME_RE.fullmatch(base):
         raise HTTPException(400, "Invalid upload filename")
     ext = Path(base).suffix.lower()
-    if ext not in _ALLOWED_VIDEO_EXTS:
+    if ext not in allowed_exts:
         raise HTTPException(415, "Unsupported Media Type")
     try:
         # Enforce Windows reserved names, ADS, and trailing dot/space checks
@@ -93,6 +99,55 @@ def verify_magic_bytes(file_path: Path) -> None:
         file_path.unlink(missing_ok=True)
         logger.warning("quarantine_rejected: reason=bad_magic_bytes file=%s", file_path.name)
         raise HTTPException(415, "Unsupported Media Type")
+
+
+def verify_image_magic_bytes(file_path: Path) -> str:
+    """Verify magic bytes match PNG, JPEG, or WebP before decoding with Pillow (H2)."""
+    with open(file_path, "rb") as f:
+        head = f.read(12)
+
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(head) >= 12 and head[0:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+
+    file_path.unlink(missing_ok=True)
+    logger.warning("quarantine_rejected: reason=bad_image_magic_bytes file=%s", file_path.name)
+    raise HTTPException(415, "Unsupported Media Type")
+
+
+def disarm_image_quarantine(raw_path: Path, dest_dir: Path) -> Path:
+    """Verify image with Pillow, copy clean pixel buffer stripping EXIF/text chunks, and save to UUID PNG (H2)."""
+    from PIL import Image
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    tmp_out = safe_join(dest_dir, f"tmp_{uuid.uuid4().hex}.png")
+    final_dest = safe_join(dest_dir, f"{uuid.uuid4().hex}.png")
+    prev_max_pixels = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = _MAX_IMAGE_PIXELS
+    try:
+        try:
+            with Image.open(raw_path) as probe_img:
+                probe_img.verify()
+            with Image.open(raw_path) as img:
+                rgba = img.convert("RGBA")
+                clean = Image.frombytes("RGBA", rgba.size, rgba.tobytes())
+                clean.save(tmp_out, format="PNG")
+        except Exception as exc:
+            logger.warning("quarantine_rejected: reason=image_disarm_failed err=%s", type(exc).__name__)
+            raise HTTPException(422, "Image validation failed") from exc
+
+        os.replace(tmp_out, final_dest)
+        return final_dest
+    except HTTPException:
+        tmp_out.unlink(missing_ok=True)
+        raise
+    finally:
+        Image.MAX_IMAGE_PIXELS = prev_max_pixels
+        raw_path.unlink(missing_ok=True)
+        tmp_out.unlink(missing_ok=True)
 
 
 def probe_and_cdr_quarantine(

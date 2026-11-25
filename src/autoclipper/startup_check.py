@@ -31,29 +31,63 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+_BUNDLED_BIN_DIRS = ("bin", "vendor", "tools", "assets/bin", "ffmpeg")
+_BINARY_SUFFIXES = frozenset({".exe", ".dll", ".so", ".dylib"})
+
+
+def _discover_bundled_binaries(root: Path) -> list[Path]:
+    found: list[Path] = []
+    for rel_dir in _BUNDLED_BIN_DIRS:
+        cand_dir = root / rel_dir
+        if not cand_dir.is_dir():
+            continue
+        for item in sorted(cand_dir.rglob("*")):
+            if not item.is_file():
+                continue
+            if item.suffix.lower() in _BINARY_SUFFIXES or os.access(item, os.X_OK):
+                found.append(item.resolve())
+    return found
+
+
 def verify_bundled_binaries(
     *,
     repo_root: Path | None = None,
     manifest_path: Path | None = None,
 ) -> None:
-    """Verify SHA-256 digests for any bundled binaries declared in a manifest (OP1)."""
-    root = repo_root or Path(__file__).resolve().parent.parent.parent
+    """Verify SHA-256 digests for bundled binaries; fail closed if binaries exist without a valid manifest (OP1)."""
+    root = (repo_root or Path(__file__).resolve().parent.parent.parent).resolve()
     manifest = manifest_path or (root / "data" / "binary_hashes.json")
+    bundled_bins = _discover_bundled_binaries(root)
+
     if not manifest.is_file():
+        if bundled_bins:
+            names = ", ".join(str(p.relative_to(root)) for p in bundled_bins)
+            raise StartupCheckError(f"Bundled binaries present ({names}) but manifest {manifest} is missing")
+        logger.info("No bundled binaries present; allowing host-installed PATH binaries.")
         return
 
     try:
         data: dict[str, Any] = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Manifest root must be a JSON object")
     except Exception as exc:
         raise StartupCheckError(f"Invalid binary hash manifest {manifest}: {exc}") from exc
 
+    verified_paths: set[Path] = set()
     for rel_path, expected_sha in data.items():
         bin_path = (root / rel_path).resolve()
+        if not bin_path.is_relative_to(root):
+            raise StartupCheckError(f"Manifest entry escapes repository root: {rel_path}")
         if not bin_path.is_file():
             raise StartupCheckError(f"Bundled binary missing: {bin_path}")
         actual_sha = _sha256_file(bin_path)
         if not hmac.compare_digest(actual_sha.lower(), str(expected_sha).strip().lower()):
             raise StartupCheckError(f"Bundled binary SHA-256 mismatch for {rel_path}")
+        verified_paths.add(bin_path)
+
+    unverified = [str(p.relative_to(root)) for p in bundled_bins if p not in verified_paths]
+    if unverified:
+        raise StartupCheckError(f"Bundled binaries missing from manifest {manifest}: {', '.join(unverified)}")
 
 
 def run_startup_checks(

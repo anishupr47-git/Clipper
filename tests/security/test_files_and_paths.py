@@ -102,3 +102,52 @@ def test_verify_opened_file_and_user_only_dir(tmp_path: Path):
     with open(other, "rb") as f:
         with pytest.raises(PathSecurityError):
             verify_opened_file(f, p)
+
+
+def test_video_id_traversal_rejected_400():
+    """H3: Traversal or invalid video_id returns 400 across webapp.py and search/api.py."""
+    from fastapi.testclient import TestClient
+
+    from autoclipper.webapp import app, issue_bootstrap_otp
+
+    client = TestClient(app, base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
+    boot = client.post("/api/session/bootstrap", json={"otp": issue_bootstrap_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    cookies = dict(boot.cookies)
+    headers = {"X-CSRF-Token": boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"}
+
+    for bad_id in ("foo\\bar", "bad.id", "a" * 65):
+        for method, url, kw in [
+            ("GET", f"/api/clip/{bad_id}/0", {}),
+            ("GET", f"/api/thumb/{bad_id}/0", {}),
+            ("GET", f"/api/meta/{bad_id}", {}),
+            ("GET", f"/api/clip/{bad_id}/0/captions", {}),
+            ("GET", f"/api/clips/{bad_id}/0/framing", {}),
+            ("POST", f"/api/publish/pack/{bad_id}/0", {}),
+            ("POST", f"/api/mark-posted/{bad_id}", {}),
+        ]:
+            res = client.request(method, url, cookies=cookies, headers=headers, **kw)
+            assert res.status_code == 400, f"{method} {url} returned {res.status_code}: {res.text}"
+
+    for bad_query_id in ("..", "..%2Fsecret", "../secret", "foo\\bar", "bad.id", "a" * 65):
+        for url in (
+            f"/api/ask?video_id={bad_query_id}&q=test",
+            f"/api/ask/coverage?video_id={bad_query_id}",
+        ):
+            res = client.get(url, cookies=cookies, headers=headers)
+            assert res.status_code == 400, f"GET {url} returned {res.status_code}: {res.text}"
+
+
+def test_no_raw_video_id_joins_in_src():
+    """H3: AST check proving zero raw resolved_output_dir/resolved_work_dir / video_id joins remain."""
+    import ast
+
+    repo_root = Path(__file__).resolve().parents[2]
+    violations: list[str] = []
+    for path in sorted((repo_root / "src" / "autoclipper").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+                src_seg = ast.unparse(node)
+                if "video_id" in src_seg and ("resolved_output_dir" in src_seg or "resolved_work_dir" in src_seg):
+                    violations.append(f"{path.relative_to(repo_root)}:{node.lineno}: {src_seg}")
+    assert not violations, "Raw video_id path joins found:\n" + "\n".join(violations)
