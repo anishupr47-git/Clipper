@@ -79,10 +79,11 @@ sources:
         "duration": 210.0,
     }
 
-    with patch("yt_dlp.YoutubeDL") as mock_ydl:
-        instance = mock_ydl.return_value.__enter__.return_value
-        instance.extract_info.return_value = mock_info
+    import json
 
+    mock_proc = type("Proc", (), {"returncode": 0, "stdout": json.dumps(mock_info), "stderr": ""})()
+
+    with patch("autoclipper.security.proc.run", return_value=mock_proc):
         with pytest.raises(PermissionError, match="not listed in sources.yaml"):
             ingest("https://www.youtube.com/watch?v=dQw4w9WgXcQ", cfg)
 
@@ -108,21 +109,64 @@ sources:
         "heatmap": [{"start_time": 0.0, "end_time": 10.0, "value": 0.8}],
     }
 
-    with patch("yt_dlp.YoutubeDL") as mock_ydl, \
-         patch("autoclipper.ingest.ensure_free"):
-        instance = mock_ydl.return_value.__enter__.return_value
-        instance.extract_info.return_value = mock_info
-        # Simulate video file creation during download
-        def fake_download(*args, **kwargs):
+    def fake_safe_run(cmd, timeout=300, **kwargs):
+        import json
+
+        res = type("Proc", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if "--dump-single-json" in cmd:
+            res.stdout = json.dumps(mock_info)
+        else:
             vid_dir = work_dir / "dQw4w9WgXcQ"
             vid_dir.mkdir(parents=True, exist_ok=True)
             (vid_dir / "source.mp4").write_bytes(b"dummy video")
+        return res
 
-        instance.download.side_effect = fake_download
-
+    with patch("autoclipper.security.proc.run", side_effect=fake_safe_run), \
+         patch("autoclipper.ingest.ensure_free"):
         res = ingest("https://www.youtube.com/watch?v=dQw4w9WgXcQ", cfg)
         assert isinstance(res, Ingested)
         assert res.video_id == "dQw4w9WgXcQ"
         assert res.channel_id == "UC_ALLOWED"
         assert res.heatmap is not None
         assert res.duration == 210.0
+
+
+def test_ingest_with_cookies_file_passes_path(tmp_path: Path):
+    """Regression: ingest() must pass cookies_path (not file text) to ephemeral_cookies_file and reuse cleanly."""
+    sources_yaml = tmp_path / "sources.yaml"
+    sources_yaml.write_text(
+        "sources:\n  - channel_id: UC_ALLOWED\n    name: Allowed Creator\n",
+        encoding="utf-8",
+    )
+    cookies_file = tmp_path / "cookies.txt"
+    cookies_file.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsecret_val\n", encoding="utf-8")
+
+    work_dir = tmp_path / "work"
+    cfg = Config(app_home=tmp_path, work_dir=work_dir)
+    mock_info = {
+        "id": "dQw4w9WgXcQ",
+        "channel_id": "UC_ALLOWED",
+        "uploader": "Allowed Creator",
+        "duration": 210.0,
+    }
+
+    calls: list[list[str]] = []
+
+    def fake_safe_run(cmd, timeout=300, **kwargs):
+        calls.append(list(cmd))
+        res = type("Proc", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        if "--dump-single-json" in cmd:
+            import json
+            res.stdout = json.dumps(mock_info)
+        else:
+            vid_dir = work_dir / "dQw4w9WgXcQ"
+            vid_dir.mkdir(parents=True, exist_ok=True)
+            (vid_dir / "source.mp4").write_bytes(b"dummy video")
+        return res
+
+    with patch("autoclipper.security.proc.run", side_effect=fake_safe_run), \
+         patch("autoclipper.ingest.ensure_free"):
+        res = ingest("https://www.youtube.com/watch?v=dQw4w9WgXcQ", cfg, cookies_path=cookies_file)
+        assert res.video_id == "dQw4w9WgXcQ"
+        assert len(calls) == 2
+        assert all("--cookies" in c for c in calls)

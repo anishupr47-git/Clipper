@@ -78,8 +78,8 @@ MemAvailable:   24829108 kB
 def test_probe_gpus_hybrid_detection():
     """Verify probe_gpus correctly detects hybrid laptops with both integrated and discrete GPUs."""
     mock_nvidia_out = "NVIDIA GeForce RTX 4060 Laptop GPU, 8192, 6500, 550.54\n"
-    with patch("shutil.which", return_value="/usr/bin/nvidia-smi"), \
-         patch("subprocess.run") as mock_sub:
+    with patch("autoclipper.security.proc.resolve_binary", return_value="/usr/bin/nvidia-smi"), \
+         patch("autoclipper.security.proc.run") as mock_sub:
         mock_sub.return_value = MagicMock(returncode=0, stdout=mock_nvidia_out)
         res = check_system.probe_gpus()
         assert len(res["gpus"]) >= 1

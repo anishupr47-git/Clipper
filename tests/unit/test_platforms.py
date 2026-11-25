@@ -120,13 +120,11 @@ def test_analyze_chat_spikes():
 
 @patch("autoclipper.ingest._circuit_breaker.check")
 @patch("autoclipper.ingest._token_bucket.acquire")
-@patch("yt_dlp.YoutubeDL")
-def test_ingest_twitch_vod_mocked(mock_ydl_cls, mock_bucket, mock_cb, tmp_path: Path):
+def test_ingest_twitch_vod_mocked(mock_bucket, mock_cb, tmp_path: Path):
     """Verify ingest routes Twitch VODs through platform handler into Ingested model."""
-    mock_instance = MagicMock()
-    mock_ydl_cls.return_value.__enter__.return_value = mock_instance
+    import json
 
-    mock_instance.extract_info.return_value = {
+    mock_info = {
         "id": "214589123",
         "title": "Grand Finals Stream Clutch",
         "duration": 180.0,
@@ -134,9 +132,12 @@ def test_ingest_twitch_vod_mocked(mock_ydl_cls, mock_bucket, mock_cb, tmp_path: 
         "uploader": "Shroud",
         "heatmap": None,
     }
+    (tmp_path / "sources.yaml").write_text(
+        "sources:\n  - channel_id: shroud\n    name: Shroud\n",
+        encoding="utf-8",
+    )
 
-    cfg = Config()
-    cfg.work_dir = tmp_path / "work"
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work")
 
     # Pre-populate dummy source file in work dir so download step is bypassed
     twitch_work = cfg.work_dir / "twitch_214589123"
@@ -144,7 +145,10 @@ def test_ingest_twitch_vod_mocked(mock_ydl_cls, mock_bucket, mock_cb, tmp_path: 
     dummy_source = twitch_work / "source.mp4"
     dummy_source.write_bytes(b"dummy_twitch_data")
 
-    ingested = ingest("https://www.twitch.tv/videos/214589123", cfg=cfg)
+    mock_proc = MagicMock(returncode=0, stdout=json.dumps(mock_info), stderr="")
+    with patch("autoclipper.security.proc.run", return_value=mock_proc), \
+         patch("autoclipper.ingest.ensure_free"):
+        ingested = ingest("https://www.twitch.tv/videos/214589123", cfg=cfg)
 
     assert ingested.video_id == "twitch_214589123"
     assert ingested.channel_title == "Shroud"

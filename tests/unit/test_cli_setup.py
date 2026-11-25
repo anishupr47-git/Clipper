@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -17,7 +18,15 @@ from autoclipper.cli import app
 from autoclipper.webapp import app as web_app
 
 runner = CliRunner()
-client = TestClient(web_app)
+client = TestClient(web_app, base_url="http://127.0.0.1:8000")
+
+
+@pytest.fixture(autouse=True)
+def _ensure_authed_session():
+    from autoclipper.webapp import issue_bootstrap_otp
+    boot = client.post("/api/session/bootstrap", json={"otp": issue_bootstrap_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(boot.cookies)
+    client.headers.update({"X-CSRF-Token": boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
 
 
 def test_cli_setup_check_json():

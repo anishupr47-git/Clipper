@@ -91,7 +91,11 @@ def test_export_and_import_preset(tmp_path: Path):
 
 
 def test_webapp_presets_endpoints():
-    client = TestClient(webapp)
+    from autoclipper.webapp import issue_bootstrap_otp as _issue_otp
+    client = TestClient(webapp, base_url="http://127.0.0.1:8000")
+    _boot = client.post("/api/session/bootstrap", json={"otp": _issue_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(_boot.cookies)
+    client.headers.update({"X-CSRF-Token": _boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
 
     # 1. GET /api/presets
     res = client.get("/api/presets")

@@ -51,7 +51,11 @@ class IndexMeta:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> IndexMeta:
-        cov = [tuple(c) for c in data.get("coverage", [])]  # type: ignore[misc]
+        cov: list[tuple[float, float]] = [
+            (float(c[0]), float(c[1]))
+            for c in data.get("coverage", [])
+            if isinstance(c, (list, tuple)) and len(c) >= 2
+        ]
         return cls(
             schema_version=int(data.get("schema_version", CURRENT_SCHEMA_VERSION)),
             embed_model=str(data.get("embed_model", "")),
@@ -59,7 +63,7 @@ class IndexMeta:
             profile=str(data.get("profile", "")),
             chunk_hashes=dict(data.get("chunk_hashes", {})),
             passage_params=dict(data.get("passage_params", {"target_words": 40, "overlap": 1})),
-            coverage=cov,  # type: ignore[arg-type]
+            coverage=cov,
             num_passages=int(data.get("num_passages", 0)),
             created_at=str(data.get("created_at", "")),
         )

@@ -92,11 +92,11 @@ def test_small_llm_path():
     assert llm.model == "qwen2.5:1.5b"
     assert llm.num_ctx == 2048
 
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {"response": '{"moments": [{"reason": "great punchline", "start_id": 0, "end_id": 1, "score": 8.5}]}'}
+    body = json.dumps(
+        {"response": '{"moments": [{"reason": "great punchline", "start_id": 0, "end_id": 1, "score": 8.5}]}'}
+    ).encode("utf-8")
 
-    with patch("httpx.Client.post", return_value=mock_resp) as mock_post:
+    with patch("autoclipper.llm.http_client.request_local_ollama", return_value=(200, {}, body)) as mock_req:
         res = llm.generate_json(
             prompt="Analyze transcript",
             schema={"type": "object"},
@@ -105,8 +105,8 @@ def test_small_llm_path():
         assert len(res["moments"]) == 1
 
         # Check payload options sent to Ollama
-        call_kwargs = mock_post.call_args[1]
-        payload = call_kwargs["json"]
+        call_kwargs = mock_req.call_args[1]
+        payload = call_kwargs["json_body"]
         assert payload["model"] == "qwen2.5:1.5b"
         assert payload["options"]["num_ctx"] == 2048
 

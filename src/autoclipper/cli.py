@@ -887,14 +887,19 @@ def ask_cmd(
     search_idx = load_search_index(index_dir)
     engine = SearchEngine(search_idx, embedder)
 
-    mode_val = "all" if mode.lower() == "all" else "find"
-    intent_val = audio_intent if audio_intent in ("none", "loud", "laugh", "quiet") else "none"
+    from typing import Literal, cast
+
+    mode_val = cast(Literal["find", "all"], "all" if mode.lower() == "all" else "find")
+    intent_val = cast(
+        Literal["none", "loud", "laugh", "quiet"],
+        audio_intent if audio_intent in ("none", "loud", "laugh", "quiet") else "none",
+    )
 
     req = SearchRequest(
         query=query,
-        mode=mode_val,  # type: ignore[arg-type]
+        mode=mode_val,
         top_k=top,
-        audio_intent=intent_val,  # type: ignore[arg-type]
+        audio_intent=intent_val,
     )
 
     resp = engine.search(req)

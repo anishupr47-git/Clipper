@@ -3,6 +3,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from autoclipper.config import Config
@@ -10,7 +11,15 @@ from autoclipper.editor import get_reframe_override, reframe_and_rerender_clip, 
 from autoclipper.streamer_framing import StreamerLayout
 from autoclipper.webapp import app
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1:8000")
+
+
+@pytest.fixture(autouse=True)
+def _ensure_authed_session():
+    from autoclipper.webapp import issue_bootstrap_otp
+    boot = client.post("/api/session/bootstrap", json={"otp": issue_bootstrap_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(boot.cookies)
+    client.headers.update({"X-CSRF-Token": boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
 
 
 def test_save_and_get_precision_reframe_override(tmp_path: Path):

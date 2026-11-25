@@ -78,17 +78,18 @@ def test_expand_batch_directory_and_text_file(tmp_path: Path):
 
 
 def test_expand_playlist_mocked_ytdlp():
-    mock_ydl = MagicMock()
-    mock_ydl.extract_info.return_value = {
+    import json
+
+    playlist_info = {
         "entries": [
             {"id": "vid001", "url": "https://www.youtube.com/watch?v=vid001"},
             {"id": "vid002", "url": "https://www.youtube.com/watch?v=vid002"},
             {"id": "vid003", "url": "https://www.youtube.com/watch?v=vid003"},
         ]
     }
+    mock_proc = MagicMock(returncode=0, stdout=json.dumps(playlist_info), stderr="")
 
-    with patch("yt_dlp.YoutubeDL") as mock_ydl_cls:
-        mock_ydl_cls.return_value.__enter__.return_value = mock_ydl
+    with patch("autoclipper.security.proc.run", return_value=mock_proc):
         urls = expand_batch_input("https://www.youtube.com/playlist?list=PL_TEST_LIST")
         assert len(urls) == 3
         assert urls[0] == "https://www.youtube.com/watch?v=vid001"
@@ -138,9 +139,19 @@ def test_enqueue_and_sequential_batch_processing(tmp_path: Path):
 
 
 def test_webapp_batch_endpoint():
-    client = TestClient(web_app)
+    from autoclipper.webapp import issue_bootstrap_otp
+
+    client = TestClient(web_app, base_url="http://127.0.0.1:8000")
+    boot = client.post(
+        "/api/session/bootstrap",
+        json={"otp": issue_bootstrap_otp()},
+        headers={"Sec-Fetch-Site": "same-origin"},
+    )
+    assert boot.status_code == 200
     resp = client.post(
         "/api/batch",
+        cookies=dict(boot.cookies),
+        headers={"X-CSRF-Token": boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"},
         json={
             "sources": [
                 "https://www.youtube.com/watch?v=batch_01",

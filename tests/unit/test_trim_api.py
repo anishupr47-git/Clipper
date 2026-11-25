@@ -67,8 +67,10 @@ def test_autotrim_rejects_traversal_video_id(client: TestClient, tmp_path: Path,
 def test_autotrim_uses_safe_join_transcribe_json(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """F1: Valid video_id resolves work_dir/<video_id>/transcribe.json via safe_join."""
     cookies, headers = _bootstrap_auth(client)
+    import autoclipper.config as cfg_mod
+
     cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
-    monkeypatch.setattr("autoclipper.config.load_config", lambda: cfg)
+    monkeypatch.setattr(cfg_mod, "load_config", lambda: cfg)
 
     vid = "vid_safe_123"
     vid_dir = cfg.resolved_work_dir / vid

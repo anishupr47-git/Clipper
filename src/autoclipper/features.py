@@ -116,39 +116,6 @@ def compute_heatmap_overlap(
     return float(np.clip(best_overlap, 0.0, 1.0))
 
 
-def extract_audio_rms_segment(
-    audio_path: Path,
-    start: float,
-    end: float,
-) -> float:
-    """Extract raw 16-bit PCM audio segment via FFmpeg and calculate RMS amplitude."""
-    dur = max(0.1, end - start)
-    cmd = [
-        "ffmpeg",
-        "-nostdin",
-        "-ss", f"{start:.2f}",
-        "-i", str(audio_path),
-        "-t", f"{dur:.2f}",
-        "-f", "s16le",
-        "-ac", "1",
-        "-ar", "16000",
-        "-",
-    ]
-    try:
-        from autoclipper.security.proc import run as safe_run
-
-        res = safe_run(cmd, timeout=30, text=False)
-        if res.returncode == 0 and res.stdout:
-            data = np.frombuffer(res.stdout, dtype=np.int16)
-            if len(data) > 0:
-                rms = np.sqrt(np.mean(data.astype(np.float64) ** 2))
-                return float(rms)
-    except Exception as e:
-        logger.debug("Audio RMS extraction fallback: %s", e)
-
-    return 1000.0
-
-
 def add_features(
     cands: List[Candidate],
     words: List[Word],

@@ -59,6 +59,7 @@ def test_real_render_solid_and_blur(tmp_path: Path):
     subprocess.run(
         ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30", "-t", "1", "-c:v", "libx264", str(src_mp4)],
         check=True,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
     )
     for backdrop in ("blur", "solid"):
@@ -68,12 +69,14 @@ def test_real_render_solid_and_blur(tmp_path: Path):
         r = subprocess.run(
             ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src_mp4), "-filter_complex", g,
              "-map", "[final]", "-t", "1", "-c:v", "libx264", "-preset", "ultrafast", str(out_mp4)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
         )
         assert r.returncode == 0, r.stderr
         probe = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(out_mp4)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
         ).stdout.strip()
@@ -86,6 +89,7 @@ def test_real_two_panel_ssim(tmp_path: Path):
     subprocess.run(
         ["ffmpeg", "-y", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30", "-t", "1", "-c:v", "libx264", str(src_mp4)],
         check=True,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
     )
     panels = [
@@ -96,6 +100,7 @@ def test_real_two_panel_ssim(tmp_path: Path):
     r = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src_mp4), "-filter_complex", g,
          "-map", "[final]", "-c:v", "libx264", "-crf", "12", "-preset", "ultrafast", str(two_mp4)],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
     )
@@ -105,6 +110,7 @@ def test_real_two_panel_ssim(tmp_path: Path):
         ["ffmpeg", "-nostdin", "-i", str(two_mp4), "-i", str(src_mp4), "-filter_complex",
          f"[0:v]crop={sp[2]}:{sp[3]}:{sp[0]}:{sp[1]}[a];[1:v]scale={sp[2]}:{sp[3]}:flags=lanczos[b];[a][b]ssim",
          "-f", "null", "-"],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
     )

@@ -23,6 +23,7 @@ def test_powershell_shortcut_script_syntax():
     )
     res = subprocess.run(
         ["powershell", "-NoProfile", "-Command", ps_cmd],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,
@@ -58,7 +59,7 @@ def test_powershell_shortcut_script_creates_lnk(tmp_path: Path):
         "-CustomOutputDir",
         str(tmp_path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     assert res.returncode == 0, f"Script failed:\n{res.stderr}\n{res.stdout}"
     assert "AutoClipper Shortcut Installer" in res.stdout
 

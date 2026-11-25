@@ -5,9 +5,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from autoclipper.config import load_config
-from autoclipper.webapp import app
+from autoclipper.webapp import app, issue_bootstrap_otp
 
-client = TestClient(app)
+client = TestClient(app, base_url="http://127.0.0.1:8000")
+
+
+@pytest.fixture(autouse=True)
+def _ensure_authed_session():
+    boot = client.post(
+        "/api/session/bootstrap",
+        json={"otp": issue_bootstrap_otp()},
+        headers={"Sec-Fetch-Site": "same-origin"},
+    )
+    client.cookies.update(boot.cookies)
+    client.headers.update({"X-CSRF-Token": boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
 
 
 @pytest.fixture(autouse=True)
@@ -44,15 +55,20 @@ def setup_teardown_test_dirs():
 
 
 def test_publish_credentials_status_and_test():
-    res = client.get("/api/publish/credentials")
+    res_anon = client.get("/api/publish/credentials")
+    assert res_anon.status_code == 200
+    assert res_anon.json()["accounts"] == {}
+
+    res = client.get("/api/publish/credentials?account_id=acct_1")
     assert res.status_code == 200
     data = res.json()
-    assert "youtube" in data
-    assert "accounts" in data
-    assert "youtube" in data["accounts"]
+    assert data["ok"] is True
+    assert data["account_id"] == "acct_1"
+    assert "youtube_shorts" in data
+    assert "tiktok" in data
 
     # Test endpoint for unconfigured platform returns 400
-    test_res = client.post("/api/publish/credentials/test", json={"platform": "tiktok"})
+    test_res = client.post("/api/publish/credentials/test", json={"platform": "tiktok", "account_id": "acct_1"})
     assert test_res.status_code in (200, 400)
 
 
@@ -84,15 +100,20 @@ def test_publish_reveal_endpoint():
 
 
 def test_clip_mark_posted_endpoint():
+    from autoclipper import db as db_mod
+
     res = client.post("/api/clips/testassistvid/0/mark-posted", json={"platform": "youtube"})
     assert res.status_code == 200
     data = res.json()
     assert data["ok"] is True
     assert data["posted"] is True
 
-    cfg = load_config()
-    posts_csv = cfg.resolved_output_dir / "posts.csv"
-    assert posts_csv.is_file()
-    content = posts_csv.read_text(encoding="utf-8")
-    assert "testassistvid" in content
-    assert "youtube" in content
+    conn = db_mod.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT event_type, job_id FROM audit_log WHERE job_id = ?",
+            ("testassistvid:0",),
+        ).fetchall()
+        assert any("youtube" in str(r["event_type"]) for r in rows)
+    finally:
+        conn.close()
