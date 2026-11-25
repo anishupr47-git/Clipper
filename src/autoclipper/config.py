@@ -43,6 +43,8 @@ class Config(BaseSettings):
     hook_seconds: float = 4.0
     fps: float = 30.0
     max_source_minutes: float = 240.0
+    max_source_duration_s: float = 14400.0
+    max_upload_bytes: int = 4 * 1024 * 1024 * 1024
     min_free_gb: float = 15.0
     posted_grace_hours: float = 48.0
     keep_source: bool = True

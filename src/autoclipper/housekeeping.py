@@ -14,7 +14,12 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
+
+from autoclipper.security.paths import PathSecurityError, safe_join
+
+if TYPE_CHECKING:
+    from autoclipper.job_queue import JobQueue
 
 logger = logging.getLogger(__name__)
 
@@ -163,9 +168,9 @@ def cleanup_after_render(
 
 def mark_posted(output_dir: Path | str, video_id: str) -> None:
     """Record posted marker to begin the post-upload retention grace period buffer."""
-    target_dir = Path(output_dir) / video_id
+    target_dir = safe_join(output_dir, video_id)
     target_dir.mkdir(parents=True, exist_ok=True)
-    posted_file = target_dir / "posted.json"
+    posted_file = safe_join(target_dir, "posted.json")
     payload = {"video_id": video_id, "posted_at": time.time()}
     with open(posted_file, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
@@ -192,7 +197,10 @@ def cleanup_posted(
     for sub in out_path.iterdir():
         if not sub.is_dir():
             continue
-        posted_file = sub / "posted.json"
+        try:
+            posted_file = safe_join(sub, "posted.json")
+        except PathSecurityError:
+            continue
         if not posted_file.is_file():
             continue
 
@@ -211,25 +219,52 @@ def cleanup_posted(
     return freed
 
 
+def _get_active_job_dirs(wp: Path, queue: "JobQueue | None" = None) -> set[str]:
+    """Return directory names (job IDs and video IDs) for active jobs that must never be evicted."""
+    protected: set[str] = {"_uploads", "quarantine"}
+    jq = queue
+    if jq is None:
+        db_path = wp / "jobs.db"
+        if db_path.is_file():
+            from autoclipper.job_queue import JobQueue
+            jq = JobQueue(db_path=db_path)
+    if jq is not None:
+        try:
+            for status in ("pending", "running", "queued"):
+                for job in jq.list_jobs(limit=500, status=status):
+                    if job.get("id"):
+                        protected.add(str(job["id"]))
+                    if job.get("video_id"):
+                        protected.add(str(job["video_id"]))
+        except Exception as exc:
+            logger.warning("Could not query active jobs during sweep: %s", exc)
+    return protected
+
+
 def evict_oldest_work(
     work_root: Path | str,
     roots: list[Path],
     min_free_gb: float = 15.0,
     dry_run: bool = False,
+    queue: "JobQueue | None" = None,
 ) -> int:
-    """LRU evict oldest working folders until free disk space exceeds min_free_gb."""
+    """LRU evict oldest inactive working folders until free disk space exceeds min_free_gb."""
     wp = Path(work_root).resolve()
     if not wp.exists():
         return 0
 
+    protected = _get_active_job_dirs(wp, queue=queue)
     freed = 0
     while free_gb(wp) < min_free_gb:
-        dirs = [d for d in wp.iterdir() if d.is_dir()]
+        dirs = [d for d in wp.iterdir() if d.is_dir() and d.name not in protected]
         if not dirs:
             break
         # Sort oldest first by mtime
         dirs.sort(key=lambda d: d.stat().st_mtime)
-        oldest = dirs[0]
+        try:
+            oldest = safe_join(wp, dirs[0].name)
+        except PathSecurityError:
+            break
         deleted_bytes = safe_rm(oldest, roots=roots, dry_run=dry_run)
         freed += deleted_bytes
         if dry_run:
@@ -244,10 +279,11 @@ def sweep(
     min_free_gb: float = 15.0,
     grace_hours: float = 48.0,
     dry_run: bool = False,
+    queue: "JobQueue | None" = None,
 ) -> int:
     """Startup sweep: purge expired posted video clips and enforce minimum free disk headroom."""
     roots = [Path(work_root).resolve(), Path(output_dir).resolve()]
     freed = 0
     freed += cleanup_posted(output_dir, roots=roots, grace_hours=grace_hours, dry_run=dry_run)
-    freed += evict_oldest_work(work_root, roots=roots, min_free_gb=min_free_gb, dry_run=dry_run)
+    freed += evict_oldest_work(work_root, roots=roots, min_free_gb=min_free_gb, dry_run=dry_run, queue=queue)
     return freed

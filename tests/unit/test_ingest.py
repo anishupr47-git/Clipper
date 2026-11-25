@@ -15,7 +15,6 @@ def test_ingest_local_file_missing():
         ingest("nonexistent_video.mp4", cfg)
 
 
-@pytest.mark.skip(reason="Restrictions disabled for testing per user instruction")
 def test_ingest_local_file_requires_source(tmp_path: Path):
     cfg = Config(app_home=tmp_path)
     video_file = tmp_path / "sample.mp4"
@@ -61,7 +60,6 @@ sources:
         assert ingested.duration == 120.0
 
 
-@pytest.mark.skip(reason="Restrictions disabled for testing per user instruction")
 def test_ingest_url_allowlist_rejection(tmp_path: Path):
     sources_yaml = tmp_path / "sources.yaml"
     sources_yaml.write_text(

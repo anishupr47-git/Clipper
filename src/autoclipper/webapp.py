@@ -16,6 +16,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import threading
@@ -501,6 +502,7 @@ def _run_pipeline(
     cta_video_mode: str = "stacked_below",
     cta_audio_mode: str = "mute",
     aspect_ratio: str = "9:16",
+    rights_attested: bool = False,
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
@@ -537,6 +539,7 @@ def _run_pipeline(
             output_dir=cfg.resolved_output_dir,
             min_free_gb=cfg.min_free_gb,
             grace_hours=cfg.posted_grace_hours,
+            queue=_QUEUE,
         )
         try:
             _QUEUE.record_stage_complete(job_id, "sweep")
@@ -552,7 +555,7 @@ def _run_pipeline(
             _QUEUE.record_stage_start(job_id, "ingest", ing_hash)
         except Exception:
             pass
-        ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=True)
+        ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=rights_attested)
         video_id = ingested.video_id
         work_dir = cfg.resolved_work_dir / video_id
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -935,25 +938,47 @@ async def api_run(
     cta_media: UploadFile | None = File(default=None),
     framing_pref: str = Form(default="auto"),
     note: str = Form(default=""),
+    rights_attested: bool = Form(default=False),
     file: UploadFile | None = File(default=None),
 ) -> JSONResponse:
     """Accept upload or URL and kick off the pipeline in a background thread."""
+    from autoclipper.ingest import load_sources_allowlist
+    from autoclipper.security.quarantine import (
+        check_disk_floor,
+        probe_and_cdr_quarantine,
+        stream_upload_to_quarantine,
+        validate_upload_filename,
+        verify_magic_bytes,
+    )
+
     cfg = _get_config()
     local_path: Path | None = None
-    upload_dir = cfg.resolved_work_dir / "_uploads"
+    work_root = cfg.resolved_work_dir
+    upload_dir = safe_join(work_root, "_uploads")
     upload_dir.mkdir(parents=True, exist_ok=True)
+    quarantine_dir = safe_join(work_root, "quarantine")
+
+    # R4: Disk floor check before upload write or media download
+    check_disk_floor(work_root, cfg.min_free_gb)
 
     if file and file.filename:
-        # Save uploaded video file to work root
-        dest = safe_join(upload_dir, Path(file.filename).name)
-        def _write_upload() -> None:
-            with open(dest, "wb") as f_out:
-                while True:
-                    chunk = file.file.read(1 << 20)
-                    if not chunk:
-                        break
-                    f_out.write(chunk)
-        await asyncio.to_thread(_write_upload)
+        safe_name = validate_upload_filename(file.filename)
+        ext = Path(safe_name).suffix.lower()
+        raw_quarantine = await stream_upload_to_quarantine(
+            file,
+            quarantine_dir,
+            max_bytes=cfg.max_upload_bytes,
+            ext=ext,
+        )
+        verify_magic_bytes(raw_quarantine)
+        disarmed_dir = safe_join(upload_dir, uuid.uuid4().hex)
+        dest = await asyncio.to_thread(
+            probe_and_cdr_quarantine,
+            raw_quarantine,
+            quarantine_dir,
+            disarmed_dir,
+            cfg.max_source_duration_s,
+        )
         local_path = dest
         effective_source = str(dest)
     else:
@@ -961,6 +986,14 @@ async def api_run(
 
     if not effective_source:
         raise HTTPException(400, "Provide a YouTube URL or upload a video file.")
+
+    # X1: Rights gate before any network request
+    if not local_path:
+        sources_path = cfg.app_home / "sources.yaml"
+        allowed_channels, _ = load_sources_allowlist(sources_path)
+        if not rights_attested:
+            if not allowed_channels or not channel_id or channel_id not in allowed_channels:
+                raise HTTPException(403, "Source channel is not approved in sources.yaml")
 
     # Derive a preliminary video_id for job tracking (real id set during ingest)
     preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
@@ -1019,6 +1052,7 @@ async def api_run(
             cta_video_mode,
             cta_audio_mode,
             aspect_ratio,
+            rights_attested,
         ),
         daemon=True,
     )
@@ -1950,10 +1984,15 @@ async def api_preset_import(req: PresetImportRequest) -> JSONResponse:
 
     try:
         preset = Preset(**req.preset_data)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", preset.name):
+            raise HTTPException(400, "Invalid preset name")
         dest_dir = _resolve_presets_dir()
         dest_dir.mkdir(parents=True, exist_ok=True)
-        export_preset(preset, dest_dir / f"{preset.name}.json")
+        dest_file = safe_join(dest_dir, f"{preset.name}.json")
+        export_preset(preset, dest_file)
         return JSONResponse({"ok": True, "preset": preset.model_dump()})
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("Failed importing preset: %s", exc)
         raise HTTPException(400, "Invalid preset payload")
