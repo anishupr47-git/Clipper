@@ -12,32 +12,37 @@ API surface:
 Governed by PLAN.md §6.17 (Phase 4 UI).
 """
 
+import asyncio
 import json
 import logging
 import os
 import secrets
 import shutil
 import threading
+import time
 import uuid
+from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import aiofiles
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
 )
-from pydantic import BaseModel
-from starlette.middleware.base import BaseHTTPMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict
 
 from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
 from autoclipper.job_queue import JobQueue, compute_stage_input_hash
+from autoclipper.security import SecretScrubFilter, safe_join, verify_token_constant_time
 
 logger = logging.getLogger(__name__)
+if not any(isinstance(f, SecretScrubFilter) for f in logging.getLogger().filters):
+    logging.getLogger().addFilter(SecretScrubFilter())
 
 # Cached Config singleton to eliminate redundant disk parses per request
 _cached_cfg: Config | None = None
@@ -53,40 +58,325 @@ def _get_config() -> Config:
 # ---------------------------------------------------------------------------
 # App bootstrap & Security Hardening (Fix Gear Spec v2 §4.6)
 # ---------------------------------------------------------------------------
-app = FastAPI(title="AutoClipper UI", docs_url=None, redoc_url=None)
+app = FastAPI(title="AutoClipper UI", docs_url=None, redoc_url=None, openapi_url=None)
 
-# Per-launch cryptographic session token
+# Per-launch cryptographic session token (kept for internal/module compatibility)
 SESSION_TOKEN: str = secrets.token_urlsafe(32)
 
+# One-time OTP bootstrap & session/CSRF stores
+_AUTH_LOCK = threading.Lock()
+_PENDING_OTPS: dict[str, float] = {}
+_SESSIONS: dict[str, str] = {}
+_OTP_TTL_SECONDS = 300.0
+_MAX_JSON_BYTES = 1_048_576  # 1 MiB cap for JSON API bodies
+_MAX_JSON_DEPTH = 32
 
-class SecurityHardeningMiddleware(BaseHTTPMiddleware):
-    """Enforces Host/Origin domain verification and CSRF session token guards."""
+_CSP_HEADER = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
 
-    async def dispatch(self, request: Request, call_next):
-        raw_host = request.headers.get("host", "").lower()
-        host = raw_host.split(":")[0] if raw_host else ""
+_PUBLIC_PATHS = frozenset({"/", "/api/health", "/api/session/bootstrap"})
+_ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver"})
 
-        # 1. Host header validation: block DNS rebinding
-        if host and host not in ("127.0.0.1", "localhost", "testserver"):
-            return JSONResponse({"detail": "Invalid Host header"}, status_code=403)
 
-        # 2. Origin validation: block cross-origin requests from external malicious sites
-        origin = request.headers.get("origin", "")
-        if origin:
-            o_host = urlparse(origin).hostname or ""
-            if o_host not in ("127.0.0.1", "localhost", "testserver"):
-                return JSONResponse({"detail": "Cross-origin requests forbidden"}, status_code=403)
+def issue_bootstrap_otp() -> str:
+    """Issue a single-use cryptographic OTP for /api/session/bootstrap."""
+    otp = secrets.token_urlsafe(32)
+    now = time.monotonic()
+    with _AUTH_LOCK:
+        expired = [k for k, exp in _PENDING_OTPS.items() if exp < now]
+        for k in expired:
+            _PENDING_OTPS.pop(k, None)
+        _PENDING_OTPS[otp] = now + _OTP_TTL_SECONDS
+    return otp
 
-        # 3. Session token check: verify token when header is present
-        if request.method in ("POST", "PUT", "DELETE"):
-            tok = request.headers.get("x-session-token")
-            if tok and tok != SESSION_TOKEN:
-                return JSONResponse({"detail": "Invalid session token"}, status_code=403)
 
-        return await call_next(request)
+def _consume_otp(provided: str | None) -> bool:
+    """Verify and consume a one-time OTP using constant-time comparison."""
+    if not provided:
+        return False
+    now = time.monotonic()
+    matched_key: str | None = None
+    with _AUTH_LOCK:
+        for k, exp in list(_PENDING_OTPS.items()):
+            if exp < now:
+                _PENDING_OTPS.pop(k, None)
+                continue
+            if verify_token_constant_time(provided, k):
+                matched_key = k
+        if matched_key is not None:
+            _PENDING_OTPS.pop(matched_key, None)
+            return True
+    return False
+
+
+def _get_session_csrf(session_id: str | None) -> str | None:
+    """Look up CSRF token for a session ID using constant-time key matching."""
+    if not session_id:
+        return None
+    with _AUTH_LOCK:
+        for k, csrf in _SESSIONS.items():
+            if verify_token_constant_time(session_id, k):
+                return csrf
+    return None
+
+
+def _check_json_depth(obj: Any, max_depth: int = _MAX_JSON_DEPTH) -> bool:
+    """Iteratively verify JSON nesting depth does not exceed max_depth."""
+    stack: list[tuple[Any, int]] = [(obj, 1)]
+    while stack:
+        val, depth = stack.pop()
+        if depth > max_depth:
+            return False
+        if isinstance(val, dict):
+            for v in val.values():
+                if isinstance(v, (dict, list)):
+                    stack.append((v, depth + 1))
+        elif isinstance(val, list):
+            for v in val:
+                if isinstance(v, (dict, list)):
+                    stack.append((v, depth + 1))
+    return True
+
+
+def _validate_host_origin_sfs(scope: dict[str, Any], headers: dict[bytes, bytes], *, is_ws: bool) -> str | None:
+    """Validate Host, Origin, and Sec-Fetch-Site. Returns error reason or None."""
+    server = scope.get("server") or ("127.0.0.1", 8000)
+    expected_host, expected_port = server[0], server[1]
+    raw_host = headers.get(b"host", b"").decode("latin-1").strip().lower()
+    if not raw_host:
+        return "Missing Host header"
+
+    if ":" in raw_host:
+        h_name, h_port_str = raw_host.rsplit(":", 1)
+        if not h_port_str.isdigit():
+            return "Invalid Host port"
+        h_port = int(h_port_str)
+    else:
+        h_name = raw_host
+        h_port = 80 if scope.get("scheme", "http") in ("http", "ws") else 443
+
+    if h_name not in _ALLOWED_LOCAL_HOSTS:
+        return "Invalid Host header"
+    if not (expected_host == "testserver" and h_name == "testserver"):
+        if expected_port is not None and h_port != expected_port:
+            return "Invalid Host port"
+
+    origin = headers.get(b"origin", b"").decode("latin-1").strip()
+    if is_ws and not origin:
+        return "Missing Origin header on WebSocket upgrade"
+    if origin:
+        parsed = urlparse(origin)
+        o_host = (parsed.hostname or "").lower()
+        if o_host not in _ALLOWED_LOCAL_HOSTS:
+            return "Cross-origin requests forbidden"
+        if parsed.port is not None and expected_port is not None:
+            if not (expected_host == "testserver" and o_host == "testserver") and parsed.port != expected_port:
+                return "Cross-origin port forbidden"
+
+    sfs = headers.get(b"sec-fetch-site", b"").decode("latin-1").strip().lower()
+    if sfs and sfs not in ("same-origin", "none"):
+        return "Cross-site fetch forbidden"
+
+    return None
+
+
+class SecurityHardeningMiddleware:
+    """Pure ASGI middleware enforcing Host/Origin/Sec-Fetch-Site, Cookie+CSRF auth, JSON caps, and CSP."""
+
+    def __init__(self, asgi_app: Any) -> None:
+        self.app = asgi_app
+
+    @staticmethod
+    async def _send_json_error(send: Any, status_code: int, message: str) -> None:
+        body = json.dumps({"error": message}).encode("utf-8")
+        headers = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("ascii")),
+            (b"content-security-policy", _CSP_HEADER.encode("latin-1")),
+            (b"x-content-type-options", b"nosniff"),
+            (b"x-frame-options", b"DENY"),
+            (b"referrer-policy", b"no-referrer"),
+        ]
+        await send({"type": "http.response.start", "status": status_code, "headers": headers})
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        scope_type = scope.get("type")
+        if scope_type not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        is_ws = scope_type == "websocket"
+
+        reason = _validate_host_origin_sfs(scope, headers, is_ws=is_ws)
+        if reason is not None:
+            if is_ws:
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            await self._send_json_error(send, 403, reason)
+            return
+
+        path = scope.get("path", "")
+        method = (scope.get("method") or "GET").upper()
+
+        # Parse cookies
+        raw_cookie = headers.get(b"cookie", b"").decode("latin-1")
+        session_id: str | None = None
+        if raw_cookie:
+            c = SimpleCookie()
+            try:
+                c.load(raw_cookie)
+                if "clipper_session" in c:
+                    session_id = c["clipper_session"].value
+            except Exception:
+                session_id = None
+
+        # Auth check for WebSocket and non-public /api/* routes
+        is_public = (not is_ws) and (path in _PUBLIC_PATHS or path.startswith("/static/"))
+        if is_ws or (path.startswith("/api/") and not is_public):
+            expected_csrf = _get_session_csrf(session_id)
+            if expected_csrf is None:
+                if is_ws:
+                    await send({"type": "websocket.close", "code": 1008})
+                    return
+                await self._send_json_error(send, 401, "Authentication required")
+                return
+            if not is_ws and method in ("POST", "PUT", "DELETE", "PATCH"):
+                provided_csrf = headers.get(b"x-csrf-token", b"").decode("latin-1").strip()
+                if not verify_token_constant_time(provided_csrf, expected_csrf):
+                    await self._send_json_error(send, 403, "Invalid or missing CSRF token")
+                    return
+
+        # JSON Content-Type, size & depth caps for non-upload mutating requests
+        replay_receive = receive
+        if (not is_ws) and path.startswith("/api/") and method in ("POST", "PUT", "PATCH"):
+            ct = headers.get(b"content-type", b"").decode("latin-1").lower()
+            is_multipart = ct.startswith("multipart/form-data")
+            if not is_multipart and path != "/api/run":
+                cl_raw = headers.get(b"content-length", b"").decode("latin-1").strip()
+                if cl_raw.isdigit() and int(cl_raw) > _MAX_JSON_BYTES:
+                    await self._send_json_error(send, 413, "Payload too large")
+                    return
+
+                # Buffer body to enforce size, Content-Type, and JSON depth
+                chunks: list[bytes] = []
+                total = 0
+                while True:
+                    msg = await receive()
+                    if msg.get("type") == "http.request":
+                        chunk = msg.get("body", b"")
+                        total += len(chunk)
+                        if total > _MAX_JSON_BYTES:
+                            await self._send_json_error(send, 413, "Payload too large")
+                            return
+                        chunks.append(chunk)
+                        if not msg.get("more_body", False):
+                            break
+                    elif msg.get("type") == "http.disconnect":
+                        break
+
+                body_bytes = b"".join(chunks)
+                if body_bytes:
+                    if not ct.startswith("application/json"):
+                        await self._send_json_error(send, 415, "Unsupported Media Type; application/json required")
+                        return
+                    try:
+                        parsed = json.loads(body_bytes.decode("utf-8"))
+                    except Exception:
+                        await self._send_json_error(send, 400, "Malformed JSON payload")
+                        return
+                    if not _check_json_depth(parsed, _MAX_JSON_DEPTH):
+                        await self._send_json_error(send, 400, "JSON nesting depth exceeded")
+                        return
+
+                sent_body = False
+
+                async def _replay_receive() -> dict[str, Any]:
+                    nonlocal sent_body
+                    if not sent_body:
+                        sent_body = True
+                        return {"type": "http.request", "body": body_bytes, "more_body": False}
+                    return {"type": "http.disconnect"}
+
+                replay_receive = _replay_receive
+
+        async def _send_with_security_headers(message: dict[str, Any]) -> None:
+            if message.get("type") == "http.response.start":
+                raw_hdrs = list(message.get("headers", []))
+                # Strip any CORS / PNA headers if present
+                filtered = [
+                    (k, v)
+                    for k, v in raw_hdrs
+                    if not k.lower().startswith(b"access-control-allow-")
+                ]
+                existing_keys = {k.lower() for k, _ in filtered}
+                defaults = [
+                    (b"content-security-policy", _CSP_HEADER.encode("latin-1")),
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"no-referrer"),
+                ]
+                for k, v in defaults:
+                    if k not in existing_keys:
+                        filtered.append((k, v))
+                message = {**message, "headers": filtered}
+            await send(message)
+
+        await self.app(scope, replay_receive, _send_with_security_headers)
 
 
 app.add_middleware(SecurityHardeningMiddleware)
+
+
+@app.exception_handler(Exception)
+async def _global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Return opaque {error, request_id} without leaking raw exception details or paths."""
+    req_id = uuid.uuid4().hex[:12]
+    logger.exception("Unhandled error [%s] on %s %s", req_id, request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal server error", "request_id": req_id},
+    )
+
+
+class SessionBootstrapRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    otp: str
+
+
+@app.post("/api/session/bootstrap")
+async def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) -> JSONResponse:
+    """Exchange a one-time OTP for an HttpOnly SameSite=Strict session cookie and CSRF token."""
+    if not _consume_otp(req.otp):
+        return JSONResponse(status_code=403, content={"error": "Invalid or expired bootstrap OTP"})
+
+    session_id = secrets.token_urlsafe(32)
+    csrf_token = secrets.token_urlsafe(32)
+    with _AUTH_LOCK:
+        _SESSIONS[session_id] = csrf_token
+
+    resp = JSONResponse({"ok": True, "csrf_token": csrf_token})
+    resp.set_cookie(
+        key="clipper_session",
+        value=session_id,
+        httponly=True,
+        samesite="strict",
+        path="/",
+        secure=(request.url.scheme == "https"),
+    )
+    return resp
+
 
 from autoclipper.search.api import router as ask_router
 from autoclipper.trim.api import trim_router
@@ -95,9 +385,12 @@ app.include_router(ask_router)
 app.include_router(trim_router)
 app.include_router(scout_router)
 
-# Directory where the HTML template lives
+# Directory where the HTML template and static assets live
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
 _TEMPLATE_FILE = _TEMPLATE_DIR / "index.html"
+_STATIC_DIR = Path(__file__).parent / "static"
+_STATIC_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 # ---------------------------------------------------------------------------
 # Persistent SQLite Queue & In-Process Job Registry
@@ -613,15 +906,10 @@ async def health_check() -> JSONResponse:
 
 @app.get("/", response_class=HTMLResponse)
 async def index() -> HTMLResponse:
-    """Serve the main UI with session token injected for CSRF/Origin protection."""
+    """Serve the main UI without embedding session or CSRF tokens in HTML."""
     if not _TEMPLATE_FILE.is_file():
         raise HTTPException(500, "UI template not found")
-    async with aiofiles.open(_TEMPLATE_FILE, encoding="utf-8") as f:
-        html = await f.read()
-
-    token_meta = f'<meta name="session-token" content="{SESSION_TOKEN}">\n<script>window.SESSION_TOKEN = "{SESSION_TOKEN}";</script>\n</head>'
-    if "</head>" in html:
-        html = html.replace("</head>", token_meta, 1)
+    html = await asyncio.to_thread(_TEMPLATE_FILE.read_text, encoding="utf-8")
     return HTMLResponse(html)
 
 
@@ -656,10 +944,15 @@ async def api_run(
 
     if file and file.filename:
         # Save uploaded video file to work root
-        dest = upload_dir / file.filename
-        async with aiofiles.open(dest, "wb") as f_out:
-            while chunk := await file.read(1 << 20):  # 1 MB chunks
-                await f_out.write(chunk)
+        dest = safe_join(upload_dir, Path(file.filename).name)
+        def _write_upload() -> None:
+            with open(dest, "wb") as f_out:
+                while True:
+                    chunk = file.file.read(1 << 20)
+                    if not chunk:
+                        break
+                    f_out.write(chunk)
+        await asyncio.to_thread(_write_upload)
         local_path = dest
         effective_source = str(dest)
     else:
@@ -679,16 +972,26 @@ async def api_run(
     if target_upload and target_upload.filename:
         ext = Path(target_upload.filename).suffix.lower() or ".png"
         if ext in (".mp4", ".mov", ".webm", ".mkv", ".m4v"):
-            cta_dest = upload_dir / f"cta_video_{job_id}{ext}"
-            async with aiofiles.open(cta_dest, "wb") as f_out:
-                while chunk := await target_upload.read(1 << 20):
-                    await f_out.write(chunk)
+            cta_dest = safe_join(upload_dir, f"cta_video_{job_id}{ext}")
+            def _write_cta_vid() -> None:
+                with open(cta_dest, "wb") as f_out:
+                    while True:
+                        chunk = target_upload.file.read(1 << 20)
+                        if not chunk:
+                            break
+                        f_out.write(chunk)
+            await asyncio.to_thread(_write_cta_vid)
             cta_video_path = cta_dest
         else:
-            cta_dest = upload_dir / f"cta_{job_id}{ext}"
-            async with aiofiles.open(cta_dest, "wb") as f_out:
-                while chunk := await target_upload.read(1 << 20):
-                    await f_out.write(chunk)
+            cta_dest = safe_join(upload_dir, f"cta_{job_id}{ext}")
+            def _write_cta_img() -> None:
+                with open(cta_dest, "wb") as f_out:
+                    while True:
+                        chunk = target_upload.file.read(1 << 20)
+                        if not chunk:
+                            break
+                        f_out.write(chunk)
+            await asyncio.to_thread(_write_cta_img)
             cta_image_path = cta_dest
 
     # Run pipeline in a thread (not async — it uses blocking subprocess calls)
@@ -843,8 +1146,8 @@ async def api_meta(video_id: str) -> JSONResponse:
     p = cfg.resolved_output_dir / video_id / "upload_metadata.json"
     if not p.is_file():
         raise HTTPException(404, "metadata not ready")
-    async with aiofiles.open(p, encoding="utf-8") as f:
-        data = json.loads(await f.read())
+    raw = await asyncio.to_thread(p.read_text, encoding="utf-8")
+    data = json.loads(raw)
     return JSONResponse(data)
 
 
@@ -874,6 +1177,7 @@ async def api_search(q: str, video_id: str | None = None, top: int = 5) -> JSONR
 class TrimRequest(BaseModel):
     """Payload for surgical clip trim re-render."""
 
+    model_config = ConfigDict(extra="forbid")
     start: float
     end: float
 
@@ -921,16 +1225,18 @@ async def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONRespon
         })
     except Exception as exc:
         logger.exception("Clip trim failed for %s clip %d: %s", video_id, idx, exc)
-        raise HTTPException(500, f"Clip trim re-render failed: {exc}")
+        raise HTTPException(500, "Clip trim re-render failed")
 
 
 class CaptionWordItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     w: str
     s: float
     e: float
 
 
 class CaptionEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     words: list[CaptionWordItem]
 
 
@@ -1023,10 +1329,12 @@ async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
 
 
 class CaptionStyleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     style: str
 
 
 class ReframeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     video_id: str = ""
     idx: int = 0
     cx: float = 0.5
@@ -1186,7 +1494,7 @@ async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSON
         return JSONResponse(res)
     except Exception as exc:
         logger.exception("Manual reframe failed for %s clip %d: %s", video_id, idx, exc)
-        raise HTTPException(500, f"Manual reframe failed: {exc}")
+        raise HTTPException(500, "Manual reframe failed")
 
 
 @app.post("/api/reframe")
@@ -1200,7 +1508,7 @@ async def api_reframe(req: ReframeRequest) -> JSONResponse:
         return JSONResponse(res)
     except Exception as exc:
         logger.exception("Manual reframe failed for %s clip %d: %s", video_id, req.idx, exc)
-        raise HTTPException(500, f"Manual reframe failed: {exc}")
+        raise HTTPException(500, "Manual reframe failed")
 
 
 @app.post("/api/clip/{video_id}/{idx}/reframe/reset")
@@ -1238,6 +1546,7 @@ async def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
 
 
 class PanelSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     src: tuple[float, float, float, float]
     dst: tuple[float, float, float, float]
     fit: str = "contain"
@@ -1245,6 +1554,7 @@ class PanelSpec(BaseModel):
 
 
 class FramingRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     canvas: tuple[int, int] = (1080, 1920)
     backdrop: dict[str, Any] = {"type": "blur", "brightness": -0.06}
     panels: list[PanelSpec]
@@ -1497,7 +1807,7 @@ async def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) ->
         raise
     except Exception as exc:
         logger.exception("Panel framing update failed for %s clip %d: %s", video_id, idx, exc)
-        raise HTTPException(500, f"Panel framing failed: {exc}")
+        raise HTTPException(500, "Panel framing failed")
 
 
 @app.post("/api/clips/{video_id}/{idx}/rerender")
@@ -1538,6 +1848,7 @@ async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
 
 
 class OverlayPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     id: str = "b1"
     type: str = "banner"
     text: str = ""
@@ -1619,6 +1930,7 @@ async def api_preset_get(name: str) -> JSONResponse:
 
 
 class PresetImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     preset_data: dict[str, Any]
 
 
@@ -1635,7 +1947,7 @@ async def api_preset_import(req: PresetImportRequest) -> JSONResponse:
         return JSONResponse({"ok": True, "preset": preset.model_dump()})
     except Exception as exc:
         logger.exception("Failed importing preset: %s", exc)
-        raise HTTPException(400, f"Invalid preset payload: {exc}")
+        raise HTTPException(400, "Invalid preset payload")
 
 
 @app.post("/api/clip/{video_id}/{idx}/style")
@@ -1660,10 +1972,11 @@ async def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> J
         })
     except Exception as exc:
         logger.exception("Caption style re-render failed for %s clip %d: %s", video_id, idx, exc)
-        raise HTTPException(500, f"Caption style switch failed: {exc}")
+        raise HTTPException(500, "Caption style switch failed")
 
 
 class ManualClipRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     source: str
     start: float
     end: float
@@ -1807,7 +2120,7 @@ async def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
         })
     except Exception as exc:
         logger.exception("Manual clip execution failed: %s", exc)
-        raise HTTPException(500, f"Manual clipping failed: {exc}")
+        raise HTTPException(500, "Manual clipping failed")
 
 
 @app.post("/api/cancel/{job_id}")
