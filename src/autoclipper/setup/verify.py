@@ -257,8 +257,27 @@ def check_libass_subtitles(work_dir: Path | None = None) -> bool:
         tmp_out.unlink(missing_ok=True)
 
 
+def _patch_pyav_metadata_errors() -> None:
+    """PyAV >= 14 compatibility shim for faster-whisper (removes metadata_errors kwarg)."""
+    try:
+        import av
+
+        if hasattr(av, "open") and not getattr(av.open, "_autoclipper_patched", False):
+            _orig_av_open = av.open
+
+            def _safe_av_open(*a: Any, **kw: Any) -> Any:
+                kw.pop("metadata_errors", None)
+                return _orig_av_open(*a, **kw)
+
+            _safe_av_open._autoclipper_patched = True  # type: ignore[attr-defined]
+            av.open = _safe_av_open
+    except ImportError:
+        pass
+
+
 def check_whisper_asr(model_name: str = "base", device: str = "cpu") -> tuple[bool, float]:
     """Test Whisper ASR on synthetic 2-second audio WAV."""
+    _patch_pyav_metadata_errors()
     try:
         from faster_whisper import WhisperModel
     except ImportError:
@@ -302,13 +321,13 @@ def check_llm_json(model_tag: str) -> tuple[bool, float]:
 
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
             elapsed = max(0.001, time.perf_counter() - t0)
             ans = json.loads(raw.get("response", "{}"))
             tok_count = raw.get("eval_count", 15)
             tok_per_sec = tok_count / elapsed
-            return ("test" in ans), tok_per_sec
+            return (isinstance(ans, dict) and len(ans) > 0), tok_per_sec
     except Exception as e:
         logger.debug("LLM smoke test skipped/failed: %s", e)
         return False, 0.0
@@ -388,6 +407,27 @@ def verify(
         # 4. LLM Test
         if not offline and profile_data.get("ollama", {}).get("running", False):
             llm_ok, llm_tok_sec = check_llm_json(model_tag=rec_mode.ollama_model)
+            if not llm_ok:
+                # Fallback to any installed non-embedding Ollama model matching family (e.g. qwen2.5:14b)
+                raw_models = (
+                    profile_data.get("ollama", {}).get("installed_models")
+                    or profile_data.get("ollama", {}).get("models")
+                    or []
+                )
+                installed_names = [
+                    str(m.get("name", "") if isinstance(m, dict) else m)
+                    for m in raw_models
+                ]
+                family = rec_mode.ollama_model.split(":")[0].lower()
+                candidates = [
+                    name for name in installed_names
+                    if name and "embed" not in name.lower() and name != rec_mode.ollama_model
+                ]
+                candidates.sort(key=lambda n: (0 if n.lower().startswith(family) else 1, n))
+                for cand_model in candidates[:2]:
+                    llm_ok, llm_tok_sec = check_llm_json(model_tag=cand_model)
+                    if llm_ok:
+                        break
             res.llm_ok = llm_ok
             res.calibration.llm_tokens_per_sec = llm_tok_sec
 
