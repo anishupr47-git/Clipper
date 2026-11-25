@@ -234,7 +234,7 @@ def _run_pipeline(
 
         # -- Step 0: sweep
         if _is_cancelled(job_id): return
-        _job_log(job_id, "Sweep: checking disk headroom...")
+        _job_log(job_id, "Warming up studio...")
         try:
             _QUEUE.record_stage_start(job_id, "sweep", "")
         except Exception:
@@ -252,7 +252,7 @@ def _run_pipeline(
 
         # -- Step 1: ingest
         if _is_cancelled(job_id): return
-        _job_log(job_id, f"Ingest: loading source {'(local file)' if local_path else source}...")
+        _job_log(job_id, "Fetching media...")
         effective_source = str(local_path) if local_path else source
         ing_hash = compute_stage_input_hash("ingest", {"source": effective_source, "channel": channel_id})
         try:
@@ -271,7 +271,7 @@ def _run_pipeline(
 
         # -- Step 2: heatmap
         if _is_cancelled(job_id): return
-        _job_log(job_id, "Heatmap: loading engagement signal...")
+        _job_log(job_id, "Sensing the room...")
         heatmap_peaks = peaks(ingested.heatmap, duration=ingested.duration) if ingested.heatmap else None
 
         # -- Step 3: transcribe / subtitles
@@ -287,7 +287,7 @@ def _run_pipeline(
         words_file = work_dir / "transcribe.json"
         if ingested.subtitles:
             words = ingested.subtitles
-            _job_log(job_id, f"Subtitles: loaded {len(words)} timed tokens directly from YouTube (0s Whisper time)...")
+            _job_log(job_id, "Reading the script...")
             try:
                 import json
                 words_data = [{"w": w.w, "s": w.s, "e": w.e} for w in words]
@@ -296,11 +296,11 @@ def _run_pipeline(
             except Exception:
                 pass
         elif words_file.is_file() and words_file.stat().st_size > 0:
-            _job_log(job_id, "Transcribe: using cached transcription transcript...")
+            _job_log(job_id, "Reading the script...")
             from autoclipper.editor import load_transcribed_words
             words = load_transcribed_words(work_dir)
         else:
-            _job_log(job_id, "Transcribe: running Faster-Whisper (GPU)...")
+            _job_log(job_id, "Listening closely...")
             words = transcribe(ingested.source_path, work_dir, cfg)
         try:
             _QUEUE.record_stage_complete(job_id, "transcribe", output_hash=str(words_file))
@@ -314,16 +314,16 @@ def _run_pipeline(
         if heatmap_peaks and ingested.duration > 300.0:
             from autoclipper.heatmap import slice_words_around_peaks
             words_for_llm = slice_words_around_peaks(words, heatmap_peaks)
-            _job_log(job_id, f"Index: pruned {len(words)} words down to {len(words_for_llm)} around engagement peaks...")
+            _job_log(job_id, "Distilling key moments...")
         else:
             words_for_llm = words
 
-        _job_log(job_id, "Index: segmenting sentences...")
+        _job_log(job_id, "Composing story beats...")
         sentences = build_sentences(words_for_llm)
 
         # -- Step 5: LLM moment selection + fusion + rerank
         if _is_cancelled(job_id): return
-        _job_log(job_id, f"LLM: extracting moments via {cfg.model}...")
+        _job_log(job_id, "Cooking up highlights...")
         llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
         try:
             candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks, words=words)
@@ -333,13 +333,13 @@ def _run_pipeline(
             selected = rerank(enriched, llm, top_n=top_n)
             if _is_cancelled(job_id): return
             if not selected and sentences:
-                _job_log(job_id, "Candidate selection: no moments met strict threshold; applying relative top-K fallback...")
+                _job_log(job_id, "Refining the best takes...")
                 fallback_cands = build_heuristic_candidate_fallback(sentences, cfg, words=words, min_clips=top_n)
                 selected = fallback_cands[:top_n]
             clip_metas = [make_meta(c, llm) for c in selected]
         finally:
             llm.unload()
-            _job_log(job_id, "LLM: VRAM unloaded.")
+            _job_log(job_id, "Clearing the stage...")
 
         if not selected:
             _job_error(job_id, "No candidate moments met retention criteria.")
@@ -352,7 +352,7 @@ def _run_pipeline(
         for idx, cand in enumerate(selected):
             if _is_cancelled(job_id): return
             try:
-                _job_log(job_id, f"Render: clip {idx + 1}/{len(selected)} ({cand.start:.1f}s–{cand.end:.1f}s)...")
+                _job_log(job_id, f"Crafting clip {idx + 1} of {len(selected)}...")
                 cut_file = cut_segment(
                     ingested.source_path,
                     work_dir,
@@ -540,14 +540,14 @@ def _run_pipeline(
                 ))
             except Exception as clip_err:
                 logger.exception("Failed to render clip %d: %s", idx + 1, clip_err)
-                _job_log(job_id, f"Warning: Clip {idx + 1} skipped due to render issue: {clip_err}")
+                _job_log(job_id, f"Skipping clip {idx + 1} due to a render hiccup.")
 
         if not final_clips:
             _job_error(job_id, "All candidate clips failed to render.")
             return
 
         # -- Step 9: package
-        _job_log(job_id, "Package: writing output directory...")
+        _job_log(job_id, "Packaging deliverables...")
         try:
             _QUEUE.record_stage_start(job_id, "package", "")
         except Exception:
@@ -593,7 +593,7 @@ def _run_pipeline(
                 "job_id": job_id,
             })
 
-        _job_log(job_id, f"Done. {len(final_clips)} clips ready in {out_dir}")
+        _job_log(job_id, f"Done. {len(final_clips)} clips ready.")
         _job_done(job_id, clips_payload, video_id)
 
     except Exception as exc:

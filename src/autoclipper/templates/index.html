@@ -1769,7 +1769,7 @@ async function startPipeline() {
   }
 
   currentJobId = data.job_id;
-  appendLog(`Job ${currentJobId} started...`);
+  appendLog('Starting session...');
   pollTimer = setInterval(() => poll(currentJobId), 2000);
 }
 
@@ -1941,14 +1941,39 @@ async function runGuidedSetup() {
   }
 }
 
+function formatSmokeReport(v) {
+  if (!v || typeof v !== 'object') return 'Verification: No response';
+  const cal = v.calibration || {};
+  const encName = v.encoder_name || 'Video Encoder';
+  const encResp = v.encoder_ok
+    ? `PASS (${cal.encoder_fps ? cal.encoder_fps + ' fps' : 'OK'}${v.encoder_fallback_used ? ', CPU fallback' : ''})`
+    : 'FAIL';
+  const lines = [
+    `Overall Status: ${v.overall_ok ? 'PASS (Ready)' : 'NEEDS ATTENTION'}`,
+    `Video Encoder (${encName}): ${encResp}`,
+    `Subtitles (libass): ${v.libass_ok ? 'PASS' : 'FAIL'}`,
+    `Speech Engine: ${v.whisper_ok ? `PASS (${cal.asr_speedup ? cal.asr_speedup + 'x realtime' : 'OK'})` : 'FAIL'}`,
+    `AI Reasoning: ${v.llm_ok ? `PASS (${cal.llm_tokens_per_sec ? cal.llm_tokens_per_sec + ' tok/s' : 'OK'})` : 'UNAVAILABLE (Start Ollama or pull model)'}`,
+    `Face Tracking: ${v.face_ok ? `PASS (${cal.face_detect_fps ? cal.face_detect_fps + ' fps' : 'OK'})` : 'FAIL'}`,
+  ];
+  if (Array.isArray(v.warnings) && v.warnings.length > 0) {
+    lines.push(`Warnings: ${v.warnings.join('; ')}`);
+  }
+  if (Array.isArray(v.errors) && v.errors.length > 0) {
+    lines.push(`Errors: ${v.errors.join('; ')}`);
+  }
+  return lines.join('\n');
+}
+
 async function runSmokeVerification() {
   const logEl = document.getElementById('setup-log');
   logEl.style.display = 'block';
+  logEl.style.whiteSpace = 'pre-wrap';
   logEl.textContent = 'Running smoke tests (≤ 30s)...';
   try {
     const res = await fetch(`/api/setup/verify?mode=${currentSetupMode}`, { method: 'POST' });
     const data = await res.json();
-    logEl.textContent = JSON.stringify(data.verification, null, 2);
+    logEl.textContent = formatSmokeReport(data.verification);
     await loadSetupReview();
   } catch(e) {
     logEl.textContent = 'Verification error: ' + e;
