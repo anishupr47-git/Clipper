@@ -87,7 +87,7 @@ def test_compute_scene_change_density(tmp_path: Path):
         "-c:v", "libx264", "-preset", "ultrafast",
         str(test_video),
     ]
-    proc = subprocess.run(gen_cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(gen_cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         pytest.skip(f"FFmpeg unable to generate scene cut clip: {proc.stderr}")
 

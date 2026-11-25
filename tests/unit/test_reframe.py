@@ -84,7 +84,11 @@ def test_reframe_and_rerender_clip(tmp_path: Path):
 
 
 def test_webapp_reframe_endpoints(tmp_path: Path):
-    client = TestClient(webapp)
+    from autoclipper.webapp import issue_bootstrap_otp as _issue_otp
+    client = TestClient(webapp, base_url="http://127.0.0.1:8000")
+    _boot = client.post("/api/session/bootstrap", json={"otp": _issue_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(_boot.cookies)
+    client.headers.update({"X-CSRF-Token": _boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
     video_id = "test_api_reframe"
     cfg = Config(work_dir=tmp_path / "work", output_dir=tmp_path / "output")
     work_dir = cfg.resolved_work_dir / video_id

@@ -92,14 +92,12 @@ def test_download_with_checksum(tmp_path: Path):
     import hashlib
     expected_sha = hashlib.sha256(test_content).hexdigest()
 
-    mock_resp = MagicMock()
-    mock_resp.headers = {"Content-Length": str(len(test_content))}
-    mock_resp.read.side_effect = [test_content, b""]
-    mock_resp.__enter__.return_value = mock_resp
-
     executor = SetupExecutor(auto_yes=True)
 
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch(
+        "autoclipper.security.http_client.http_client.request",
+        return_value=(200, {"Content-Length": str(len(test_content))}, test_content),
+    ):
         success = executor.download_file(
             url="https://raw.githubusercontent.com/fake.onnx",
             dest_path=dest,
@@ -116,19 +114,17 @@ def test_download_checksum_mismatch(tmp_path: Path):
     dest = tmp_path / "model.onnx"
     test_content = b"fake model content"
 
-    mock_resp = MagicMock()
-    mock_resp.headers = {"Content-Length": str(len(test_content))}
-    mock_resp.read.side_effect = [test_content, b""]
-    mock_resp.__enter__.return_value = mock_resp
-
     executor = SetupExecutor(auto_yes=True)
 
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch(
+        "autoclipper.security.http_client.http_client.request",
+        return_value=(200, {"Content-Length": str(len(test_content))}, test_content),
+    ):
         with pytest.raises(ValueError, match="checksum mismatch"):
             executor.download_file(
                 url="https://raw.githubusercontent.com/fake.onnx",
                 dest_path=dest,
-                expected_sha256="wrong_hash_12345",
+                expected_sha256="0" * 64,
             )
         assert not dest.exists()
         assert not dest.with_suffix(dest.suffix + ".part").exists()

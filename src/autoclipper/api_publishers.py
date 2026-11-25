@@ -196,7 +196,7 @@ class OneShotOAuthCallbackServer:
         outer = self
 
         class _Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 parsed = urllib.parse.urlparse(self.path)
                 qs = urllib.parse.parse_qs(parsed.query)
                 outer.received_code = (qs.get("code") or [None])[0]
@@ -207,7 +207,7 @@ class OneShotOAuthCallbackServer:
                 self.wfile.write(b"Authorization received. You may close this tab.")
                 outer._done.set()
 
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: Any) -> None:
                 return
 
         self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
@@ -380,6 +380,29 @@ def revoke_and_delete_account_tokens(
 # ==============================================================================
 
 
+def _validate_publish_target(
+    platform: Platform,
+    clip_path: Path | str,
+    account_id: str,
+) -> tuple[Path | None, PublishResult | None]:
+    """Validate explicit account_id and clip file existence for all platform publishers."""
+    if not account_id or not account_id.strip():
+        return None, PublishResult(
+            platform=platform,
+            success=False,
+            status_code=400,
+            error="Missing explicit account_id",
+        )
+    file_path = Path(clip_path).resolve()
+    if not file_path.is_file():
+        return None, PublishResult(
+            platform=platform,
+            success=False,
+            error=f"Video file not found: {file_path}",
+        )
+    return file_path, None
+
+
 class YouTubePublisher:
     """Official YouTube Data API v3 publisher for YouTube Shorts."""
 
@@ -398,21 +421,10 @@ class YouTubePublisher:
         dry_run: bool = False,
         visibility: str = "private",
     ) -> PublishResult:
-        if not account_id or not account_id.strip():
-            return PublishResult(
-                platform=Platform.YOUTUBE_SHORTS,
-                success=False,
-                status_code=400,
-                error="Missing explicit account_id",
-            )
-
-        file_path = Path(clip_path).resolve()
-        if not file_path.is_file():
-            return PublishResult(
-                platform=Platform.YOUTUBE_SHORTS,
-                success=False,
-                error=f"Video file not found: {file_path}",
-            )
+        file_path, err = _validate_publish_target(Platform.YOUTUBE_SHORTS, clip_path, account_id)
+        if err is not None:
+            return err
+        assert file_path is not None
 
         fmt = format_platform_metadata(meta, Platform.YOUTUBE_SHORTS)
         privacy_status = "public" if visibility == "public" else "private"
@@ -545,21 +557,10 @@ class TikTokPublisher:
         dry_run: bool = False,
         visibility: str = "private",
     ) -> PublishResult:
-        if not account_id or not account_id.strip():
-            return PublishResult(
-                platform=Platform.TIKTOK,
-                success=False,
-                status_code=400,
-                error="Missing explicit account_id",
-            )
-
-        file_path = Path(clip_path).resolve()
-        if not file_path.is_file():
-            return PublishResult(
-                platform=Platform.TIKTOK,
-                success=False,
-                error=f"Video file not found: {file_path}",
-            )
+        file_path, err = _validate_publish_target(Platform.TIKTOK, clip_path, account_id)
+        if err is not None:
+            return err
+        assert file_path is not None
 
         fmt = format_platform_metadata(meta, Platform.TIKTOK)
         privacy_level = "PUBLIC_TO_EVERYONE" if visibility == "public" else "SELF_ONLY"
@@ -697,21 +698,10 @@ class InstagramReelsPublisher:
         dry_run: bool = False,
         visibility: str = "private",
     ) -> PublishResult:
-        if not account_id or not account_id.strip():
-            return PublishResult(
-                platform=Platform.INSTAGRAM_REELS,
-                success=False,
-                status_code=400,
-                error="Missing explicit account_id",
-            )
-
-        file_path = Path(clip_path).resolve()
-        if not file_path.is_file():
-            return PublishResult(
-                platform=Platform.INSTAGRAM_REELS,
-                success=False,
-                error=f"Video file not found: {file_path}",
-            )
+        file_path, err = _validate_publish_target(Platform.INSTAGRAM_REELS, clip_path, account_id)
+        if err is not None:
+            return err
+        assert file_path is not None
 
         fmt = format_platform_metadata(meta, Platform.INSTAGRAM_REELS)
         published_flag = visibility == "public"
@@ -864,21 +854,10 @@ class XPublisher:
         dry_run: bool = False,
         visibility: str = "private",
     ) -> PublishResult:
-        if not account_id or not account_id.strip():
-            return PublishResult(
-                platform=Platform.X,
-                success=False,
-                status_code=400,
-                error="Missing explicit account_id",
-            )
-
-        file_path = Path(clip_path).resolve()
-        if not file_path.is_file():
-            return PublishResult(
-                platform=Platform.X,
-                success=False,
-                error=f"Video file not found: {file_path}",
-            )
+        file_path, err = _validate_publish_target(Platform.X, clip_path, account_id)
+        if err is not None:
+            return err
+        assert file_path is not None
 
         fmt = format_platform_metadata(meta, Platform.X)
 

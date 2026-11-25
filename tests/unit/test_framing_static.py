@@ -99,7 +99,7 @@ def test_golden_frame_edge_preservation(tmp_path: Path):
         "-frames:v", "1",
         str(out_img),
     ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    res = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     assert res.returncode == 0, f"FFmpeg failed: {res.stderr}"
     assert out_img.is_file()
 

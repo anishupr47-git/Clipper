@@ -245,19 +245,17 @@ def run(
     is_windows = sys.platform == "win32"
     safe_env = build_safe_env(extra_env)
 
-    popen_kwargs: dict[str, object] = {
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.PIPE,
-        "text": text,
-        "cwd": cwd,
-        "env": safe_env,
-        "start_new_session": not is_windows,
-    }
-    if text:
-        popen_kwargs["errors"] = "replace"
-
-    proc = subprocess.Popen(exec_cmd, **popen_kwargs)  # type: ignore[arg-type]
+    proc = subprocess.Popen(
+        exec_cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=text,
+        errors="replace" if text else None,
+        cwd=cwd,
+        env=safe_env,
+        start_new_session=not is_windows,
+    )
     job_handle = _attach_win32_job_object(proc.pid)
 
     try:

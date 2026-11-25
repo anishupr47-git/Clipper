@@ -154,7 +154,11 @@ def test_crashed_process_recovery_and_resume(tmp_path: Path):
 
 
 def test_webapp_job_queue_and_resume_endpoints(tmp_path: Path):
-    client = TestClient(app)
+    from autoclipper.webapp import issue_bootstrap_otp as _issue_otp
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
+    _boot = client.post("/api/session/bootstrap", json={"otp": _issue_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(_boot.cookies)
+    client.headers.update({"X-CSRF-Token": _boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
 
     # Test /api/jobs list endpoint
     resp = client.get("/api/jobs")

@@ -269,7 +269,7 @@ def _patch_pyav_metadata_errors() -> None:
                 kw.pop("metadata_errors", None)
                 return _orig_av_open(*a, **kw)
 
-            _safe_av_open._autoclipper_patched = True  # type: ignore[attr-defined]
+            setattr(_safe_av_open, "_autoclipper_patched", True)
             av.open = _safe_av_open
     except ImportError:
         pass

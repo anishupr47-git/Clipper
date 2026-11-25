@@ -190,7 +190,11 @@ def test_cli_instruct_command():
 
 
 def test_webapp_command_parse_endpoint():
-    client = TestClient(web_app)
+    from autoclipper.webapp import issue_bootstrap_otp as _issue_otp
+    client = TestClient(web_app, base_url="http://127.0.0.1:8000")
+    _boot = client.post("/api/session/bootstrap", json={"otp": _issue_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(_boot.cookies)
+    client.headers.update({"X-CSRF-Token": _boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
     resp = client.post("/api/commands/parse", json={"prompt": "convert to 9:16 vertical with top 5 clips"})
     assert resp.status_code == 200
     data = resp.json()

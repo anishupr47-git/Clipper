@@ -136,15 +136,15 @@ def test_pull_ollama_model_disk_check_and_skip(tmp_path: Path):
         mock_check.assert_called_once()
         mock_sub.assert_not_called()
 
-    # When model is missing, verify ensure_free is called and subprocess.run is executed
+    # When model is missing, verify ensure_free is called and safe_run is executed
     with patch("autoclipper.setup.wizard.check_existing_ollama_model", return_value=False), \
-         patch("shutil.which", return_value="ollama.exe"), \
+         patch("autoclipper.security.proc.resolve_binary", return_value="ollama.exe"), \
          patch("autoclipper.setup.wizard.ensure_free") as mock_ensure, \
-         patch("subprocess.run", return_value=MagicMock(returncode=0)) as mock_sub:
+         patch("autoclipper.security.proc.run", return_value=MagicMock(returncode=0)) as mock_sub:
         res = pull_ollama_model("qwen2.5:7b", required_disk_gb=4.7, target_drive=tmp_path)
         assert res is True
         mock_ensure.assert_called_once()
-        mock_sub.assert_called_once_with(["ollama", "pull", "qwen2.5:7b"], check=True, timeout=1800)
+        mock_sub.assert_called_once_with(["ollama.exe", "pull", "qwen2.5:7b"], timeout=1800)
 
 
 def test_pre_download_whisper_caching(tmp_path: Path):

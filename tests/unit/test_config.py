@@ -16,7 +16,7 @@ def test_default_config():
     assert cfg.top_n == 3
     assert cfg.whisper_model == "large-v3-turbo"
     assert cfg.min_free_gb == 15.0
-    assert cfg.keep_source is True
+    assert cfg.keep_source is False
     assert cfg.fps == 30.0
     assert cfg.PROMPT_VERSION == "v1"
     assert cfg.SCHEMA_VERSION == "1"

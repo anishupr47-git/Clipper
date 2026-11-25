@@ -114,7 +114,11 @@ def test_cli_clip_manual(sample_words, tmp_path: Path):
 
 
 def test_webapp_subtitles_endpoint(tmp_path: Path):
-    client = TestClient(webapp)
+    from autoclipper.webapp import issue_bootstrap_otp as _issue_otp
+    client = TestClient(webapp, base_url="http://127.0.0.1:8000")
+    _boot = client.post("/api/session/bootstrap", json={"otp": _issue_otp()}, headers={"Sec-Fetch-Site": "same-origin"})
+    client.cookies.update(_boot.cookies)
+    client.headers.update({"X-CSRF-Token": _boot.json()["csrf_token"], "Sec-Fetch-Site": "same-origin"})
     video_id = "test_vid_subs"
     out_dir = tmp_path / "output" / video_id
     out_dir.mkdir(parents=True, exist_ok=True)

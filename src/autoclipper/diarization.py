@@ -66,10 +66,12 @@ class DiarizationResult:
 
 def check_neural_prerequisites(hf_token: str | None = None) -> tuple[bool, str]:
     """Check if neural diarization (pyannote.audio) and required tokens are present."""
+    import importlib
+
     token = hf_token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
 
     try:
-        import pyannote.audio  # noqa: F401
+        importlib.import_module("pyannote.audio")
     except ImportError:
         return (
             False,
