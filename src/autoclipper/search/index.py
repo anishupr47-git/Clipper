@@ -182,8 +182,8 @@ def load_search_index(index_dir: Path | str) -> SearchIndex:
                 )
             )
 
-    # Invariant: Load into RAM directly
-    vectors = np.load(vectors_path)
+    # Invariant: Load into RAM directly (allow_pickle=False prevents RCE on untrusted .npy)
+    vectors = np.load(vectors_path, allow_pickle=False)
     if vectors.shape[0] != len(passages):
         raise ValueError(
             f"Passage count ({len(passages)}) does not match vector count ({vectors.shape[0]})"
@@ -193,7 +193,7 @@ def load_search_index(index_dir: Path | str) -> SearchIndex:
 
     energy: np.ndarray | None = None
     if energy_path.is_file():
-        energy = np.load(energy_path)
+        energy = np.load(energy_path, allow_pickle=False)
 
     return SearchIndex(
         index_dir=idx_path,

@@ -102,7 +102,8 @@ class TwitchScout:
             return self._mock_streams()
 
         import json
-        import urllib.request
+
+        from autoclipper.security.http_client import http_client
 
         url = f"https://api.twitch.tv/helix/streams?first={min(100, limit)}"
         if game_id:
@@ -112,10 +113,11 @@ class TwitchScout:
             "Client-ID": self.client_id,
             "Authorization": f"Bearer {self.bearer_token}",
         }
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10.0) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            return data.get("data", [])
+        status, _, body = http_client.request("GET", url, headers=headers, timeout_s=10.0, max_redirects=0)
+        if status >= 400:
+            raise RuntimeError(f"Twitch API returned HTTP {status}")
+        data = json.loads(body.decode("utf-8"))
+        return data.get("data", [])
 
     def fetch_vod_clips(
         self,
@@ -127,17 +129,19 @@ class TwitchScout:
             return self._mock_clips(broadcaster_id)
 
         import json
-        import urllib.request
+
+        from autoclipper.security.http_client import http_client
 
         url = f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}&first={min(100, limit)}"
         headers = {
             "Client-ID": self.client_id,
             "Authorization": f"Bearer {self.bearer_token}",
         }
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=10.0) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            return data.get("data", [])
+        status, _, body = http_client.request("GET", url, headers=headers, timeout_s=10.0, max_redirects=0)
+        if status >= 400:
+            raise RuntimeError(f"Twitch API returned HTTP {status}")
+        data = json.loads(body.decode("utf-8"))
+        return data.get("data", [])
 
     def extract_offsets_from_clips(self, clips: Sequence[dict[str, Any]]) -> tuple[int, ...]:
         """Extracts valid vod_offset integers from clip metadata."""

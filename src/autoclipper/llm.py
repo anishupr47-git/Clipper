@@ -10,9 +10,9 @@ import logging
 import re
 from typing import Any
 
-import httpx
-
 from autoclipper.housekeeping import wait_vram_below
+from autoclipper.security.http_client import IntegrityError, http_client, validate_ollama_url
+from autoclipper.security.secrets_store import verify_token_constant_time
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +26,37 @@ class OllamaLLM:
         base_url: str = "http://127.0.0.1:11434",
         num_ctx: int = 8192,
         timeout_s: float = 300.0,
+        *,
+        host: str | None = None,
+        allow_remote_https: bool = False,
+        expected_digest: str | None = None,
     ) -> None:
         self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.allow_remote_https = allow_remote_https
+        self.base_url = validate_ollama_url(host or base_url, allow_remote_https=allow_remote_https)
         self.num_ctx = num_ctx
         self.timeout_s = timeout_s
+        self.expected_digest = expected_digest.strip().lower() if expected_digest else None
+
+    def verify_model_digest(self) -> None:
+        """Verify pinned Ollama model digest when configured (M3, fail closed on mismatch)."""
+        if not self.expected_digest:
+            return
+        status, _, body = http_client.request_local_ollama(
+            "GET",
+            f"{self.base_url}/api/tags",
+            timeout_s=10.0,
+            allow_remote_https=self.allow_remote_https,
+        )
+        if status >= 400:
+            raise IntegrityError(f"Failed to query Ollama tags for digest verification (HTTP {status})")
+        models = json.loads(body.decode("utf-8")).get("models", [])
+        match = next((m for m in models if m.get("name") == self.model), None)
+        actual = str((match or {}).get("digest", "")).strip().lower()
+        if not actual or not verify_token_constant_time(actual, self.expected_digest):
+            raise IntegrityError(
+                f"Ollama model digest mismatch for {self.model!r}: expected {self.expected_digest}, got {actual!r}"
+            )
 
     def generate(
         self,
@@ -40,10 +66,12 @@ class OllamaLLM:
         temperature: float = 0.2,
     ) -> str:
         """Call Ollama /api/generate with optional schema and system prompt."""
+        self.verify_model_digest()
         payload: dict[str, Any] = {
             "model": self.model,
             "prompt": prompt,
             "stream": False,
+            "tools": [],
             "options": {
                 "temperature": temperature,
                 "num_ctx": self.num_ctx,
@@ -54,11 +82,17 @@ class OllamaLLM:
         if schema:
             payload["format"] = schema
 
-        with httpx.Client(timeout=self.timeout_s) as client:
-            resp = client.post(f"{self.base_url}/api/generate", json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            return str(data.get("response", ""))
+        status, _, body = http_client.request_local_ollama(
+            "POST",
+            f"{self.base_url}/api/generate",
+            json_body=payload,
+            timeout_s=self.timeout_s,
+            allow_remote_https=self.allow_remote_https,
+        )
+        if status >= 400:
+            raise RuntimeError(f"Ollama /api/generate returned HTTP {status}")
+        data = json.loads(body.decode("utf-8"))
+        return str(data.get("response", ""))
 
     def generate_json(
         self,
@@ -92,10 +126,16 @@ class OllamaLLM:
         payload = {
             "model": self.model,
             "keep_alive": 0,
+            "tools": [],
         }
         try:
-            with httpx.Client(timeout=10.0) as client:
-                client.post(f"{self.base_url}/api/generate", json=payload)
+            http_client.request_local_ollama(
+                "POST",
+                f"{self.base_url}/api/generate",
+                json_body=payload,
+                timeout_s=10.0,
+                allow_remote_https=self.allow_remote_https,
+            )
         except Exception as exc:
             logger.debug("Ollama unload call encountered error: %s", exc)
 
@@ -109,12 +149,18 @@ class OllamaLLM:
             "prompt": "hi",
             "stream": False,
             "keep_alive": "5m",
+            "tools": [],
             "options": {
                 "num_ctx": self.num_ctx,
             },
         }
         try:
-            with httpx.Client(timeout=10.0) as client:
-                client.post(f"{self.base_url}/api/generate", json=payload)
+            http_client.request_local_ollama(
+                "POST",
+                f"{self.base_url}/api/generate",
+                json_body=payload,
+                timeout_s=10.0,
+                allow_remote_https=self.allow_remote_https,
+            )
         except Exception as exc:
             logger.debug("Ollama warmup call encountered error: %s", exc)

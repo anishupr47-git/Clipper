@@ -19,13 +19,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from autoclipper.models import Meta
 from autoclipper.publisher import (
     Platform,
     format_platform_metadata,
     get_platform_enum,
+)
+from autoclipper.security.http_client import (
+    PUBLISHING_API_HOSTS,
+    http_client,
+    verify_outbound_target,
 )
 
 logger = logging.getLogger(__name__)
@@ -255,52 +258,72 @@ class YouTubePublisher:
                 },
             }
 
-            with httpx.Client(timeout=60.0) as client:
-                init_res = client.post(init_url, headers=headers, json=body)
-                if init_res.status_code != 200:
-                    return PublishResult(
-                        platform=Platform.YOUTUBE_SHORTS,
-                        success=False,
-                        status_code=init_res.status_code,
-                        error=f"YouTube init upload failed: {init_res.text}",
-                    )
+            init_status, init_headers, init_body = http_client.request(
+                "POST",
+                init_url,
+                headers=headers,
+                json_body=body,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if init_status != 200:
+                return PublishResult(
+                    platform=Platform.YOUTUBE_SHORTS,
+                    success=False,
+                    status_code=init_status,
+                    error=f"YouTube init upload failed: {init_body.decode('utf-8', errors='replace')}",
+                )
 
-                upload_url = init_res.headers.get("Location")
-                if not upload_url:
-                    return PublishResult(
-                        platform=Platform.YOUTUBE_SHORTS,
-                        success=False,
-                        error="YouTube did not return a resumable upload Location header",
-                    )
+            upload_url = next(
+                (v for k, v in init_headers.items() if k.lower() == "location"),
+                None,
+            )
+            if not upload_url:
+                return PublishResult(
+                    platform=Platform.YOUTUBE_SHORTS,
+                    success=False,
+                    error="YouTube did not return a resumable upload Location header",
+                )
 
-                # 2. Upload video payload
-                with open(file_path, "rb") as video_f:
-                    video_data = video_f.read()
+            verify_outbound_target(upload_url, extra_allowed_hosts=PUBLISHING_API_HOSTS)
 
-                upload_headers = {
-                    "Content-Type": "video/mp4",
-                    "Content-Length": str(len(video_data)),
-                }
-                upload_res = client.put(upload_url, headers=upload_headers, content=video_data)
+            # 2. Upload video payload
+            with open(file_path, "rb") as video_f:
+                video_data = video_f.read()
 
-                if upload_res.status_code in (200, 201):
-                    res_json = upload_res.json()
-                    yt_id = res_json.get("id", "")
-                    return PublishResult(
-                        platform=Platform.YOUTUBE_SHORTS,
-                        success=True,
-                        remote_id=yt_id,
-                        url=f"https://youtube.com/shorts/{yt_id}",
-                        status_code=upload_res.status_code,
-                        raw_response=res_json,
-                    )
-                else:
-                    return PublishResult(
-                        platform=Platform.YOUTUBE_SHORTS,
-                        success=False,
-                        status_code=upload_res.status_code,
-                        error=f"YouTube upload chunk failed: {upload_res.text}",
-                    )
+            upload_headers = {
+                "Content-Type": "video/mp4",
+                "Content-Length": str(len(video_data)),
+            }
+            up_status, _, up_body = http_client.request(
+                "PUT",
+                upload_url,
+                headers=upload_headers,
+                content=video_data,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+
+            if up_status in (200, 201):
+                res_json = json.loads(up_body.decode("utf-8"))
+                yt_id = res_json.get("id", "")
+                return PublishResult(
+                    platform=Platform.YOUTUBE_SHORTS,
+                    success=True,
+                    remote_id=yt_id,
+                    url=f"https://youtube.com/shorts/{yt_id}",
+                    status_code=up_status,
+                    raw_response=res_json,
+                )
+            else:
+                return PublishResult(
+                    platform=Platform.YOUTUBE_SHORTS,
+                    success=False,
+                    status_code=up_status,
+                    error=f"YouTube upload chunk failed: {up_body.decode('utf-8', errors='replace')}",
+                )
         except Exception as e:
             logger.exception("YouTube publish exception: %s", e)
             return PublishResult(
@@ -375,53 +398,71 @@ class TikTokPublisher:
         }
 
         try:
-            with httpx.Client(timeout=60.0) as client:
-                res = client.post(init_url, headers=headers, json=body)
-                if res.status_code != 200:
-                    return PublishResult(
-                        platform=Platform.TIKTOK,
-                        success=False,
-                        status_code=res.status_code,
-                        error=f"TikTok init failed: {res.text}",
-                    )
+            init_status, _, init_body = http_client.request(
+                "POST",
+                init_url,
+                headers=headers,
+                json_body=body,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if init_status != 200:
+                return PublishResult(
+                    platform=Platform.TIKTOK,
+                    success=False,
+                    status_code=init_status,
+                    error=f"TikTok init failed: {init_body.decode('utf-8', errors='replace')}",
+                )
 
-                data = res.json().get("data", {})
-                publish_id = data.get("publish_id")
-                upload_url = data.get("upload_url")
+            init_json = json.loads(init_body.decode("utf-8"))
+            data = init_json.get("data", {})
+            publish_id = data.get("publish_id")
+            upload_url = data.get("upload_url")
 
-                if not upload_url:
-                    return PublishResult(
-                        platform=Platform.TIKTOK,
-                        success=False,
-                        error="TikTok response did not contain upload_url",
-                        raw_response=res.json(),
-                    )
+            if not upload_url:
+                return PublishResult(
+                    platform=Platform.TIKTOK,
+                    success=False,
+                    error="TikTok response did not contain upload_url",
+                    raw_response=init_json,
+                )
 
-                with open(file_path, "rb") as video_f:
-                    video_bytes = video_f.read()
+            verify_outbound_target(upload_url, extra_allowed_hosts=PUBLISHING_API_HOSTS)
 
-                put_headers = {
-                    "Content-Type": "video/mp4",
-                    "Content-Range": f"bytes 0-{file_size - 1}/{file_size}",
-                }
-                upload_res = client.put(upload_url, headers=put_headers, content=video_bytes)
+            with open(file_path, "rb") as video_f:
+                video_bytes = video_f.read()
 
-                if upload_res.status_code in (200, 201):
-                    return PublishResult(
-                        platform=Platform.TIKTOK,
-                        success=True,
-                        remote_id=publish_id,
-                        url=f"https://www.tiktok.com/@me/video/{publish_id}" if publish_id else "https://www.tiktok.com",
-                        status_code=upload_res.status_code,
-                        raw_response={"publish_id": publish_id},
-                    )
-                else:
-                    return PublishResult(
-                        platform=Platform.TIKTOK,
-                        success=False,
-                        status_code=upload_res.status_code,
-                        error=f"TikTok video upload failed: {upload_res.text}",
-                    )
+            put_headers = {
+                "Content-Type": "video/mp4",
+                "Content-Range": f"bytes 0-{file_size - 1}/{file_size}",
+            }
+            up_status, _, up_body = http_client.request(
+                "PUT",
+                upload_url,
+                headers=put_headers,
+                content=video_bytes,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+
+            if up_status in (200, 201):
+                return PublishResult(
+                    platform=Platform.TIKTOK,
+                    success=True,
+                    remote_id=publish_id,
+                    url=f"https://www.tiktok.com/@me/video/{publish_id}" if publish_id else "https://www.tiktok.com",
+                    status_code=up_status,
+                    raw_response={"publish_id": publish_id},
+                )
+            else:
+                return PublishResult(
+                    platform=Platform.TIKTOK,
+                    success=False,
+                    status_code=up_status,
+                    error=f"TikTok video upload failed: {up_body.decode('utf-8', errors='replace')}",
+                )
         except Exception as e:
             logger.exception("TikTok publish exception: %s", e)
             return PublishResult(platform=Platform.TIKTOK, success=False, error=str(e))
@@ -478,71 +519,93 @@ class InstagramReelsPublisher:
                 "caption": fmt.formatted_text[:2200],
                 "upload_type": "resumable",
             }
-            with httpx.Client(timeout=60.0) as client:
-                res = client.post(container_url, params=params)
-                if res.status_code != 200:
-                    return PublishResult(
-                        platform=Platform.INSTAGRAM_REELS,
-                        success=False,
-                        status_code=res.status_code,
-                        error=f"Instagram container creation failed: {res.text}",
-                    )
+            res_status, _, res_body = http_client.request(
+                "POST",
+                container_url,
+                params=params,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if res_status != 200:
+                return PublishResult(
+                    platform=Platform.INSTAGRAM_REELS,
+                    success=False,
+                    status_code=res_status,
+                    error=f"Instagram container creation failed: {res_body.decode('utf-8', errors='replace')}",
+                )
 
-                container_data = res.json()
-                creation_id = container_data.get("id")
-                upload_uri = container_data.get("uri")
+            container_data = json.loads(res_body.decode("utf-8"))
+            creation_id = container_data.get("id")
+            upload_uri = container_data.get("uri")
 
-                if not creation_id:
-                    return PublishResult(
-                        platform=Platform.INSTAGRAM_REELS,
-                        success=False,
-                        error="Instagram container response missing id",
-                        raw_response=container_data,
-                    )
+            if not creation_id:
+                return PublishResult(
+                    platform=Platform.INSTAGRAM_REELS,
+                    success=False,
+                    error="Instagram container response missing id",
+                    raw_response=container_data,
+                )
 
-                # 2. Upload file bytes if resumable URI is returned
-                if upload_uri:
-                    with open(file_path, "rb") as video_f:
-                        video_bytes = video_f.read()
-                    up_headers = {
-                        "Authorization": f"OAuth {access_token}",
-                        "offset": "0",
-                        "file_size": str(len(video_bytes)),
-                    }
-                    up_res = client.post(upload_uri, headers=up_headers, content=video_bytes)
-                    if up_res.status_code not in (200, 201):
-                        return PublishResult(
-                            platform=Platform.INSTAGRAM_REELS,
-                            success=False,
-                            status_code=up_res.status_code,
-                            error=f"Instagram video binary upload failed: {up_res.text}",
-                        )
-
-                # 3. Publish Container
-                publish_url = f"https://graph.facebook.com/v21.0/{ig_user_id}/media_publish"
-                pub_params = {
-                    "access_token": access_token,
-                    "creation_id": creation_id,
+            # 2. Upload file bytes if resumable URI is returned
+            if upload_uri:
+                verify_outbound_target(upload_uri, extra_allowed_hosts=PUBLISHING_API_HOSTS)
+                with open(file_path, "rb") as video_f:
+                    video_bytes = video_f.read()
+                up_headers = {
+                    "Authorization": f"OAuth {access_token}",
+                    "offset": "0",
+                    "file_size": str(len(video_bytes)),
                 }
-                pub_res = client.post(publish_url, params=pub_params)
-                if pub_res.status_code == 200:
-                    pub_data = pub_res.json()
-                    media_id = pub_data.get("id", creation_id)
-                    return PublishResult(
-                        platform=Platform.INSTAGRAM_REELS,
-                        success=True,
-                        remote_id=media_id,
-                        url=f"https://www.instagram.com/reel/{media_id}/",
-                        status_code=200,
-                        raw_response=pub_data,
-                    )
-                else:
+                up_status, _, up_body = http_client.request(
+                    "POST",
+                    upload_uri,
+                    headers=up_headers,
+                    content=video_bytes,
+                    timeout_s=60.0,
+                    max_redirects=0,
+                    extra_allowed_hosts=PUBLISHING_API_HOSTS,
+                )
+                if up_status not in (200, 201):
                     return PublishResult(
                         platform=Platform.INSTAGRAM_REELS,
                         success=False,
-                        status_code=pub_res.status_code,
-                        error=f"Instagram media_publish failed: {pub_res.text}",
+                        status_code=up_status,
+                        error=f"Instagram video binary upload failed: {up_body.decode('utf-8', errors='replace')}",
                     )
+
+            # 3. Publish Container
+            publish_url = f"https://graph.facebook.com/v21.0/{ig_user_id}/media_publish"
+            pub_params = {
+                "access_token": access_token,
+                "creation_id": creation_id,
+            }
+            pub_status, _, pub_body = http_client.request(
+                "POST",
+                publish_url,
+                params=pub_params,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if pub_status == 200:
+                pub_data = json.loads(pub_body.decode("utf-8"))
+                media_id = pub_data.get("id", creation_id)
+                return PublishResult(
+                    platform=Platform.INSTAGRAM_REELS,
+                    success=True,
+                    remote_id=media_id,
+                    url=f"https://www.instagram.com/reel/{media_id}/",
+                    status_code=200,
+                    raw_response=pub_data,
+                )
+            else:
+                return PublishResult(
+                    platform=Platform.INSTAGRAM_REELS,
+                    success=False,
+                    status_code=pub_status,
+                    error=f"Instagram media_publish failed: {pub_body.decode('utf-8', errors='replace')}",
+                )
         except Exception as e:
             logger.exception("Instagram Reels publish exception: %s", e)
             return PublishResult(platform=Platform.INSTAGRAM_REELS, success=False, error=str(e))
@@ -595,82 +658,114 @@ class XPublisher:
             upload_url = "https://upload.twitter.com/1.1/media/upload.json"
             headers = {"Authorization": f"Bearer {bearer_token}"}
 
-            with httpx.Client(timeout=60.0) as client:
-                init_data = {
-                    "command": "INIT",
-                    "total_bytes": str(file_size),
-                    "media_type": "video/mp4",
-                    "media_category": "tweet_video",
-                }
-                init_res = client.post(upload_url, headers=headers, data=init_data)
-                if init_res.status_code not in (200, 202):
-                    return PublishResult(
-                        platform=Platform.X,
-                        success=False,
-                        status_code=init_res.status_code,
-                        error=f"X media upload INIT failed: {init_res.text}",
-                    )
+            init_data = {
+                "command": "INIT",
+                "total_bytes": str(file_size),
+                "media_type": "video/mp4",
+                "media_category": "tweet_video",
+            }
+            init_status, _, init_body = http_client.request(
+                "POST",
+                upload_url,
+                headers=headers,
+                form_data=init_data,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if init_status not in (200, 202):
+                return PublishResult(
+                    platform=Platform.X,
+                    success=False,
+                    status_code=init_status,
+                    error=f"X media upload INIT failed: {init_body.decode('utf-8', errors='replace')}",
+                )
 
-                media_id = str(init_res.json().get("media_id_string"))
+            media_id = str(json.loads(init_body.decode("utf-8")).get("media_id_string"))
 
-                # 2. Media Upload (APPEND)
-                with open(file_path, "rb") as video_f:
-                    video_bytes = video_f.read()
+            # 2. Media Upload (APPEND)
+            with open(file_path, "rb") as video_f:
+                video_bytes = video_f.read()
 
-                append_data = {
-                    "command": "APPEND",
-                    "media_id": media_id,
-                    "segment_index": "0",
-                }
-                append_files = {"media": video_bytes}
-                app_res = client.post(upload_url, headers=headers, data=append_data, files=append_files)
-                if app_res.status_code not in (200, 204):
-                    return PublishResult(
-                        platform=Platform.X,
-                        success=False,
-                        status_code=app_res.status_code,
-                        error=f"X media upload APPEND failed: {app_res.text}",
-                    )
+            append_data = {
+                "command": "APPEND",
+                "media_id": media_id,
+                "segment_index": "0",
+            }
+            append_files = {"media": video_bytes}
+            app_status, _, app_body = http_client.request(
+                "POST",
+                upload_url,
+                headers=headers,
+                form_data=append_data,
+                files=append_files,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if app_status not in (200, 204):
+                return PublishResult(
+                    platform=Platform.X,
+                    success=False,
+                    status_code=app_status,
+                    error=f"X media upload APPEND failed: {app_body.decode('utf-8', errors='replace')}",
+                )
 
-                # 3. Media Upload (FINALIZE)
-                fin_data = {
-                    "command": "FINALIZE",
-                    "media_id": media_id,
-                }
-                fin_res = client.post(upload_url, headers=headers, data=fin_data)
-                if fin_res.status_code not in (200, 201):
-                    return PublishResult(
-                        platform=Platform.X,
-                        success=False,
-                        status_code=fin_res.status_code,
-                        error=f"X media upload FINALIZE failed: {fin_res.text}",
-                    )
+            # 3. Media Upload (FINALIZE)
+            fin_data = {
+                "command": "FINALIZE",
+                "media_id": media_id,
+            }
+            fin_status, _, fin_body = http_client.request(
+                "POST",
+                upload_url,
+                headers=headers,
+                form_data=fin_data,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if fin_status not in (200, 201):
+                return PublishResult(
+                    platform=Platform.X,
+                    success=False,
+                    status_code=fin_status,
+                    error=f"X media upload FINALIZE failed: {fin_body.decode('utf-8', errors='replace')}",
+                )
 
-                # 4. Create Tweet (v2 API)
-                tweet_url = "https://api.twitter.com/2/tweets"
-                tweet_body = {
-                    "text": fmt.formatted_text[:280],
-                    "media": {"media_ids": [media_id]},
-                }
-                tweet_res = client.post(tweet_url, headers=headers, json=tweet_body)
-                if tweet_res.status_code in (200, 201):
-                    res_json = tweet_res.json()
-                    tweet_id = res_json.get("data", {}).get("id", media_id)
-                    return PublishResult(
-                        platform=Platform.X,
-                        success=True,
-                        remote_id=tweet_id,
-                        url=f"https://x.com/i/status/{tweet_id}",
-                        status_code=tweet_res.status_code,
-                        raw_response=res_json,
-                    )
-                else:
-                    return PublishResult(
-                        platform=Platform.X,
-                        success=False,
-                        status_code=tweet_res.status_code,
-                        error=f"X create tweet failed: {tweet_res.text}",
-                    )
+            # 4. Create Tweet (v2 API)
+            tweet_url = "https://api.twitter.com/2/tweets"
+            tweet_body = {
+                "text": fmt.formatted_text[:280],
+                "media": {"media_ids": [media_id]},
+            }
+            tw_status, _, tw_body = http_client.request(
+                "POST",
+                tweet_url,
+                headers=headers,
+                json_body=tweet_body,
+                timeout_s=60.0,
+                max_redirects=0,
+                extra_allowed_hosts=PUBLISHING_API_HOSTS,
+            )
+            if tw_status in (200, 201):
+                res_json = json.loads(tw_body.decode("utf-8"))
+                tweet_id = res_json.get("data", {}).get("id", media_id)
+                return PublishResult(
+                    platform=Platform.X,
+                    success=True,
+                    remote_id=tweet_id,
+                    url=f"https://x.com/i/status/{tweet_id}",
+                    status_code=tw_status,
+                    raw_response=res_json,
+                )
+            else:
+                return PublishResult(
+                    platform=Platform.X,
+                    success=False,
+                    status_code=tw_status,
+                    error=f"X create tweet failed: {tw_body.decode('utf-8', errors='replace')}",
+                )
         except Exception as e:
             logger.exception("X publish exception: %s", e)
             return PublishResult(platform=Platform.X, success=False, error=str(e))

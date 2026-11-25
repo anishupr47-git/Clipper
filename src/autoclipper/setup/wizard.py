@@ -17,14 +17,10 @@ import json
 import logging
 import os
 import re
-import shutil
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-import httpx
 
 from autoclipper.config import Config, load_config
 from autoclipper.doctor import (
@@ -197,10 +193,16 @@ def run_doctor_diagnostics(cfg: Config) -> dict[str, tuple[bool, str]]:
 
 def check_existing_ollama_model(model_tag: str, base_url: str = "http://127.0.0.1:11434") -> bool:
     """Check if the exact model tag (or its base family) is already present in Ollama."""
+    from autoclipper.security.http_client import http_client
+
     try:
-        resp = httpx.get(f"{base_url.rstrip('/')}/api/tags", timeout=3.0)
-        if resp.status_code == 200:
-            data = resp.json()
+        status, _, body = http_client.request_local_ollama(
+            "GET",
+            f"{base_url.rstrip('/')}/api/tags",
+            timeout_s=3.0,
+        )
+        if status == 200:
+            data = json.loads(body.decode("utf-8"))
             models = [m.get("name", "") for m in data.get("models", [])]
             # Exact match or tag prefix match (e.g. qwen2.5:14b-instruct-q4_K_M vs qwen2.5:14b)
             req_prefix = model_tag.split(":")[0]
@@ -219,6 +221,9 @@ def pull_ollama_model(
     base_url: str = "http://127.0.0.1:11434",
 ) -> bool:
     """Pull Ollama model with pre-flight disk check and existing model skip."""
+    from autoclipper.security.proc import resolve_binary
+    from autoclipper.security.proc import run as safe_run
+
     # 1. Skip if already installed
     if check_existing_ollama_model(model_tag, base_url=base_url):
         print(f"  [OK] Ollama model '{model_tag}' is already installed locally. Skipping download.")
@@ -234,20 +239,14 @@ def pull_ollama_model(
 
     # 3. Pull model via subprocess
     print(f"  Pulling Ollama model '{model_tag}' (~{required_disk_gb:.1f} GB)...")
-    if not shutil.which("ollama"):
+    ollama_bin = resolve_binary("ollama")
+    if not ollama_bin:
         print("  [ERROR] 'ollama' executable not found on PATH.")
         return False
 
     try:
-        proc = subprocess.run(
-            ["ollama", "pull", model_tag],
-            check=True,
-            timeout=1800,
-        )
+        proc = safe_run([str(ollama_bin), "pull", model_tag], timeout=1800)
         return proc.returncode == 0
-    except subprocess.CalledProcessError as exc:
-        print(f"  [ERROR] Failed to pull model '{model_tag}': {exc}")
-        return False
     except Exception as exc:
         print(f"  [ERROR] Unexpected error pulling model: {exc}")
         return False

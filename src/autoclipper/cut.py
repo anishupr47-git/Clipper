@@ -8,8 +8,6 @@ Governed by PLAN.md §6.9, MODULES.md §2.13, and FIX.md A4.
 import logging
 from pathlib import Path
 
-import yt_dlp
-
 from autoclipper.audio_polish import remove_filler_words_from_boundaries, trim_silence_from_words
 from autoclipper.models import Candidate, Word
 from autoclipper.safety import run
@@ -100,21 +98,38 @@ def cut_segment(
             "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/"
             "best"
         )
-        ydl_opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "format": format_spec,
-            "outtmpl": str(raw_template),
-            "download_ranges": yt_dlp.utils.download_range_func(None, [(start_t, end_t)]),
-            "force_keyframes_at_cuts": True,
-            "merge_output_format": "mp4",
-        }
+        import sys
+
+        from autoclipper.security.proc import run as safe_run
+        from autoclipper.security.url_validator import build_hardened_ytdlp_opts, validate_media_url
+
+        validated_remote = validate_media_url(remote_url)
+        _, ytdlp_argv = build_hardened_ytdlp_opts(
+            validated_remote.canonical_url,
+            output_template=raw_template,
+        )
+        sep = ytdlp_argv.index("--")
+        ytdlp_cmd = [
+            sys.executable,
+            "-m",
+            "yt_dlp",
+            *ytdlp_argv[1:sep],
+            "-f",
+            format_spec,
+            "--download-sections",
+            f"*{start_t:.3f}-{end_t:.3f}",
+            "--force-keyframes-at-cuts",
+            "--merge-output-format",
+            "mp4",
+            *ytdlp_argv[sep:],
+        ]
 
         last_err = None
         for attempt in range(2):
             try:
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    ydl.download([remote_url])
+                proc = safe_run(ytdlp_cmd, timeout=600)
+                if proc.returncode != 0:
+                    raise RuntimeError(proc.stderr.strip() or f"yt-dlp exited with code {proc.returncode}")
                 found = list(work_path.glob(f"raw_section_{clip_idx}.*"))
                 if found and found[0].stat().st_size > 0:
                     break

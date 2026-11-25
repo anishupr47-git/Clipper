@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -198,13 +197,9 @@ def read_audio_pcm(
     ])
 
     try:
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            timeout=60,
-        )
+        from autoclipper.security.proc import run as safe_run
+
+        proc = safe_run(cmd, timeout=60, text=False)
         if proc.returncode != 0 or not proc.stdout:
             return np.array([], dtype=np.float64)
         raw_int16 = np.frombuffer(proc.stdout, dtype=np.int16)

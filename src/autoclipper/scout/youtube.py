@@ -51,7 +51,6 @@ class YouTubeScout:
             return self._mock_youtube_streams()
 
         import json
-        import urllib.request
 
         # Cost: 1 quota unit (videos.list with chart=mostPopular and videoCategoryId=20)
         url = (
@@ -65,14 +64,17 @@ class YouTubeScout:
         )
 
         try:
-            req = urllib.request.Request(url)
-            with urllib.request.urlopen(req, timeout=10.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                self._call_timestamps.append(now)
-                items = data.get("items", [])
-                self._cache_data = items
-                self._cache_expiry = now + 1800.0
-                return items
+            from autoclipper.security.http_client import http_client
+
+            status, _, body = http_client.request("GET", url, timeout_s=10.0, max_redirects=0)
+            if status >= 400:
+                raise RuntimeError(f"YouTube Data API returned HTTP {status}")
+            data = json.loads(body.decode("utf-8"))
+            self._call_timestamps.append(now)
+            items = data.get("items", [])
+            self._cache_data = items
+            self._cache_expiry = now + 1800.0
+            return items
         except Exception as e:
             logger.error("YouTube Data API call failed: %s; using sovereign fallback", e)
             return self._mock_youtube_streams()

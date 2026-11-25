@@ -225,7 +225,9 @@ class LiveStreamBuffer:
             str(stitched_cut),
         ]
 
-        res = subprocess.run(ffmpeg_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        from autoclipper.security.proc import run as safe_run
+
+        res = safe_run(ffmpeg_cmd, timeout=300)
         if res.returncode != 0:
             raise RuntimeError(f"FFmpeg concat/cut failed: {res.stderr[-400:]}")
 

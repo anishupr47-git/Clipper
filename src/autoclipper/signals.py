@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import re
-import subprocess
 from pathlib import Path
 
 import cv2
@@ -48,13 +47,9 @@ def compute_audio_peaks(
         "-",
     ]
     try:
-        res = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            timeout=30,
-        )
+        from autoclipper.security.proc import run as safe_run
+
+        res = safe_run(cmd, timeout=30, text=False)
         if res.returncode == 0 and res.stdout:
             data = np.frombuffer(res.stdout, dtype=np.int16).astype(np.float64)
             if len(data) > 0:

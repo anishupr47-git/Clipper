@@ -303,31 +303,34 @@ def check_whisper_asr(model_name: str = "base", device: str = "cpu") -> tuple[bo
 
 def check_llm_json(model_tag: str) -> tuple[bool, float]:
     """Test Ollama structured JSON generation and VRAM release."""
-    import urllib.request
+    from autoclipper.security.http_client import http_client
+
     payload = {
         "model": model_tag,
         "prompt": "Respond with strict JSON: {\"test\": true}",
         "format": "json",
         "stream": False,
+        "tools": [],
         "options": {"num_predict": 30},
         "keep_alive": 0,  # Unload VRAM immediately
     }
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        "http://127.0.0.1:11434/api/generate",
-        data=data,
-        headers={"Content-Type": "application/json"},
-    )
 
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-            elapsed = max(0.001, time.perf_counter() - t0)
-            ans = json.loads(raw.get("response", "{}"))
-            tok_count = raw.get("eval_count", 15)
-            tok_per_sec = tok_count / elapsed
-            return (isinstance(ans, dict) and len(ans) > 0), tok_per_sec
+        status, _, body = http_client.request_local_ollama(
+            "POST",
+            "http://127.0.0.1:11434/api/generate",
+            json_body=payload,
+            timeout_s=25.0,
+        )
+        if status >= 400:
+            return False, 0.0
+        raw = json.loads(body.decode("utf-8"))
+        elapsed = max(0.001, time.perf_counter() - t0)
+        ans = json.loads(raw.get("response", "{}"))
+        tok_count = raw.get("eval_count", 15)
+        tok_per_sec = tok_count / elapsed
+        return (isinstance(ans, dict) and len(ans) > 0), tok_per_sec
     except Exception as e:
         logger.debug("LLM smoke test skipped/failed: %s", e)
         return False, 0.0

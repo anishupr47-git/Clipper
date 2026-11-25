@@ -1,5 +1,6 @@
 # AutoClipper Configuration (PLAN.md §6.1)
 model: "qwen2.5:14b"
+ollama_model_digest: null
 num_ctx: 8192
 min_dur: 25.0
 max_dur: 40.0

@@ -67,8 +67,10 @@ def probe_python() -> dict[str, Any]:
     ver_str = f"{ver_info.major}.{ver_info.minor}.{ver_info.micro}"
     is_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix) or "VIRTUAL_ENV" in os.environ
 
-    has_pip = shutil.which("pip") is not None
-    has_uv = shutil.which("uv") is not None
+    from autoclipper.security.proc import resolve_binary
+
+    has_pip = resolve_binary("pip") is not None
+    has_uv = resolve_binary("uv") is not None
 
     return {
         "version": ver_str,
@@ -125,10 +127,12 @@ def probe_cpu() -> dict[str, Any]:
 
     elif system == "Darwin":
         try:
-            res = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, timeout=2)
+            from autoclipper.security.proc import run as safe_run
+
+            res = safe_run(["sysctl", "-n", "machdep.cpu.brand_string"], timeout=2)
             if res.returncode == 0 and res.stdout.strip():
                 model = res.stdout.strip()
-            res_avx = subprocess.run(["sysctl", "-n", "hw.optional.avx2_0"], capture_output=True, text=True, timeout=2)
+            res_avx = safe_run(["sysctl", "-n", "hw.optional.avx2_0"], timeout=2)
             if res_avx.returncode == 0 and res_avx.stdout.strip() == "1":
                 has_avx2 = True
         except Exception:
@@ -190,7 +194,9 @@ def probe_ram() -> dict[str, Any]:
 
     elif system == "Darwin":
         try:
-            res = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, timeout=2)
+            from autoclipper.security.proc import run as safe_run
+
+            res = safe_run(["sysctl", "-n", "hw.memsize"], timeout=2)
             if res.returncode == 0 and res.stdout.strip().isdigit():
                 total_gb = round(int(res.stdout.strip()) / (1024 ** 3), 1)
                 # Available memory estimate
@@ -209,12 +215,16 @@ def probe_gpus() -> dict[str, Any]:
     gpus: list[dict[str, Any]] = []
     system = platform.system()
 
+    from autoclipper.security.proc import resolve_binary
+    from autoclipper.security.proc import run as safe_run
+
     # 1. Probe NVIDIA GPUs via nvidia-smi
     has_nvidia = False
-    if shutil.which("nvidia-smi"):
+    nvidia_smi = resolve_binary("nvidia-smi")
+    if nvidia_smi:
         try:
-            cmd = ["nvidia-smi", "--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
+            cmd = [str(nvidia_smi), "--query-gpu=name,memory.total,memory.free,driver_version", "--format=csv,noheader,nounits"]
+            res = safe_run(cmd, timeout=3)
             if res.returncode == 0:
                 for line in res.stdout.strip().splitlines():
                     parts = [p.strip() for p in line.split(",")]
@@ -239,7 +249,7 @@ def probe_gpus() -> dict[str, Any]:
     if system == "Windows":
         try:
             ps_cmd = "Get-CimInstance Win32_VideoController | Select-Object -Property Name, AdapterRAM, DriverVersion | ConvertTo-Json"
-            res_ps = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=4)
+            res_ps = safe_run(["powershell", "-NoProfile", "-Command", ps_cmd], timeout=4)
             if res_ps.returncode == 0 and res_ps.stdout.strip():
                 data = json.loads(res_ps.stdout)
                 controllers = [data] if isinstance(data, dict) else (data if isinstance(data, list) else [])
@@ -271,7 +281,7 @@ def probe_gpus() -> dict[str, Any]:
 
     elif system == "Darwin":
         try:
-            res = subprocess.run(["system_profiler", "SPDisplaysDataType", "-json"], capture_output=True, text=True, timeout=3)
+            res = safe_run(["system_profiler", "SPDisplaysDataType", "-json"], timeout=3)
             if res.returncode == 0:
                 data = json.loads(res.stdout)
                 displays = data.get("SPDisplaysDataType", [])
@@ -302,21 +312,25 @@ def probe_gpus() -> dict[str, Any]:
 
 def probe_ffmpeg() -> dict[str, Any]:
     """Probe FFmpeg binary, version, supported H.264 encoders, and libass filter."""
-    present = shutil.which("ffmpeg") is not None
+    from autoclipper.security.proc import resolve_binary
+    from autoclipper.security.proc import run as safe_run
+
+    ffmpeg_bin = resolve_binary("ffmpeg")
+    present = ffmpeg_bin is not None
     version = ""
     encoders: list[str] = []
     has_libass = False
 
-    if present:
+    if present and ffmpeg_bin is not None:
         try:
             # Check version
-            res_v = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True, timeout=3)
+            res_v = safe_run([str(ffmpeg_bin), "-version"], timeout=3)
             if res_v.returncode == 0:
                 first_line = res_v.stdout.splitlines()[0] if res_v.stdout else ""
                 version = first_line.split("version", 1)[1].strip().split()[0] if "version" in first_line else "unknown"
 
             # Check encoders
-            res_e = subprocess.run(["ffmpeg", "-encoders"], capture_output=True, text=True, timeout=3)
+            res_e = safe_run([str(ffmpeg_bin), "-encoders"], timeout=3)
             if res_e.returncode == 0:
                 known_encoders = ["h264_nvenc", "h264_amf", "h264_qsv", "h264_videotoolbox", "libx264"]
                 for enc in known_encoders:
@@ -324,7 +338,7 @@ def probe_ffmpeg() -> dict[str, Any]:
                         encoders.append(enc)
 
             # Check filters (libass)
-            res_f = subprocess.run(["ffmpeg", "-filters"], capture_output=True, text=True, timeout=3)
+            res_f = safe_run([str(ffmpeg_bin), "-filters"], timeout=3)
             if res_f.returncode == 0:
                 has_libass = " ass " in res_f.stdout or "subtitles" in res_f.stdout
         except Exception:
@@ -340,14 +354,19 @@ def probe_ffmpeg() -> dict[str, Any]:
 
 def probe_ollama(host: str = "http://127.0.0.1:11434") -> dict[str, Any]:
     """Probe Ollama installation, running service, host/port, and installed models."""
-    installed = shutil.which("ollama") is not None
+    from autoclipper.security.http_client import http_client
+    from autoclipper.security.proc import resolve_binary
+    from autoclipper.security.proc import run as safe_run
+
+    ollama_bin = resolve_binary("ollama")
+    installed = ollama_bin is not None
     version = ""
     running = False
     installed_models: list[dict[str, Any]] = []
 
-    if installed:
+    if installed and ollama_bin is not None:
         try:
-            res_v = subprocess.run(["ollama", "--version"], capture_output=True, text=True, timeout=3)
+            res_v = safe_run([str(ollama_bin), "--version"], timeout=3)
             if res_v.returncode == 0:
                 version = res_v.stdout.strip().replace("ollama version is", "").strip()
         except Exception:
@@ -356,18 +375,17 @@ def probe_ollama(host: str = "http://127.0.0.1:11434") -> dict[str, Any]:
     # Check HTTP endpoint
     try:
         url = f"{host.rstrip('/')}/api/tags"
-        req = urllib.request.Request(url, headers={"User-Agent": "autoclipper-setup"})
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            if resp.status == 200:
-                running = True
-                data = json.loads(resp.read().decode("utf-8"))
-                for m in data.get("models", []):
-                    m_name = m.get("name", "")
-                    m_size = m.get("size", 0)
-                    installed_models.append({
-                        "name": m_name,
-                        "size_gb": round(m_size / (1024 ** 3), 2),
-                    })
+        status, _, body = http_client.request_local_ollama("GET", url, timeout_s=2.0)
+        if status == 200:
+            running = True
+            data = json.loads(body.decode("utf-8"))
+            for m in data.get("models", []):
+                m_name = m.get("name", "")
+                m_size = m.get("size", 0)
+                installed_models.append({
+                    "name": m_name,
+                    "size_gb": round(m_size / (1024 ** 3), 2),
+                })
     except Exception:
         running = False
 
@@ -443,16 +461,23 @@ def probe_network() -> dict[str, Any]:
     can_reach_ollama = False
     can_reach_github = False
 
+    from autoclipper.security.http_client import http_client
+
     for host_url in ["https://ollama.com", "https://github.com"]:
         try:
-            req = urllib.request.Request(host_url, headers={"User-Agent": "autoclipper-setup"})
-            with urllib.request.urlopen(req, timeout=2) as resp:
-                if resp.status in (200, 301, 302):
-                    online = True
-                    if "ollama.com" in host_url:
-                        can_reach_ollama = True
-                    if "github.com" in host_url:
-                        can_reach_github = True
+            status, _, _ = http_client.request(
+                "GET",
+                host_url,
+                headers={"User-Agent": "autoclipper-setup"},
+                timeout_s=2.0,
+                max_redirects=0,
+            )
+            if status in (200, 301, 302):
+                online = True
+                if "ollama.com" in host_url:
+                    can_reach_ollama = True
+                if "github.com" in host_url:
+                    can_reach_github = True
         except Exception:
             pass
 

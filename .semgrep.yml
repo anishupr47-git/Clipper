@@ -1,0 +1,127 @@
+rules:
+  - id: ban-raw-subprocess
+    pattern-either:
+      - pattern: subprocess.run(...)
+      - pattern: subprocess.Popen(...)
+      - pattern: subprocess.call(...)
+      - pattern: subprocess.check_output(...)
+      - pattern: subprocess.check_call(...)
+      - pattern: os.system(...)
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+    message: "Direct subprocess/os.system call banned outside src/autoclipper/security/. Use security.proc.run()."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-raw-http-clients
+    pattern-either:
+      - pattern: httpx.$FUNC(...)
+      - pattern: requests.$FUNC(...)
+      - pattern: urllib.request.$FUNC(...)
+      - pattern: http.client.$FUNC(...)
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+    message: "Direct HTTP client call banned outside src/autoclipper/security/. Use security.http_client."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-unsafe-binary-and-os-open
+    pattern-either:
+      - pattern: shutil.which(...)
+      - pattern: os.startfile(...)
+      - pattern: webbrowser.open(...)
+      - pattern: os.symlink(...)
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+    message: "Unsafe binary lookup or OS open/symlink call banned outside src/autoclipper/security/."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-direct-ytdlp
+    pattern: yt_dlp.YoutubeDL(...)
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+    message: "Direct yt_dlp.YoutubeDL call banned outside src/autoclipper/security/. Use build_hardened_ytdlp_opts + security.proc.run."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-unsafe-deserialization
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: yaml.load($X)
+      - patterns:
+          - pattern: torch.load(...)
+          - pattern-not: torch.load(..., weights_only=True, ...)
+      - patterns:
+          - pattern: np.load(...)
+          - pattern-not: np.load(..., allow_pickle=False, ...)
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+    message: "Unsafe deserialization: use yaml.safe_load, torch.load(..., weights_only=True), np.load(..., allow_pickle=False), and avoid pickle."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-eval-exec
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+    message: "Dynamic eval()/exec() is banned."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-tls-verify-false
+    pattern: $FUNC(..., verify=False, ...)
+    message: "Disabling TLS certificate verification (verify=False) is banned."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-sql-fstring-execute
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute(f'...', ...)
+    message: "f-string interpolation in SQL execute() is banned; use parameterized queries."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-non-constant-time-secret-compare
+    patterns:
+      - pattern-either:
+          - pattern: $A == $B
+          - pattern: $A != $B
+      - pattern-not: $A == 1
+      - pattern-not: $A == 0
+      - metavariable-regex:
+          metavariable: $A
+          regex: "^[A-Za-z_][A-Za-z0-9_]*(token|secret|digest)[A-Za-z0-9_]*$"
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+    message: "Use hmac.compare_digest / verify_token_constant_time instead of == or != on token/secret/digest variables."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-sqlite-outside-db
+    pattern: sqlite3.connect(...)
+    paths:
+      exclude:
+        - "/src/autoclipper/security/"
+        - "/src/autoclipper/db.py"
+        - "/src/autoclipper/job_queue.py"
+        - "/src/autoclipper/watch.py"
+    message: "Direct sqlite3.connect banned outside db.py and security/."
+    languages: [python]
+    severity: ERROR
+
+  - id: ban-dom-xss-sinks
+    pattern-either:
+      - pattern: $EL.innerHTML = ...
+      - pattern: dangerouslySetInnerHTML
+    message: "Unsafe DOM HTML sink banned; use textContent or safe DOM builders."
+    languages: [javascript, typescript]
+    severity: ERROR

@@ -14,7 +14,6 @@ from typing import Any, Tuple
 
 import cv2
 import yaml
-import yt_dlp
 from pydantic import BaseModel
 
 from autoclipper.config import Config
@@ -22,7 +21,6 @@ from autoclipper.housekeeping import ensure_free
 from autoclipper.platforms import (
     PlatformType,
     detect_platform,
-    get_platform_ytdlp_opts,
     parse_platform_error,
 )
 from autoclipper.safety import (
@@ -166,20 +164,43 @@ def ingest(
         _circuit_breaker.check()
         _token_bucket.acquire(1)
 
-        ydl_opts: dict[str, Any] = {
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-        }
-        if plat_info.platform in (PlatformType.TWITCH, PlatformType.KICK, PlatformType.RUMBLE, PlatformType.X_TWITTER):
-            ydl_opts.update(get_platform_ytdlp_opts(plat_info.platform, cfg, cookies_path))
-            ydl_opts["skip_download"] = True
-        elif cookies_path and cookies_path.is_file():
-            ydl_opts["cookiefile"] = str(cookies_path)
+        import sys
+        from contextlib import nullcontext
+
+        from autoclipper.security.proc import run as safe_run
+        from autoclipper.security.secrets_store import ephemeral_cookies_file
+        from autoclipper.security.url_validator import build_hardened_ytdlp_opts, validate_media_url
+
+        validated_media = validate_media_url(clean_url)
+        clean_url = validated_media.canonical_url
+
+        cookies_ctx = (
+            ephemeral_cookies_file(cookies_path.read_text(encoding="utf-8", errors="replace"))
+            if cookies_path and cookies_path.is_file()
+            else nullcontext(None)
+        )
 
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(clean_url, download=False)
+            with cookies_ctx as eph_cookies:
+                _, ytdlp_argv = build_hardened_ytdlp_opts(
+                    clean_url,
+                    output_template=work_dir / "source.%(ext)s",
+                    cookies_path=eph_cookies,
+                )
+                sep = ytdlp_argv.index("--")
+                cmd = [
+                    sys.executable,
+                    "-m",
+                    "yt_dlp",
+                    *ytdlp_argv[1:sep],
+                    "--dump-single-json",
+                    "--skip-download",
+                    *ytdlp_argv[sep:],
+                ]
+                proc = safe_run(cmd, timeout=120)
+                if proc.returncode != 0:
+                    raise RuntimeError(proc.stderr.strip() or f"yt-dlp exited with code {proc.returncode}")
+                info = json.loads(proc.stdout)
             _circuit_breaker.record_success()
         except Exception as exc:
             msg = str(exc)
@@ -229,16 +250,25 @@ def ingest(
             else:
                 logger.info("Subtitles unavailable. Downloading audio-only for Whisper.")
                 ensure_free(work_dir, cfg.min_free_gb)
-                audio_opts: dict[str, Any] = {
-                    "quiet": True,
-                    "no_warnings": True,
-                    "format": "bestaudio[ext=m4a]/bestaudio/best",
-                    "outtmpl": str(work_dir / "source.%(ext)s"),
-                }
-                if cookies_path and cookies_path.is_file():
-                    audio_opts["cookiefile"] = str(cookies_path)
-                with yt_dlp.YoutubeDL(audio_opts) as ydl:
-                    ydl.download([clean_url])
+                with cookies_ctx as eph_cookies:
+                    _, ytdlp_argv = build_hardened_ytdlp_opts(
+                        clean_url,
+                        output_template=work_dir / "source.%(ext)s",
+                        cookies_path=eph_cookies,
+                    )
+                    sep = ytdlp_argv.index("--")
+                    audio_cmd = [
+                        sys.executable,
+                        "-m",
+                        "yt_dlp",
+                        *ytdlp_argv[1:sep],
+                        "-f",
+                        "bestaudio[ext=m4a]/bestaudio/best",
+                        *ytdlp_argv[sep:],
+                    ]
+                    proc = safe_run(audio_cmd, timeout=600)
+                    if proc.returncode != 0:
+                        raise RuntimeError(proc.stderr.strip() or f"yt-dlp audio download failed ({proc.returncode})")
                 downloaded_sources = [s for s in work_dir.glob("source.*") if s.stat().st_size > 0]
                 if not downloaded_sources:
                     raise FileNotFoundError(f"Failed to locate downloaded audio in {work_dir}")
@@ -263,18 +293,27 @@ def ingest(
         needed_gb = max(cfg.min_free_gb, (filesize_approx * 3) / (1024 ** 3))
         ensure_free(work_dir, needed_gb)
 
-        download_opts: dict[str, Any] = {
-            "quiet": True,
-            "no_warnings": True,
-            "format": "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best",
-            "outtmpl": str(work_dir / "source.%(ext)s"),
-            "merge_output_format": "mp4",
-        }
-        if cookies_path and cookies_path.is_file():
-            download_opts["cookiefile"] = str(cookies_path)
-
-        with yt_dlp.YoutubeDL(download_opts) as ydl:
-            ydl.download([clean_url])
+        with cookies_ctx as eph_cookies:
+            _, ytdlp_argv = build_hardened_ytdlp_opts(
+                clean_url,
+                output_template=work_dir / "source.%(ext)s",
+                cookies_path=eph_cookies,
+            )
+            sep = ytdlp_argv.index("--")
+            dl_cmd = [
+                sys.executable,
+                "-m",
+                "yt_dlp",
+                *ytdlp_argv[1:sep],
+                "-f",
+                "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best",
+                "--merge-output-format",
+                "mp4",
+                *ytdlp_argv[sep:],
+            ]
+            proc = safe_run(dl_cmd, timeout=1800)
+            if proc.returncode != 0:
+                raise RuntimeError(proc.stderr.strip() or f"yt-dlp download failed ({proc.returncode})")
 
         # Locate downloaded source
         downloaded_sources = [s for s in work_dir.glob("source.*") if s.suffix in (".mp4", ".mkv", ".webm") and s.stat().st_size > 0]

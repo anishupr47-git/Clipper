@@ -10,14 +10,13 @@ from __future__ import annotations
 import json
 import logging
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from typing import Protocol, Sequence, runtime_checkable
 
 import numpy as np
 
 from autoclipper.search.core import l2_normalize
+from autoclipper.security.http_client import http_client
 
 logger = logging.getLogger(__name__)
 
@@ -132,17 +131,21 @@ class OllamaEmbedder:
 
     def _post(self, path: str, payload: dict) -> dict:
         url = f"{self.base_url}{path}"
-        data = json.dumps(payload).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
 
         delay = 0.5
         last_exc: Exception | None = None
         for attempt in range(1, self.max_retries + 1):
             try:
-                req = urllib.request.Request(url, data=data, headers=headers)
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
-            except (urllib.error.URLError, TimeoutError, ConnectionResetError) as e:
+                status, _, body = http_client.request_local_ollama(
+                    "POST",
+                    url,
+                    json_body=payload,
+                    timeout_s=self.timeout,
+                )
+                if status >= 400:
+                    raise RuntimeError(f"Ollama returned HTTP {status}")
+                return json.loads(body.decode("utf-8"))
+            except Exception as e:
                 last_exc = e
                 if attempt < self.max_retries:
                     time.sleep(delay)

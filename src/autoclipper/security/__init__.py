@@ -1,6 +1,10 @@
 """Canonical security wrappers for AutoClipper (SECURITY.md v1.0 Section C)."""
 from autoclipper.security.http_client import (
+    MODEL_ASSET_HOSTS,
+    PUBLISHING_API_HOSTS,
+    SUBTITLE_CDN_HOSTS,
     HTTPPolicyError,
+    IntegrityError,
     http_client,
     validate_ollama_url,
     verify_outbound_target,
@@ -37,6 +41,10 @@ from autoclipper.security.url_validator import (
 
 __all__ = [
     "HTTPPolicyError",
+    "IntegrityError",
+    "MODEL_ASSET_HOSTS",
+    "PUBLISHING_API_HOSTS",
+    "SUBTITLE_CDN_HOSTS",
     "http_client",
     "validate_ollama_url",
     "verify_outbound_target",

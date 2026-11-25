@@ -38,7 +38,7 @@ Supported operations and allowed values:
 Return ONLY a valid JSON object matching this schema:
 {{"actions": [{{"op": "operation_name", "value": "allowed_value"}}]}}
 
-User Request: {user_prompt}
+<user_query>{user_prompt}</user_query>
 """
 
 
@@ -158,7 +158,13 @@ def parse_command(prompt: str, llm: Any | None = None) -> tuple[bool, list[dict[
     # Attempt LLM JSON generation if provided
     if llm is not None:
         try:
-            formatted_prompt = _PROMPT_TEMPLATE.format(user_prompt=cleaned_prompt)
+            import html
+
+            safe_user_prompt = html.escape(
+                cleaned_prompt.replace("<<<", "").replace(">>>", ""),
+                quote=True,
+            )
+            formatted_prompt = _PROMPT_TEMPLATE.format(user_prompt=safe_user_prompt)
             if hasattr(llm, "generate"):
                 raw_response = llm.generate(formatted_prompt)
             elif hasattr(llm, "complete"):
