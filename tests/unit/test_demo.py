@@ -3,10 +3,10 @@
 Governed by V3_PLAN.md Phase 6, Task 6.5.
 """
 
-from pathlib import Path
 import json
-from unittest.mock import MagicMock, patch
-import pytest
+from pathlib import Path
+from unittest.mock import patch
+
 from typer.testing import CliRunner
 
 from autoclipper.cli import app

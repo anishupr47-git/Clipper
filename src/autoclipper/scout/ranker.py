@@ -14,7 +14,7 @@ def score_stream_velocity(
     clip_count: int = 0,
 ) -> float:
     """Calculates stream velocity based on viewership acceleration and clip frequency.
-    
+
     Formula prioritizes rapid sudden growth over raw static audience size:
         Score = 0.5 * min(10.0, growth) + 0.3 * min(5.0, clip_count / 5.0) + 0.2 * log10(max(10, viewers))
     """

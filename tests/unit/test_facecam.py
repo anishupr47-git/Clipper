@@ -5,12 +5,10 @@ false-positive rejection (game characters, moving crowds), and profile memory.
 """
 
 from pathlib import Path
-import json
+
 import numpy as np
-import pytest
 
 from autoclipper.facecam import (
-    FacecamRect,
     detect_corner_quadrant,
     get_corner_preset_rect,
     load_channel_profile,

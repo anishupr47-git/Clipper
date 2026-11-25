@@ -300,8 +300,8 @@ def _build_filter_complex(
             is_full_fit_cfg = st_layout in ("FULL_FIT", "full_fit") or getattr(st_layout, "value", None) == "full_fit"
 
     if streamer_config is not None:
-        from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout, build_streamer_filtergraph
         from autoclipper.framing import build_full_fit_filtergraph
+        from autoclipper.streamer_framing import StreamerLayout, build_streamer_filtergraph
 
         if (isinstance(streamer_config, dict) and "panels" in streamer_config) or hasattr(streamer_config, "panels"):
             from autoclipper.panel_model import build_graph as build_panel_graph

@@ -9,16 +9,13 @@ Governed by V3_PLAN.md Phase 7, Task 7.3:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-import json
 import logging
-from pathlib import Path
-import re
 import shutil
 import subprocess
 import threading
 import time
-from typing import Any, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from autoclipper.config import Config, load_config
 from autoclipper.render import render_clip

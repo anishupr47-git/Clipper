@@ -2,7 +2,6 @@
 """
 from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from autoclipper.scout.api import scout_limiter

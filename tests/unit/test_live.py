@@ -3,14 +3,13 @@
 Governed by V3_PLAN.md Phase 7, Task 7.3.
 """
 
-from pathlib import Path
 import time
-from unittest.mock import MagicMock, patch
-import pytest
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from autoclipper.cli import app
-from autoclipper.live import LiveChunk, LiveMarker, LiveStreamBuffer
+from autoclipper.live import LiveChunk, LiveStreamBuffer
 
 runner = CliRunner()
 

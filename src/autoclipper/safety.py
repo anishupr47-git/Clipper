@@ -8,16 +8,12 @@ Governed by PLAN.md §6.2 and FIX.md C3-C6.
 import base64
 import hashlib
 import logging
-import os
 import re
-import signal
 import subprocess
-import sys
 import time
 import unicodedata
 from pathlib import Path
 from typing import Callable
-from urllib.parse import parse_qs, urlparse
 
 logger = logging.getLogger(__name__)
 

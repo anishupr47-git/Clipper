@@ -5,14 +5,13 @@ fail with 'No candidate moments met retention criteria'.
 """
 
 from unittest.mock import MagicMock
-import pytest
 
-from autoclipper.config import Config
-from autoclipper.models import Sentence, Word
 from autoclipper.candidates import (
     build_heuristic_candidate_fallback,
     extract_candidates,
 )
+from autoclipper.config import Config
+from autoclipper.models import Sentence
 
 
 def test_build_heuristic_candidate_fallback_generates_moments():

@@ -13,13 +13,13 @@ def build_concat_filtergraph(
     crossfade_s: float = 0.03,
 ) -> tuple[str, str, str]:
     """Generates an FFmpeg filter_complex script for non-destructive multi-segment cuts.
-    
+
     Uses frame-accurate video trim and a 30ms linear audio crossfade to eliminate audio pops.
-    
+
     Args:
         segments: Sequence of TimelineSegment intervals to concatenate.
         crossfade_s: Duration in seconds of audio crossfade (default: 0.03 = 30ms).
-        
+
     Returns:
         tuple of (filter_complex_string, video_output_label, audio_output_label)
     """

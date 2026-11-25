@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from autoclipper.scheduler import ScheduledItem, ScheduleStatus, SchedulerQueue
+
+from autoclipper.scheduler import ScheduledItem, SchedulerQueue, ScheduleStatus
 
 
 def test_scheduled_item_roundtrip():

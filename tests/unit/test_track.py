@@ -5,11 +5,11 @@ Governed by PLAN.md §6.10, TESTS.md §2.4 (Tests 40-45), and DSA_REFERENCE.md �
 
 import cv2
 import numpy as np
-import pytest
+
 from autoclipper.track import (
-    smooth_cx,
-    is_scene_cut,
     apply_mode_hysteresis,
+    is_scene_cut,
+    smooth_cx,
 )
 
 
@@ -35,7 +35,6 @@ def test_smooth_cx_jitter():
 
 def test_smooth_cx_dropout():
     """Test 41: Missing detections for 0.4s -> Gap filled without position reset."""
-    fps = 6.0
     # 0.4s at 6 fps is ~3 samples
     n = 30
     crop_w = 608.0
@@ -112,7 +111,6 @@ def test_scene_cut_reset():
     # 2. Test that smooth_cx does not smooth across scene cut boundaries
     crop_w = 608.0
     frame_w = 1920.0
-    n = 20
     # Scene 1: at 200px, Scene 2: at 1000px
     scene1 = np.full(10, 200.0)
     scene2 = np.full(10, 1000.0)

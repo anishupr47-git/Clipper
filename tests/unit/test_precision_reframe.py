@@ -3,7 +3,6 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
 from fastapi.testclient import TestClient
 
 from autoclipper.config import Config
@@ -51,7 +50,7 @@ def test_reframe_and_rerender_dual_stack(mock_copy, mock_plan, mock_render, tmp_
     mock_plan_inst.mode = ["TRACK"]
     mock_plan.return_value = mock_plan_inst
 
-    out = reframe_and_rerender_clip(
+    reframe_and_rerender_clip(
         video_id="vid123",
         clip_idx=0,
         cx=0.55,

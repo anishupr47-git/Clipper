@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import logging
-import math
 import os
-from datetime import datetime, timezone
 from typing import Any, Sequence
 
 import numpy as np
@@ -22,16 +20,16 @@ def compute_vod_offset_heatmap(
     window_radius_s: float = 15.0,
 ) -> list[HeatmapPeak]:
     """Generates an engagement heatmap over Twitch clip vod_offset timestamps using Gaussian KDE.
-    
+
     Identifies high-density clusters where viewers independently created clips, corresponding
     to viral gameplay moments, shout highlights, or comedic fails.
-    
+
     Args:
         clip_offsets: Sequence of seconds from VOD start where clips occurred.
         sigma_s: Gaussian kernel bandwidth in seconds (default: 15s).
         min_density: Minimum peak height to qualify as a highlight (default: 2.0).
         window_radius_s: Padding around peak center for candidate window (default: 15s -> 30s total).
-        
+
     Returns:
         List of HeatmapPeak instances sorted descending by peak density.
     """
@@ -103,8 +101,8 @@ class TwitchScout:
             logger.info("Twitch credentials not configured; generating synthetic sovereign stream roster.")
             return self._mock_streams()
 
-        import urllib.request
         import json
+        import urllib.request
 
         url = f"https://api.twitch.tv/helix/streams?first={min(100, limit)}"
         if game_id:
@@ -128,8 +126,8 @@ class TwitchScout:
         if not self.is_configured():
             return self._mock_clips(broadcaster_id)
 
-        import urllib.request
         import json
+        import urllib.request
 
         url = f"https://api.twitch.tv/helix/clips?broadcaster_id={broadcaster_id}&first={min(100, limit)}"
         headers = {

@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-import pytest
-
 from autoclipper.search.core import Passage
 from autoclipper.search.rerank import (
     rerank_candidates,

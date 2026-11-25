@@ -9,13 +9,12 @@ Governed by V3_PLAN.md Phase 7, Task 7.2:
 
 from __future__ import annotations
 
+import hashlib
+import re
 from dataclasses import dataclass
 from enum import Enum
-import hashlib
 from pathlib import Path
-import re
 from typing import Any
-from urllib.parse import urlparse
 
 from autoclipper.config import Config
 
@@ -156,7 +155,7 @@ def parse_platform_error(exc: Exception | str, platform: PlatformType) -> str:
 
     if "drm" in msg or "encrypted" in msg or "widevine" in msg:
         return (
-            f"DRM Protected Stream: This media uses digital rights management encryption. "
+            "DRM Protected Stream: This media uses digital rights management encryption. "
             "AutoClipper operates strictly as an open editorial tool and does not circumvent access controls."
         )
 
@@ -168,7 +167,7 @@ def parse_platform_error(exc: Exception | str, platform: PlatformType) -> str:
 
     if "geo" in msg or "country" in msg or "not available in your" in msg:
         return (
-            f"Geographic Restriction: This broadcast is geoblocked by the rights holder in your region."
+            "Geographic Restriction: This broadcast is geoblocked by the rights holder in your region."
         )
 
     return f"Platform Ingestion Error ({platform.value}): {str(exc)}"

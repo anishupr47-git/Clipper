@@ -2,14 +2,15 @@
 
 import pytest
 from pydantic import ValidationError
+
 from autoclipper.models import (
     SCHEMA_VERSION,
-    Word,
-    Sentence,
     Candidate,
-    Meta,
-    FramePlan,
     Clip,
+    FramePlan,
+    Meta,
+    Sentence,
+    Word,
 )
 
 

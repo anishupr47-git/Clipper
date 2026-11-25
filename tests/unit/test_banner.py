@@ -3,22 +3,18 @@
 Governed by PLAN.md §6.12 and RENDER_PIPELINE.md §5.
 """
 
-from pathlib import Path
 import numpy as np
-import pytest
 
 from autoclipper.banner import (
-    render_banner_pill,
     get_banner_alpha,
     overlay_banner,
+    render_banner_pill,
 )
 
 
 def test_banner_alpha_timeline():
     """Verify 0.15s ramp in, full opacity, 0.3s fade out, and zero after hook_seconds."""
     hook_sec = 4.0
-    ramp_in = 0.15
-    fade_out = 0.30
 
     # Before start
     assert get_banner_alpha(-0.1, hook_seconds=hook_sec) == 0.0

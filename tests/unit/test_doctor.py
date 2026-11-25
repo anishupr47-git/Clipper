@@ -2,17 +2,15 @@
 
 from pathlib import Path
 from unittest.mock import patch
-import pytest
 
-from autoclipper.doctor import (
-    check_python_version,
-    check_disk_space,
-    check_sources_yaml,
-    check_assets,
-    check_environment,
-    diagnose,
-)
 from autoclipper.config import Config
+from autoclipper.doctor import (
+    check_assets,
+    check_disk_space,
+    check_environment,
+    check_python_version,
+    check_sources_yaml,
+)
 
 
 def test_check_python_version():

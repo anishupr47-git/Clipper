@@ -4,11 +4,11 @@ Governed by AutoClipper Framing, Fidelity and Problem Catalog (v3) §3, §9 (Pro
 and §10 (Step 3).
 """
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
 import cv2
 import numpy as np
-import pytest
 
 from autoclipper.framing import (
     build_fill_filtergraph,
@@ -16,7 +16,7 @@ from autoclipper.framing import (
     build_static_filtergraph,
     get_framing_metadata,
 )
-from autoclipper.geometry import cover_zoom, fg_rect, scene_panel_rect
+from autoclipper.geometry import cover_zoom, scene_panel_rect
 
 
 def test_full_fit_filtergraph_structure():

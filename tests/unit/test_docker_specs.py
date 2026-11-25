@@ -1,6 +1,7 @@
 """Unit tests for Docker and Docker Compose container configurations (Task 6.2)."""
 
 from pathlib import Path
+
 import yaml
 
 

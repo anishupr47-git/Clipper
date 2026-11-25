@@ -4,12 +4,10 @@ Governed by V3_PLAN.md Phase 8, Task 8.1.
 """
 
 from pathlib import Path
-import pytest
 
 from autoclipper.captions import generate_ass
 from autoclipper.models import Word
 from autoclipper.multilingual import (
-    LANGUAGE_CATALOG,
     ScriptType,
     detect_script,
     get_language_quality,

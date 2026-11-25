@@ -17,7 +17,7 @@ def test_youtube_scout_unconfigured_fallback():
 def test_youtube_scout_30min_cache():
     scout = YouTubeScout(api_key="")
     # First call primes cache
-    res1 = scout.fetch_trending_gaming()
+    scout.fetch_trending_gaming()
     # Modify cache internal to verify second call serves cached copy
     scout._cache_data[0]["snippet"]["title"] = "CACHED_STREAM_TITLE"
 

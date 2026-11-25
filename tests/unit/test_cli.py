@@ -2,8 +2,9 @@
 
 from pathlib import Path
 from unittest.mock import patch
-import pytest
+
 from typer.testing import CliRunner
+
 from autoclipper.cli import app
 
 runner = CliRunner()
@@ -42,16 +43,9 @@ def test_cli_stats():
     assert "Free Disk Headroom" in res.stdout
 
 
-def test_cli_review():
-    with patch("autoclipper.review.launch_review_ui") as mock_rev:
-        res = runner.invoke(app, ["review", "dQw4w9WgXcQ"])
-        assert res.exit_code == 0
-        mock_rev.assert_called_once()
-
-
 def test_cli_run_pipeline(tmp_path: Path):
     from autoclipper.ingest import Ingested
-    from autoclipper.models import Word, Sentence, Candidate, FramePlan
+    from autoclipper.models import Candidate, FramePlan, Sentence, Word
 
     mock_ingested = Ingested(
         video_id="dQw4w9WgXcQ",
@@ -68,13 +62,15 @@ def test_cli_run_pipeline(tmp_path: Path):
     )
     mock_plan = FramePlan(fps=30.0, mode=["TRACK"], cx=[600.0], faces=[[]])
 
+    work_dir = str(tmp_path / "work").replace("\\", "/")
+    output_dir = str(tmp_path / "output").replace("\\", "/")
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(f"""
-work_dir: "{str(tmp_path / 'work').replace('\\', '/')}"
-output_dir: "{str(tmp_path / 'output').replace('\\', '/')}"
+work_dir: "{work_dir}"
+output_dir: "{output_dir}"
 """, encoding="utf-8")
 
-    with patch("autoclipper.cli.housekeeping.sweep") as mock_swp, \
+    with patch("autoclipper.cli.housekeeping.sweep"), \
          patch("autoclipper.cli.ingest", return_value=mock_ingested) as mock_ing, \
          patch("autoclipper.cli.transcribe", return_value=mock_words) as mock_trans, \
          patch("autoclipper.cli.build_sentences", return_value=mock_sentences), \

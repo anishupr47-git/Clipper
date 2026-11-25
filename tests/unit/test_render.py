@@ -2,17 +2,18 @@
 
 import struct
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
 import pytest
 
 from autoclipper.config import Config
 from autoclipper.render import (
+    VerifyResult,
+    build_loudnorm_filter,
     check_faststart,
     parse_loudnorm_stats,
-    build_loudnorm_filter,
-    verify_output,
     render_clip,
-    VerifyResult,
+    verify_output,
 )
 
 
@@ -41,7 +42,7 @@ def test_check_faststart_invalid(tmp_path: Path):
 
 def test_parse_loudnorm_output():
     mock_stderr = """
-[Parsed_loudnorm_0 @ 000001] 
+[Parsed_loudnorm_0 @ 000001]
 {
     "input_i" : "-24.50",
     "input_tp" : "-3.20",

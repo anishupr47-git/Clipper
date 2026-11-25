@@ -4,16 +4,15 @@ Catalogued in TESTS.md §2.6 (cases 67-73).
 """
 
 from unittest.mock import MagicMock
-import pytest
 
-from autoclipper.config import Config
-from autoclipper.models import Candidate, Sentence
 from autoclipper.candidates import (
     WEIGHTS,
-    fuse_and_nms,
     extract_candidates,
+    fuse_and_nms,
     sanitize_transcript_text,
 )
+from autoclipper.config import Config
+from autoclipper.models import Candidate, Sentence
 
 
 def test_fuse_and_nms_weights_sum():

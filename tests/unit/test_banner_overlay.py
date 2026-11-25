@@ -1,10 +1,9 @@
 import io
-import pytest
+
 from PIL import Image
 
 from autoclipper.banner_overlay import (
     BANNER_STYLES,
-    OverlayFont,
     OverlaySpec,
     OverlayTiming,
     build_banner_ffmpeg_filter,

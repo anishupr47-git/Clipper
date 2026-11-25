@@ -5,12 +5,10 @@ Governed by V3_PLAN.md Phase 7, Task 7.2.
 
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-import pytest
 
 from autoclipper.config import Config
 from autoclipper.ingest import ingest
 from autoclipper.platforms import (
-    PlatformInfo,
     PlatformType,
     analyze_chat_spikes,
     detect_platform,

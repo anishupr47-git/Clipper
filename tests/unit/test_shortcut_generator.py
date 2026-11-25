@@ -1,5 +1,6 @@
 import subprocess
 from pathlib import Path
+
 from typer.testing import CliRunner
 
 from autoclipper.cli import app
@@ -14,9 +15,10 @@ def test_powershell_shortcut_script_syntax():
     assert ps_script.is_file(), f"Missing shortcut script at {ps_script}"
 
     # Use PowerShell parser to assert 0 syntax errors
+    escaped_script = str(ps_script).replace("'", "''")
     ps_cmd = (
         f"$errs = $null; "
-        f"[System.Management.Automation.Language.Parser]::ParseFile('{str(ps_script).replace("'", "''")}', [ref]$null, [ref]$errs); "
+        f"[System.Management.Automation.Language.Parser]::ParseFile('{escaped_script}', [ref]$null, [ref]$errs); "
         f"if ($errs.Count -ne 0) {{ $errs | ForEach-Object {{ Write-Error $_ }}; exit 1 }}"
     )
     res = subprocess.run(

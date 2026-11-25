@@ -1,12 +1,12 @@
 """Unit tests for autoclipper.captions module."""
 
 from pathlib import Path
-import pytest
-from autoclipper.models import Word
+
 from autoclipper.captions import (
     format_ass_time,
     generate_ass,
 )
+from autoclipper.models import Word
 
 
 def test_format_ass_time():

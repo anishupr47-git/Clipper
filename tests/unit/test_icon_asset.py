@@ -1,5 +1,6 @@
 import struct
 from pathlib import Path
+
 from PIL import Image
 
 from scripts.generate_icon import (

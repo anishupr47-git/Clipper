@@ -4,12 +4,10 @@ Governed by AutoClipper Framing, Fidelity and Problem Catalog (v3) §5, §6, §7
 """
 
 from pathlib import Path
-import json
-from unittest.mock import MagicMock, patch
-import pytest
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
-from autoclipper.config import Config
 from autoclipper.housekeeping import cleanup_after_render
 from autoclipper.webapp import app
 

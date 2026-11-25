@@ -11,7 +11,6 @@ from __future__ import annotations
 import time
 
 import numpy as np
-import pytest
 
 from autoclipper.search import core as sc
 from autoclipper.search.core import Sent as S

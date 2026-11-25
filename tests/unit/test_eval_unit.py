@@ -4,13 +4,13 @@ Governed by PLAN.md §7.6 and TESTS.md §3.
 """
 
 from pathlib import Path
+
 import numpy as np
-import pytest
 
 from tests.golden.eval import (
     compute_iou,
-    evaluate_video_hits,
     evaluate_golden_set,
+    evaluate_video_hits,
 )
 
 

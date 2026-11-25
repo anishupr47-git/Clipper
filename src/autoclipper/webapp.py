@@ -38,7 +38,10 @@ from pydantic import BaseModel, ConfigDict
 from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
 from autoclipper.job_queue import JobQueue, compute_stage_input_hash
+from autoclipper.scout.api import scout_router
+from autoclipper.search.api import router as ask_router
 from autoclipper.security import SecretScrubFilter, safe_join, verify_token_constant_time
+from autoclipper.trim.api import trim_router
 
 logger = logging.getLogger(__name__)
 if not any(isinstance(f, SecretScrubFilter) for f in logging.getLogger().filters):
@@ -378,9 +381,6 @@ async def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) 
     return resp
 
 
-from autoclipper.search.api import router as ask_router
-from autoclipper.trim.api import trim_router
-from autoclipper.scout.api import scout_router
 app.include_router(ask_router)
 app.include_router(trim_router)
 app.include_router(scout_router)
@@ -658,9 +658,10 @@ def _run_pipeline(
 
                 # Probe cut video dimensions for precision framing
                 import cv2
+
+                from autoclipper.fidelity import create_provenance, verify_fidelity
                 from autoclipper.framing import auto_select_framing, get_framing_metadata
                 from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
-                from autoclipper.fidelity import create_provenance, verify_fidelity
 
                 sw, sh = 1920, 1080
                 probe_cap = cv2.VideoCapture(str(cut_file))
@@ -1352,8 +1353,9 @@ class ReframeRequest(BaseModel):
 
 
 def _execute_reframe(video_id: str, idx: int, req: ReframeRequest) -> dict[str, Any]:
-    from autoclipper.editor import reframe_and_rerender_clip
     import time
+
+    from autoclipper.editor import reframe_and_rerender_clip
 
     cfg = _get_config()
     eff_cx = req.pan_x if req.pan_x is not None else req.cx
@@ -1566,6 +1568,7 @@ class FramingRequest(BaseModel):
 def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict[str, Any]:
     import re
     import time
+
     from autoclipper import panel_model as pm
     from autoclipper.render import render_clip
 
@@ -1711,7 +1714,12 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
 
         for ov in target_overlays:
             if ov.get("type") == "banner":
-                from autoclipper.banner_overlay import OverlayFont, OverlaySpec, OverlayTiming, render_banner_overlay_png
+                from autoclipper.banner_overlay import (
+                    OverlayFont,
+                    OverlaySpec,
+                    OverlayTiming,
+                    render_banner_overlay_png,
+                )
                 f_obj = OverlayFont(
                     family=ov.get("font", {}).get("family", "Montserrat-ExtraBold"),
                     size_px=int(ov.get("font", {}).get("size_px", 56)),
@@ -1864,6 +1872,7 @@ class OverlayPreviewRequest(BaseModel):
 async def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
     """Generate exact server-rendered PNG preview for client-side WYSIWYG editing."""
     import base64
+
     from autoclipper.banner_overlay import OverlayFont, OverlaySpec, OverlayTiming, render_banner_overlay_png
 
     f_obj = OverlayFont(

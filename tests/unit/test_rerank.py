@@ -4,10 +4,9 @@ Governed by PLAN.md §6.8, LLM_PLAYBOOK.md §1 & §2, and PROMPTS_GUIDE.md §3.
 """
 
 from unittest.mock import MagicMock
-import pytest
 
 from autoclipper.models import Candidate
-from autoclipper.rerank import rerank, build_rerank_prompt, RERANK_SCHEMA
+from autoclipper.rerank import build_rerank_prompt, rerank
 
 
 def test_rerank_short_circuit_if_few_candidates():

@@ -9,7 +9,7 @@ from typing import Literal
 @dataclass(frozen=True)
 class TimelineSegment:
     """An immutable segment interval referencing the source media.
-    
+
     Attributes:
         segment_id: Unique 8-character hex string.
         source_start_s: Start time in source video seconds.
@@ -29,7 +29,7 @@ class TimelineSegment:
 @dataclass(frozen=True)
 class AutoTrimSuggestion:
     """A suggested cut interval produced by acoustic or visual heuristics.
-    
+
     Attributes:
         suggestion_id: Unique identifier for this suggestion.
         start_s: Start timestamp in source seconds.
@@ -59,7 +59,7 @@ class SnapPoint:
 @dataclass
 class TrimEditSession:
     """Active non-destructive multi-segment editing session.
-    
+
     Attributes:
         video_id: Video identifier.
         clip_idx: Candidate clip index or 0.

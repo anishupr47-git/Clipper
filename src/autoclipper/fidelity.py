@@ -14,13 +14,13 @@ Enforces testable fidelity guarantees F1 through F8:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
-from pathlib import Path
 import re
 import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from autoclipper.geometry import scene_panel_rect
