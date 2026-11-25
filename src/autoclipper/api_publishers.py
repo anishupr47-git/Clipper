@@ -1,20 +1,26 @@
-"""Free Official API Connectors for Multi-Platform Video Publishing.
+"""Free Official API Connectors for Multi-Platform Video Publishing (S1-S3, A1, A2, A4, A5, A7).
 
-Governed by PLAN.md v3 Phase 10 (Task 10.2).
-Provides 100% free official developer API integrations for:
-- YouTube Shorts (YouTube Data API v3 - free 10k daily quota)
-- TikTok (TikTok Content Posting API v2 - official developer access)
-- Instagram Reels (Meta Graph API v21.0 - free 25 reels/day limit)
-- X / Twitter (X v1.1 Media Upload + v2 Tweet Create - free API tier)
+Provides official developer API integrations for:
+- YouTube Shorts (YouTube Data API v3)
+- TikTok (TikTok Content Posting API v2)
+- Instagram Reels (Meta Graph API v21.0)
+- X / Twitter (X v1.1 Media Upload + v2 Tweet Create)
 
-Includes local credential management and zero-cost offline dry-run verification.
+All credentials are strictly isolated per (platform, account_id) via SecretsStore.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import http.server
 import json
 import logging
-import os
+import secrets
+import threading
+import time
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,8 +36,208 @@ from autoclipper.security.http_client import (
     http_client,
     verify_outbound_target,
 )
+from autoclipper.security.secrets_store import SecretsStore, secrets_store
 
 logger = logging.getLogger(__name__)
+
+_PKCE_STATE_TTL_S = 300.0
+_PKCE_LOCK = threading.Lock()
+_PKCE_PENDING: dict[str, dict[str, Any]] = {}
+
+
+def cleanup_legacy_credentials_file(data_dir: Path | None = None) -> bool:
+    """Delete legacy plaintext data/credentials.json on startup with a warning (S1)."""
+    base = data_dir or (Path(__file__).resolve().parent.parent.parent / "data")
+    legacy_path = base / "credentials.json"
+    if legacy_path.is_file():
+        logger.warning(
+            "Removing legacy plaintext credentials file %s; tokens must live in SecretsStore.",
+            legacy_path,
+        )
+        try:
+            legacy_path.unlink(missing_ok=True)
+            return True
+        except OSError as exc:
+            logger.error("Failed to delete legacy credentials file %s: %s", legacy_path, exc)
+    return False
+
+
+def _pkce_s256_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def create_pkce_session(
+    platform: str,
+    account_id: str,
+    *,
+    auth_url: str,
+    token_url: str,
+    client_id: str,
+    redirect_uri: str,
+    scope: str = "",
+) -> dict[str, str]:
+    """Create a server-side OAuth 2.0 PKCE session with 5-minute TTL and S256 challenge (S3)."""
+    plat = platform.strip().lower()
+    acct = account_id.strip()
+    if not plat or not acct:
+        raise ValueError("platform and account_id are required for PKCE OAuth")
+
+    verifier = secrets.token_urlsafe(64)
+    challenge = _pkce_s256_challenge(verifier)
+    state = secrets.token_urlsafe(32)
+    now = time.monotonic()
+
+    with _PKCE_LOCK:
+        expired = [k for k, v in _PKCE_PENDING.items() if v["expires_at"] < now]
+        for k in expired:
+            _PKCE_PENDING.pop(k, None)
+        _PKCE_PENDING[state] = {
+            "platform": plat,
+            "account_id": acct,
+            "verifier": verifier,
+            "token_url": token_url,
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "expires_at": now + _PKCE_STATE_TTL_S,
+        }
+
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    if scope:
+        params["scope"] = scope
+
+    sep = "&" if "?" in auth_url else "?"
+    full_url = f"{auth_url}{sep}{urllib.parse.urlencode(params)}"
+    return {"authorization_url": full_url, "state": state}
+
+
+def consume_pkce_state(provided_state: str | None) -> dict[str, Any] | None:
+    """Verify and consume a single-use server-side PKCE state token (S3)."""
+    if not provided_state:
+        return None
+    now = time.monotonic()
+    matched_key: str | None = None
+    with _PKCE_LOCK:
+        for k, entry in list(_PKCE_PENDING.items()):
+            if entry["expires_at"] < now:
+                _PKCE_PENDING.pop(k, None)
+                continue
+            if hmac.compare_digest(provided_state, k):
+                matched_key = k
+        if matched_key is not None:
+            return _PKCE_PENDING.pop(matched_key, None)
+    return None
+
+
+def exchange_pkce_code(
+    *,
+    code: str,
+    state: str,
+    secrets_client: SecretsStore | None = None,
+) -> dict[str, Any]:
+    """Exchange single-use authorization code + verifier for tokens stored in SecretsStore (S3)."""
+    entry = consume_pkce_state(state)
+    if entry is None:
+        raise ValueError("Invalid or expired OAuth PKCE state")
+    if not code or not code.strip():
+        raise ValueError("Missing authorization code")
+
+    store = secrets_client or secrets_store()
+    token_url = entry["token_url"]
+    verify_outbound_target(token_url, extra_allowed_hosts=PUBLISHING_API_HOSTS)
+
+    form = {
+        "grant_type": "authorization_code",
+        "code": code.strip(),
+        "redirect_uri": entry["redirect_uri"],
+        "client_id": entry["client_id"],
+        "code_verifier": entry["verifier"],
+    }
+    status, _, body = http_client.request(
+        "POST",
+        token_url,
+        form_data=form,
+        timeout_s=30.0,
+        max_redirects=0,
+        extra_allowed_hosts=PUBLISHING_API_HOSTS,
+    )
+    if status != 200:
+        raise RuntimeError(f"OAuth token exchange failed with status {status}")
+
+    token_data = json.loads(body.decode("utf-8"))
+    access_token = str(token_data.get("access_token", "")).strip()
+    if not access_token:
+        raise RuntimeError("OAuth token response missing access_token")
+
+    plat = entry["platform"]
+    acct = entry["account_id"]
+    store.set_account_secret(plat, acct, "access_token", access_token)
+    if token_data.get("refresh_token"):
+        store.set_account_secret(plat, acct, "refresh_token", str(token_data["refresh_token"]))
+
+    return {"ok": True, "platform": plat, "account_id": acct}
+
+
+class OneShotOAuthCallbackServer:
+    """Ephemeral 127.0.0.1:0 OAuth callback listener that shuts down after one callback (S3)."""
+
+    def __init__(self, expected_state: str) -> None:
+        self.expected_state = expected_state
+        self.received_code: str | None = None
+        self.received_state: str | None = None
+        self._done = threading.Event()
+        outer = self
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                parsed = urllib.parse.urlparse(self.path)
+                qs = urllib.parse.parse_qs(parsed.query)
+                outer.received_code = (qs.get("code") or [None])[0]
+                outer.received_state = (qs.get("state") or [None])[0]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(b"Authorization received. You may close this tab.")
+                outer._done.set()
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self.port = int(self._server.server_address[1])
+        self.redirect_uri = f"http://127.0.0.1:{self.port}/callback"
+        self._thread = threading.Thread(target=self._serve_once, daemon=True)
+
+    def _serve_once(self) -> None:
+        try:
+            self._server.handle_request()
+        finally:
+            try:
+                self._server.server_close()
+            except Exception:
+                pass
+
+    def start(self) -> str:
+        self._thread.start()
+        return self.redirect_uri
+
+    def wait_and_close(self, timeout_s: float = 300.0) -> tuple[str | None, str | None]:
+        self._done.wait(timeout=timeout_s)
+        self.close()
+        return self.received_code, self.received_state
+
+    def close(self) -> None:
+        try:
+            self._server.server_close()
+        except Exception:
+            pass
 
 
 @dataclass
@@ -58,155 +264,148 @@ class PublishResult:
         }
 
 
-class CredentialsManager:
-    """Manages local API credentials stored securely in OS Keychain with local encrypted fallback.
+def verify_who_am_i(
+    platform: Platform | str,
+    account_id: str,
+    *,
+    secrets: SecretsStore | None = None,
+) -> tuple[bool, str | None]:
+    """Verify live platform account identity matches stored expected_platform_id (A2)."""
+    plat_enum = get_platform_enum(platform)
+    plat = plat_enum.value
+    acct = account_id.strip()
+    if not acct:
+        return False, "Missing account_id"
 
-    Governed by Fix Gear Spec v2 §4.5:
-    - Primary: OS Keychain (Windows Credential Manager / macOS Keychain / Secret Service).
-    - Fallback: Local storage file (data/credentials.json), gitignored.
-    - Tokens are strictly scrubbed and NEVER sent to the browser.
-    """
+    store = secrets or secrets_store()
+    access_token = store.get_account_secret(plat, acct, "access_token")
+    if not access_token:
+        return False, f"Missing access_token for {plat}:{acct}"
 
-    SERVICE_NAME = "AutoClipper"
+    expected_id = store.get_account_secret(plat, acct, "expected_platform_id")
+    headers = {"Authorization": f"Bearer {access_token}"}
 
-    def __init__(
-        self,
-        storage_path: Path | str | None = None,
-        use_keyring: bool = True,
-    ) -> None:
-        if storage_path is None:
-            base_dir = Path(__file__).resolve().parent.parent.parent / "data"
-            self.storage_path = base_dir / "credentials.json"
-        else:
-            self.storage_path = Path(storage_path).resolve()
-        self.use_keyring = use_keyring and (os.getenv("AUTOCLIPPER_DISABLE_KEYRING") != "1")
+    if plat_enum == Platform.YOUTUBE_SHORTS:
+        url = "https://www.googleapis.com/youtube/v3/channels?part=id&mine=true"
+    elif plat_enum == Platform.TIKTOK:
+        url = "https://open.tiktokapis.com/v2/user/info/?fields=open_id"
+    elif plat_enum == Platform.INSTAGRAM_REELS:
+        url = "https://graph.facebook.com/v21.0/me?fields=id"
+    elif plat_enum == Platform.X:
+        url = "https://api.twitter.com/2/users/me"
+    else:
+        return False, f"Unsupported platform: {plat}"
 
-    def get_credential(self, key: str, default: str = "") -> str:
-        # 1. Environment variable override
-        env_val = os.getenv(key)
-        if env_val:
-            return env_val
+    status, _, body = http_client.request(
+        "GET",
+        url,
+        headers=headers,
+        timeout_s=15.0,
+        max_redirects=0,
+        extra_allowed_hosts=PUBLISHING_API_HOSTS,
+    )
+    if status != 200:
+        return False, f"who_am_i check failed with HTTP {status}"
 
-        # 2. OS Keychain via keyring (if enabled)
-        if self.use_keyring:
-            try:
-                import keyring
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except Exception:
+        return False, "who_am_i returned invalid JSON"
 
-                val = keyring.get_password(self.SERVICE_NAME, key)
-                if val:
-                    return val
-            except Exception as e:
-                logger.debug("OS Keychain read bypassed for %s: %s", key, e)
+    actual_id: str | None = None
+    if plat_enum == Platform.YOUTUBE_SHORTS:
+        items = data.get("items") or []
+        if items and isinstance(items[0], dict):
+            actual_id = str(items[0].get("id") or "")
+    elif plat_enum == Platform.TIKTOK:
+        actual_id = str((data.get("data") or {}).get("user", {}).get("open_id") or "")
+    elif plat_enum == Platform.INSTAGRAM_REELS:
+        actual_id = str(data.get("id") or "")
+    elif plat_enum == Platform.X:
+        actual_id = str((data.get("data") or {}).get("id") or "")
 
-        # 3. Local fallback storage file
-        if self.storage_path.is_file():
-            try:
-                with open(self.storage_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    return data.get(key, default)
-            except Exception as e:
-                logger.warning("Could not read credentials from %s: %s", self.storage_path, e)
+    if not actual_id:
+        return False, "who_am_i response did not include platform account id"
 
-        return default
+    if expected_id:
+        if not hmac.compare_digest(actual_id, expected_id):
+            return False, f"Account identity mismatch for {plat}:{acct}"
 
-    def set_credentials(self, updates: dict[str, str]) -> None:
-        # Write to OS Keychain
-        if self.use_keyring:
-            for k, v in updates.items():
-                if not v:
-                    continue
-                try:
-                    import keyring
+    return True, actual_id
 
-                    keyring.set_password(self.SERVICE_NAME, k, v)
-                except Exception as e:
-                    logger.debug("OS Keychain write bypassed for %s: %s", k, e)
 
-        # Write to fallback file
-        self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-        data = {}
-        if self.storage_path.is_file():
-            try:
-                with open(self.storage_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception:
-                data = {}
-        data.update(updates)
-        with open(self.storage_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+def revoke_and_delete_account_tokens(
+    platform: Platform | str,
+    account_id: str,
+    *,
+    secrets: SecretsStore | None = None,
+) -> None:
+    """Revoke OAuth tokens via security.http_client and delete from SecretsStore (A5, OP2)."""
+    plat = get_platform_enum(platform).value
+    acct = account_id.strip()
+    if not acct:
+        return
 
-    def delete_credential(self, key: str) -> None:
-        # Delete from OS Keychain
-        if self.use_keyring:
-            try:
-                import keyring
+    store = secrets or secrets_store()
+    tok = store.get_account_secret(plat, acct, "access_token")
+    if tok:
+        try:
+            if plat == Platform.YOUTUBE_SHORTS.value:
+                http_client.request(
+                    "POST",
+                    "https://oauth2.googleapis.com/revoke",
+                    form_data={"token": tok},
+                    timeout_s=10.0,
+                    max_redirects=0,
+                    extra_allowed_hosts=PUBLISHING_API_HOSTS,
+                )
+            elif plat == Platform.TIKTOK.value:
+                http_client.request(
+                    "POST",
+                    "https://open.tiktokapis.com/v2/oauth/revoke/",
+                    form_data={"token": tok},
+                    timeout_s=10.0,
+                    max_redirects=0,
+                    extra_allowed_hosts=PUBLISHING_API_HOSTS,
+                )
+        except Exception as exc:
+            logger.debug("Best-effort OAuth revocation error for %s:%s: %s", plat, acct, exc)
 
-                keyring.delete_password(self.SERVICE_NAME, key)
-            except Exception:
-                pass
-
-        # Remove from fallback file
-        if self.storage_path.is_file():
-            try:
-                with open(self.storage_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                if key in data:
-                    del data[key]
-                    with open(self.storage_path, "w", encoding="utf-8") as f:
-                        json.dump(data, f, indent=2)
-            except Exception as e:
-                logger.warning("Could not delete %s from %s: %s", key, self.storage_path, e)
-
-    def get_public_account_status(self) -> dict[str, Any]:
-        """Return public status without leaking any secrets (Spec §4.5)."""
-        yt_tok = self.get_credential("YOUTUBE_ACCESS_TOKEN")
-        tt_tok = self.get_credential("TIKTOK_ACCESS_TOKEN")
-        ig_tok = self.get_credential("INSTAGRAM_ACCESS_TOKEN")
-        ig_acc = self.get_credential("INSTAGRAM_ACCOUNT_ID")
-        x_tok = self.get_credential("X_BEARER_TOKEN")
-
-        return {
-            "youtube": {
-                "connected": bool(yt_tok),
-                "masked": f"...{yt_tok[-4:]}" if yt_tok and len(yt_tok) >= 4 else None,
-                "status": "connected" if yt_tok else "not_connected",
-            },
-            "tiktok": {
-                "connected": bool(tt_tok),
-                "masked": f"...{tt_tok[-4:]}" if tt_tok and len(tt_tok) >= 4 else None,
-                "status": "connected" if tt_tok else "not_connected",
-            },
-            "instagram": {
-                "connected": bool(ig_tok and ig_acc),
-                "account_id": ig_acc if ig_acc else None,
-                "status": "connected" if (ig_tok and ig_acc) else "not_connected",
-            },
-            "x": {
-                "connected": bool(x_tok),
-                "masked": f"...{x_tok[-4:]}" if x_tok and len(x_tok) >= 4 else None,
-                "status": "connected" if x_tok else "not_connected",
-            },
-        }
+    for field_name in ("access_token", "refresh_token", "expected_platform_id", "account_id"):
+        store.delete_account_secret(plat, acct, field_name)
 
 
 # ==============================================================================
-# Platform Publisher Implementations
+# Platform Publisher Implementations (Strict Per-Account SecretsStore Isolation)
 # ==============================================================================
 
 
 class YouTubePublisher:
     """Official YouTube Data API v3 publisher for YouTube Shorts."""
 
-    def __init__(self, credentials: CredentialsManager | None = None) -> None:
-        self.creds = credentials or CredentialsManager()
+    def __init__(self, *, secrets: SecretsStore | None = None) -> None:
+        self.secrets = secrets or secrets_store()
+
+    def _get_token(self, account_id: str) -> str | None:
+        return self.secrets.get_account_secret(Platform.YOUTUBE_SHORTS.value, account_id, "access_token")
 
     def publish(
         self,
         clip_path: Path | str,
         meta: Meta,
+        *,
+        account_id: str,
         dry_run: bool = False,
-        privacy_status: str = "private",
+        visibility: str = "private",
     ) -> PublishResult:
+        if not account_id or not account_id.strip():
+            return PublishResult(
+                platform=Platform.YOUTUBE_SHORTS,
+                success=False,
+                status_code=400,
+                error="Missing explicit account_id",
+            )
+
         file_path = Path(clip_path).resolve()
         if not file_path.is_file():
             return PublishResult(
@@ -216,6 +415,7 @@ class YouTubePublisher:
             )
 
         fmt = format_platform_metadata(meta, Platform.YOUTUBE_SHORTS)
+        privacy_status = "public" if visibility == "public" else "private"
 
         if dry_run:
             logger.info("[Dry Run] YouTube Shorts upload validated for %s", file_path.name)
@@ -225,19 +425,19 @@ class YouTubePublisher:
                 remote_id="simulated_yt_12345",
                 url="https://youtube.com/shorts/simulated_yt_12345",
                 status_code=200,
-                raw_response={"status": "dry_run", "title": fmt.title},
+                raw_response={"status": "dry_run", "title": fmt.title, "privacyStatus": privacy_status},
             )
 
-        access_token = self.creds.get_credential("YOUTUBE_ACCESS_TOKEN")
+        access_token = self._get_token(account_id)
         if not access_token:
             return PublishResult(
                 platform=Platform.YOUTUBE_SHORTS,
                 success=False,
-                error="Missing YOUTUBE_ACCESS_TOKEN. Configure credentials or use Quick Post Pack.",
+                status_code=401,
+                error="Missing YouTube access token for account.",
             )
 
         try:
-            # 1. Initiate Resumable Upload
             init_url = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
             headers = {
                 "Authorization": f"Bearer {access_token}",
@@ -250,7 +450,7 @@ class YouTubePublisher:
                     "title": fmt.title[:100],
                     "description": fmt.formatted_text,
                     "tags": [t.lstrip("#") for t in fmt.hashtags],
-                    "categoryId": "20",  # Gaming
+                    "categoryId": "20",
                 },
                 "status": {
                     "privacyStatus": privacy_status,
@@ -288,7 +488,6 @@ class YouTubePublisher:
 
             verify_outbound_target(upload_url, extra_allowed_hosts=PUBLISHING_API_HOSTS)
 
-            # 2. Upload video payload
             with open(file_path, "rb") as video_f:
                 video_data = video_f.read()
 
@@ -317,34 +516,43 @@ class YouTubePublisher:
                     status_code=up_status,
                     raw_response=res_json,
                 )
-            else:
-                return PublishResult(
-                    platform=Platform.YOUTUBE_SHORTS,
-                    success=False,
-                    status_code=up_status,
-                    error=f"YouTube upload chunk failed: {up_body.decode('utf-8', errors='replace')}",
-                )
-        except Exception as e:
-            logger.exception("YouTube publish exception: %s", e)
             return PublishResult(
                 platform=Platform.YOUTUBE_SHORTS,
                 success=False,
-                error=str(e),
+                status_code=up_status,
+                error=f"YouTube upload chunk failed: {up_body.decode('utf-8', errors='replace')}",
             )
+        except Exception as e:
+            logger.exception("YouTube publish exception: %s", e)
+            return PublishResult(platform=Platform.YOUTUBE_SHORTS, success=False, error=str(e))
 
 
 class TikTokPublisher:
     """Official TikTok Content Posting API v2 publisher."""
 
-    def __init__(self, credentials: CredentialsManager | None = None) -> None:
-        self.creds = credentials or CredentialsManager()
+    def __init__(self, *, secrets: SecretsStore | None = None) -> None:
+        self.secrets = secrets or secrets_store()
+
+    def _get_token(self, account_id: str) -> str | None:
+        return self.secrets.get_account_secret(Platform.TIKTOK.value, account_id, "access_token")
 
     def publish(
         self,
         clip_path: Path | str,
         meta: Meta,
+        *,
+        account_id: str,
         dry_run: bool = False,
+        visibility: str = "private",
     ) -> PublishResult:
+        if not account_id or not account_id.strip():
+            return PublishResult(
+                platform=Platform.TIKTOK,
+                success=False,
+                status_code=400,
+                error="Missing explicit account_id",
+            )
+
         file_path = Path(clip_path).resolve()
         if not file_path.is_file():
             return PublishResult(
@@ -354,6 +562,7 @@ class TikTokPublisher:
             )
 
         fmt = format_platform_metadata(meta, Platform.TIKTOK)
+        privacy_level = "PUBLIC_TO_EVERYONE" if visibility == "public" else "SELF_ONLY"
 
         if dry_run:
             logger.info("[Dry Run] TikTok upload validated for %s", file_path.name)
@@ -363,15 +572,16 @@ class TikTokPublisher:
                 remote_id="simulated_tt_post_67890",
                 url="https://www.tiktok.com",
                 status_code=200,
-                raw_response={"status": "dry_run", "title": fmt.title},
+                raw_response={"status": "dry_run", "title": fmt.title, "privacy_level": privacy_level},
             )
 
-        access_token = self.creds.get_credential("TIKTOK_ACCESS_TOKEN")
+        access_token = self._get_token(account_id)
         if not access_token:
             return PublishResult(
                 platform=Platform.TIKTOK,
                 success=False,
-                error="Missing TIKTOK_ACCESS_TOKEN. Configure credentials or use Quick Post Pack.",
+                status_code=401,
+                error="Missing TikTok access token for account.",
             )
 
         file_size = file_path.stat().st_size
@@ -383,7 +593,7 @@ class TikTokPublisher:
         body = {
             "post_info": {
                 "title": fmt.formatted_text[:2200],
-                "privacy_level": "SELF_ONLY",
+                "privacy_level": privacy_level,
                 "disable_duet": False,
                 "disable_comment": False,
                 "disable_stitch": False,
@@ -456,13 +666,12 @@ class TikTokPublisher:
                     status_code=up_status,
                     raw_response={"publish_id": publish_id},
                 )
-            else:
-                return PublishResult(
-                    platform=Platform.TIKTOK,
-                    success=False,
-                    status_code=up_status,
-                    error=f"TikTok video upload failed: {up_body.decode('utf-8', errors='replace')}",
-                )
+            return PublishResult(
+                platform=Platform.TIKTOK,
+                success=False,
+                status_code=up_status,
+                error=f"TikTok video upload failed: {up_body.decode('utf-8', errors='replace')}",
+            )
         except Exception as e:
             logger.exception("TikTok publish exception: %s", e)
             return PublishResult(platform=Platform.TIKTOK, success=False, error=str(e))
@@ -471,15 +680,31 @@ class TikTokPublisher:
 class InstagramReelsPublisher:
     """Official Meta Graph API v21.0 publisher for Instagram Reels."""
 
-    def __init__(self, credentials: CredentialsManager | None = None) -> None:
-        self.creds = credentials or CredentialsManager()
+    def __init__(self, *, secrets: SecretsStore | None = None) -> None:
+        self.secrets = secrets or secrets_store()
+
+    def _get_credentials(self, account_id: str) -> tuple[str | None, str | None]:
+        tok = self.secrets.get_account_secret(Platform.INSTAGRAM_REELS.value, account_id, "access_token")
+        ig_id = self.secrets.get_account_secret(Platform.INSTAGRAM_REELS.value, account_id, "account_id")
+        return tok, ig_id
 
     def publish(
         self,
         clip_path: Path | str,
         meta: Meta,
+        *,
+        account_id: str,
         dry_run: bool = False,
+        visibility: str = "private",
     ) -> PublishResult:
+        if not account_id or not account_id.strip():
+            return PublishResult(
+                platform=Platform.INSTAGRAM_REELS,
+                success=False,
+                status_code=400,
+                error="Missing explicit account_id",
+            )
+
         file_path = Path(clip_path).resolve()
         if not file_path.is_file():
             return PublishResult(
@@ -489,6 +714,7 @@ class InstagramReelsPublisher:
             )
 
         fmt = format_platform_metadata(meta, Platform.INSTAGRAM_REELS)
+        published_flag = visibility == "public"
 
         if dry_run:
             logger.info("[Dry Run] Instagram Reels upload validated for %s", file_path.name)
@@ -498,31 +724,33 @@ class InstagramReelsPublisher:
                 remote_id="simulated_ig_media_112233",
                 url="https://www.instagram.com/reels/",
                 status_code=200,
-                raw_response={"status": "dry_run", "caption": fmt.formatted_text},
+                raw_response={"status": "dry_run", "caption": fmt.formatted_text, "published": published_flag},
             )
 
-        access_token = self.creds.get_credential("INSTAGRAM_ACCESS_TOKEN")
-        ig_user_id = self.creds.get_credential("INSTAGRAM_ACCOUNT_ID")
+        access_token, ig_user_id = self._get_credentials(account_id)
         if not access_token or not ig_user_id:
             return PublishResult(
                 platform=Platform.INSTAGRAM_REELS,
                 success=False,
-                error="Missing INSTAGRAM_ACCESS_TOKEN or INSTAGRAM_ACCOUNT_ID. Configure credentials or use Quick Post Pack.",
+                status_code=401,
+                error="Missing Instagram access_token or account_id for account.",
             )
 
         try:
-            # 1. Create Media Container
+            # 1. Create Media Container (S2: access_token passed in Authorization Bearer header, NEVER query params)
             container_url = f"https://graph.facebook.com/v21.0/{ig_user_id}/media"
-            params = {
-                "access_token": access_token,
+            auth_headers = {"Authorization": f"Bearer {access_token}"}
+            form_payload = {
                 "media_type": "REELS",
                 "caption": fmt.formatted_text[:2200],
                 "upload_type": "resumable",
+                "published": "true" if published_flag else "false",
             }
             res_status, _, res_body = http_client.request(
                 "POST",
                 container_url,
-                params=params,
+                headers=auth_headers,
+                form_data=form_payload,
                 timeout_s=60.0,
                 max_redirects=0,
                 extra_allowed_hosts=PUBLISHING_API_HOSTS,
@@ -553,7 +781,7 @@ class InstagramReelsPublisher:
                 with open(file_path, "rb") as video_f:
                     video_bytes = video_f.read()
                 up_headers = {
-                    "Authorization": f"OAuth {access_token}",
+                    "Authorization": f"Bearer {access_token}",
                     "offset": "0",
                     "file_size": str(len(video_bytes)),
                 }
@@ -574,16 +802,24 @@ class InstagramReelsPublisher:
                         error=f"Instagram video binary upload failed: {up_body.decode('utf-8', errors='replace')}",
                     )
 
-            # 3. Publish Container
+            # 3. Publish Container only if visibility == "public", else remain draft container
+            if not published_flag:
+                return PublishResult(
+                    platform=Platform.INSTAGRAM_REELS,
+                    success=True,
+                    remote_id=creation_id,
+                    url="https://www.instagram.com/reels/",
+                    status_code=200,
+                    raw_response={"id": creation_id, "published": False},
+                )
+
             publish_url = f"https://graph.facebook.com/v21.0/{ig_user_id}/media_publish"
-            pub_params = {
-                "access_token": access_token,
-                "creation_id": creation_id,
-            }
+            pub_form = {"creation_id": str(creation_id)}
             pub_status, _, pub_body = http_client.request(
                 "POST",
                 publish_url,
-                params=pub_params,
+                headers=auth_headers,
+                form_data=pub_form,
                 timeout_s=60.0,
                 max_redirects=0,
                 extra_allowed_hosts=PUBLISHING_API_HOSTS,
@@ -599,13 +835,12 @@ class InstagramReelsPublisher:
                     status_code=200,
                     raw_response=pub_data,
                 )
-            else:
-                return PublishResult(
-                    platform=Platform.INSTAGRAM_REELS,
-                    success=False,
-                    status_code=pub_status,
-                    error=f"Instagram media_publish failed: {pub_body.decode('utf-8', errors='replace')}",
-                )
+            return PublishResult(
+                platform=Platform.INSTAGRAM_REELS,
+                success=False,
+                status_code=pub_status,
+                error=f"Instagram media_publish failed: {pub_body.decode('utf-8', errors='replace')}",
+            )
         except Exception as e:
             logger.exception("Instagram Reels publish exception: %s", e)
             return PublishResult(platform=Platform.INSTAGRAM_REELS, success=False, error=str(e))
@@ -614,15 +849,29 @@ class InstagramReelsPublisher:
 class XPublisher:
     """Official X / Twitter Media Upload and Tweet Creation publisher."""
 
-    def __init__(self, credentials: CredentialsManager | None = None) -> None:
-        self.creds = credentials or CredentialsManager()
+    def __init__(self, *, secrets: SecretsStore | None = None) -> None:
+        self.secrets = secrets or secrets_store()
+
+    def _get_token(self, account_id: str) -> str | None:
+        return self.secrets.get_account_secret(Platform.X.value, account_id, "access_token")
 
     def publish(
         self,
         clip_path: Path | str,
         meta: Meta,
+        *,
+        account_id: str,
         dry_run: bool = False,
+        visibility: str = "private",
     ) -> PublishResult:
+        if not account_id or not account_id.strip():
+            return PublishResult(
+                platform=Platform.X,
+                success=False,
+                status_code=400,
+                error="Missing explicit account_id",
+            )
+
         file_path = Path(clip_path).resolve()
         if not file_path.is_file():
             return PublishResult(
@@ -644,16 +893,24 @@ class XPublisher:
                 raw_response={"status": "dry_run", "text": fmt.formatted_text},
             )
 
-        bearer_token = self.creds.get_credential("X_BEARER_TOKEN")
+        if visibility != "public":
+            return PublishResult(
+                platform=Platform.X,
+                success=False,
+                status_code=400,
+                error="X does not support private video posts; explicit visibility='public' required.",
+            )
+
+        bearer_token = self._get_token(account_id)
         if not bearer_token:
             return PublishResult(
                 platform=Platform.X,
                 success=False,
-                error="Missing X_BEARER_TOKEN. Configure credentials or use Quick Post Pack intent.",
+                status_code=401,
+                error="Missing X access token for account.",
             )
 
         try:
-            # 1. Media Upload (INIT)
             file_size = file_path.stat().st_size
             upload_url = "https://upload.twitter.com/1.1/media/upload.json"
             headers = {"Authorization": f"Bearer {bearer_token}"}
@@ -683,7 +940,6 @@ class XPublisher:
 
             media_id = str(json.loads(init_body.decode("utf-8")).get("media_id_string"))
 
-            # 2. Media Upload (APPEND)
             with open(file_path, "rb") as video_f:
                 video_bytes = video_f.read()
 
@@ -711,11 +967,7 @@ class XPublisher:
                     error=f"X media upload APPEND failed: {app_body.decode('utf-8', errors='replace')}",
                 )
 
-            # 3. Media Upload (FINALIZE)
-            fin_data = {
-                "command": "FINALIZE",
-                "media_id": media_id,
-            }
+            fin_data = {"command": "FINALIZE", "media_id": media_id}
             fin_status, _, fin_body = http_client.request(
                 "POST",
                 upload_url,
@@ -733,7 +985,6 @@ class XPublisher:
                     error=f"X media upload FINALIZE failed: {fin_body.decode('utf-8', errors='replace')}",
                 )
 
-            # 4. Create Tweet (v2 API)
             tweet_url = "https://api.twitter.com/2/tweets"
             tweet_body = {
                 "text": fmt.formatted_text[:280],
@@ -759,13 +1010,12 @@ class XPublisher:
                     status_code=tw_status,
                     raw_response=res_json,
                 )
-            else:
-                return PublishResult(
-                    platform=Platform.X,
-                    success=False,
-                    status_code=tw_status,
-                    error=f"X create tweet failed: {tw_body.decode('utf-8', errors='replace')}",
-                )
+            return PublishResult(
+                platform=Platform.X,
+                success=False,
+                status_code=tw_status,
+                error=f"X create tweet failed: {tw_body.decode('utf-8', errors='replace')}",
+            )
         except Exception as e:
             logger.exception("X publish exception: %s", e)
             return PublishResult(platform=Platform.X, success=False, error=str(e))
@@ -775,25 +1025,34 @@ def publish_clip(
     platform: Platform | str,
     clip_path: Path | str,
     meta: Meta,
-    credentials: CredentialsManager | None = None,
+    *,
+    account_id: str,
+    secrets: SecretsStore | None = None,
     dry_run: bool = False,
-    privacy_status: str = "private",
+    visibility: str = "private",
 ) -> PublishResult:
-    """Unified entry point for publishing to any supported platform."""
+    """Unified entry point for publishing to any supported platform with strict account isolation."""
     plat_enum = get_platform_enum(platform)
-    creds = credentials or CredentialsManager()
+    store = secrets or secrets_store()
 
     if plat_enum == Platform.YOUTUBE_SHORTS:
-        return YouTubePublisher(creds).publish(clip_path, meta, dry_run=dry_run, privacy_status=privacy_status)
-    elif plat_enum == Platform.TIKTOK:
-        return TikTokPublisher(creds).publish(clip_path, meta, dry_run=dry_run)
-    elif plat_enum == Platform.INSTAGRAM_REELS:
-        return InstagramReelsPublisher(creds).publish(clip_path, meta, dry_run=dry_run)
-    elif plat_enum == Platform.X:
-        return XPublisher(creds).publish(clip_path, meta, dry_run=dry_run)
-    else:
-        return PublishResult(
-            platform=plat_enum,
-            success=False,
-            error=f"Unsupported platform: {platform}",
+        return YouTubePublisher(secrets=store).publish(
+            clip_path, meta, account_id=account_id, dry_run=dry_run, visibility=visibility
         )
+    if plat_enum == Platform.TIKTOK:
+        return TikTokPublisher(secrets=store).publish(
+            clip_path, meta, account_id=account_id, dry_run=dry_run, visibility=visibility
+        )
+    if plat_enum == Platform.INSTAGRAM_REELS:
+        return InstagramReelsPublisher(secrets=store).publish(
+            clip_path, meta, account_id=account_id, dry_run=dry_run, visibility=visibility
+        )
+    if plat_enum == Platform.X:
+        return XPublisher(secrets=store).publish(
+            clip_path, meta, account_id=account_id, dry_run=dry_run, visibility=visibility
+        )
+    return PublishResult(
+        platform=plat_enum,
+        success=False,
+        error=f"Unsupported platform: {platform}",
+    )

@@ -112,8 +112,6 @@ rules:
       exclude:
         - "/src/autoclipper/security/"
         - "/src/autoclipper/db.py"
-        - "/src/autoclipper/job_queue.py"
-        - "/src/autoclipper/watch.py"
     message: "Direct sqlite3.connect banned outside db.py and security/."
     languages: [python]
     severity: ERROR

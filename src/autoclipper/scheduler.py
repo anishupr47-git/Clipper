@@ -1,17 +1,10 @@
-"""Local Publisher Scheduler and Persistent Queue for AutoClipper.
-
-Governed by PLAN.md v3 Phase 10 (Task 10.1).
-Features:
-- Persistent JSON queue in data/schedules.json that survives system sleep and reboots.
-- Time-based scheduling across YouTube Shorts, TikTok, Instagram Reels, and X.
-- Status lifecycles: PENDING -> DUE -> PUBLISHED (or FAILED/CANCELLED).
-- Thread-safe updates and queries.
-"""
+"""Local Publisher Scheduler and Persistent SQLite Queue for AutoClipper (DB1, A1, A5)."""
 
 from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -19,6 +12,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+from autoclipper import db as db_mod
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +34,7 @@ class ScheduledItem:
     clip_path: str
     platforms: list[str]
     scheduled_time: str  # ISO 8601 UTC string
+    account_id: str = ""
     status: ScheduleStatus = ScheduleStatus.PENDING
     title: str = ""
     caption: str = ""
@@ -64,6 +60,7 @@ class ScheduledItem:
             clip_path=data.get("clip_path", ""),
             platforms=data.get("platforms", []),
             scheduled_time=data.get("scheduled_time", ""),
+            account_id=data.get("account_id", ""),
             status=status,
             title=data.get("title", ""),
             caption=data.get("caption", ""),
@@ -75,44 +72,87 @@ class ScheduledItem:
         )
 
 
+def _row_to_item(row: sqlite3.Row) -> ScheduledItem:
+    raw_status = str(row["status"])
+    status = ScheduleStatus(raw_status) if raw_status in [s.value for s in ScheduleStatus] else ScheduleStatus.PENDING
+    return ScheduledItem(
+        id=str(row["id"]),
+        video_id=str(row["video_id"]),
+        clip_idx=int(row["clip_idx"]),
+        clip_path=str(row["clip_path"]),
+        platforms=json.loads(row["platforms_json"] or "[]"),
+        scheduled_time=str(row["scheduled_time"]),
+        account_id=str(row["account_id"] or ""),
+        status=status,
+        title=str(row["title"] or ""),
+        caption=str(row["caption"] or ""),
+        hashtags=json.loads(row["hashtags_json"] or "[]"),
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+        published_at=row["published_at"],
+        error=row["error"],
+    )
+
+
 class SchedulerQueue:
-    """Thread-safe persistent scheduler queue backed by a JSON file."""
+    """Thread-safe persistent scheduler queue backed by SQLite scheduled_posts table."""
 
     def __init__(self, storage_path: Path | str | None = None) -> None:
+        legacy_json: Path | None = None
         if storage_path is None:
-            base_dir = Path(__file__).resolve().parent.parent.parent / "data"
-            self.storage_path = base_dir / "schedules.json"
+            self.db_path = db_mod.default_db_path()
+            legacy_json = self.db_path.parent / "schedules.json"
         else:
-            self.storage_path = Path(storage_path).resolve()
+            p = Path(storage_path).resolve()
+            if p.suffix.lower() == ".json":
+                legacy_json = p
+                self.db_path = p.with_suffix(".db")
+            else:
+                self.db_path = p
 
         self._lock = threading.Lock()
-        self._ensure_storage()
+        self._conn = db_mod.get_connection(self.db_path)
+        if legacy_json is not None and legacy_json.is_file():
+            self._migrate_legacy_json(legacy_json)
 
-    def _ensure_storage(self) -> None:
-        self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-        if not self.storage_path.is_file():
-            with open(self.storage_path, "w", encoding="utf-8") as f:
-                json.dump([], f, indent=2)
-
-    def _load_items(self) -> list[ScheduledItem]:
+    def _migrate_legacy_json(self, json_path: Path) -> None:
         try:
-            if not self.storage_path.is_file():
-                return []
-            with open(self.storage_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return [ScheduledItem.from_dict(d) for d in data]
-        except Exception as e:
-            logger.error("Failed to load schedule storage from %s: %s", self.storage_path, e)
-            return []
-
-    def _save_items(self, items: list[ScheduledItem]) -> None:
-        try:
-            temp_path = self.storage_path.with_suffix(".tmp")
-            with open(temp_path, "w", encoding="utf-8") as f:
-                json.dump([item.to_dict() for item in items], f, indent=2)
-            temp_path.replace(self.storage_path)
-        except Exception as e:
-            logger.error("Failed to save schedule storage to %s: %s", self.storage_path, e)
+            data = json.loads(json_path.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                with self._conn:
+                    for entry in data:
+                        if not isinstance(entry, dict) or "id" not in entry:
+                            continue
+                        it = ScheduledItem.from_dict(entry)
+                        self._conn.execute(
+                            """
+                            INSERT OR IGNORE INTO scheduled_posts
+                                (id, video_id, clip_idx, clip_path, account_id, platforms_json,
+                                 scheduled_time, status, title, caption, hashtags_json,
+                                 created_at, updated_at, published_at, error)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            (
+                                it.id,
+                                it.video_id,
+                                it.clip_idx,
+                                it.clip_path,
+                                it.account_id,
+                                json.dumps(it.platforms),
+                                it.scheduled_time,
+                                it.status.value,
+                                it.title,
+                                it.caption,
+                                json.dumps(it.hashtags),
+                                it.created_at,
+                                it.updated_at,
+                                it.published_at,
+                                it.error,
+                            ),
+                        )
+            json_path.rename(json_path.with_name(f"{json_path.name}.migrated"))
+        except Exception as exc:
+            logger.warning("Failed to migrate legacy schedules.json: %s", exc)
 
     def schedule_clip(
         self,
@@ -124,10 +164,10 @@ class SchedulerQueue:
         title: str = "",
         caption: str = "",
         hashtags: list[str] | None = None,
+        account_id: str = "",
     ) -> ScheduledItem:
-        """Add a clip publication to the schedule."""
+        """Add a clip publication to the SQLite schedule."""
         if isinstance(scheduled_time, datetime):
-            # Ensure timezone-aware ISO string
             if scheduled_time.tzinfo is None:
                 scheduled_time = scheduled_time.replace(tzinfo=timezone.utc)
             time_iso = scheduled_time.isoformat()
@@ -141,6 +181,7 @@ class SchedulerQueue:
             clip_path=str(clip_path),
             platforms=platforms,
             scheduled_time=time_iso,
+            account_id=account_id,
             status=ScheduleStatus.PENDING,
             title=title,
             caption=caption,
@@ -148,9 +189,33 @@ class SchedulerQueue:
         )
 
         with self._lock:
-            items = self._load_items()
-            items.append(item)
-            self._save_items(items)
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO scheduled_posts
+                        (id, video_id, clip_idx, clip_path, account_id, platforms_json,
+                         scheduled_time, status, title, caption, hashtags_json,
+                         created_at, updated_at, published_at, error)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        item.id,
+                        item.video_id,
+                        item.clip_idx,
+                        item.clip_path,
+                        item.account_id,
+                        json.dumps(item.platforms),
+                        item.scheduled_time,
+                        item.status.value,
+                        item.title,
+                        item.caption,
+                        json.dumps(item.hashtags),
+                        item.created_at,
+                        item.updated_at,
+                        item.published_at,
+                        item.error,
+                    ),
+                )
 
         logger.info("Scheduled clip %s (#%d) for %s on %s", video_id, clip_idx, time_iso, platforms)
         return item
@@ -162,18 +227,21 @@ class SchedulerQueue:
     ) -> list[ScheduledItem]:
         """List scheduled items with optional status and platform filters."""
         with self._lock:
-            items = self._load_items()
+            if status is not None:
+                target_status = status.value if isinstance(status, ScheduleStatus) else str(status)
+                rows = self._conn.execute(
+                    "SELECT * FROM scheduled_posts WHERE status = ? ORDER BY scheduled_time ASC",
+                    (target_status,),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM scheduled_posts ORDER BY scheduled_time ASC"
+                ).fetchall()
 
-        if status is not None:
-            target_status = status.value if isinstance(status, ScheduleStatus) else str(status)
-            items = [it for it in items if it.status.value == target_status]
-
+        items = [_row_to_item(r) for r in rows]
         if platform is not None:
             target_plat = platform.lower().strip()
             items = [it for it in items if target_plat in [p.lower() for p in it.platforms]]
-
-        # Sort by scheduled time ascending
-        items.sort(key=lambda it: it.scheduled_time)
         return items
 
     def get_due_items(self, current_time: datetime | None = None) -> list[ScheduledItem]:
@@ -181,66 +249,84 @@ class SchedulerQueue:
         now = current_time or datetime.now(timezone.utc)
         now_iso = now.isoformat()
 
-        due: list[ScheduledItem] = []
         with self._lock:
-            items = self._load_items()
-            changed = False
-            for it in items:
-                if it.status == ScheduleStatus.PENDING and it.scheduled_time <= now_iso:
+            with self._conn:
+                rows = self._conn.execute(
+                    "SELECT * FROM scheduled_posts WHERE status = ? AND scheduled_time <= ? ORDER BY scheduled_time ASC",
+                    (ScheduleStatus.PENDING.value, now_iso),
+                ).fetchall()
+                due = [_row_to_item(r) for r in rows]
+                for it in due:
                     it.status = ScheduleStatus.DUE
                     it.updated_at = now_iso
-                    due.append(it)
-                    changed = True
-            if changed:
-                self._save_items(items)
-
+                    self._conn.execute(
+                        "UPDATE scheduled_posts SET status = ?, updated_at = ? WHERE id = ?",
+                        (ScheduleStatus.DUE.value, now_iso, it.id),
+                    )
         return due
 
     def mark_published(self, item_id: str) -> ScheduledItem | None:
         """Mark a scheduled item as published."""
         now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock:
-            items = self._load_items()
-            for it in items:
-                if it.id == item_id:
-                    it.status = ScheduleStatus.PUBLISHED
-                    it.published_at = now_iso
-                    it.updated_at = now_iso
-                    self._save_items(items)
-                    return it
-        return None
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE scheduled_posts SET status = ?, published_at = ?, updated_at = ? WHERE id = ?",
+                    (ScheduleStatus.PUBLISHED.value, now_iso, now_iso, item_id),
+                )
+            row = self._conn.execute("SELECT * FROM scheduled_posts WHERE id = ?", (item_id,)).fetchone()
+            return _row_to_item(row) if row else None
 
     def mark_failed(self, item_id: str, error_msg: str) -> ScheduledItem | None:
         """Mark a scheduled item as failed with an error message."""
         now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock:
-            items = self._load_items()
-            for it in items:
-                if it.id == item_id:
-                    it.status = ScheduleStatus.FAILED
-                    it.error = error_msg
-                    it.updated_at = now_iso
-                    self._save_items(items)
-                    return it
-        return None
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE scheduled_posts SET status = ?, error = ?, updated_at = ? WHERE id = ?",
+                    (ScheduleStatus.FAILED.value, error_msg, now_iso, item_id),
+                )
+            row = self._conn.execute("SELECT * FROM scheduled_posts WHERE id = ?", (item_id,)).fetchone()
+            return _row_to_item(row) if row else None
 
     def cancel_schedule(self, item_id: str) -> bool:
         """Cancel a pending or due scheduled item."""
+        now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock:
-            items = self._load_items()
-            for it in items:
-                if it.id == item_id:
-                    it.status = ScheduleStatus.CANCELLED
-                    it.updated_at = datetime.now(timezone.utc).isoformat()
-                    self._save_items(items)
-                    return True
-        return False
+            with self._conn:
+                cur = self._conn.execute(
+                    "UPDATE scheduled_posts SET status = ?, updated_at = ? WHERE id = ?",
+                    (ScheduleStatus.CANCELLED.value, now_iso, item_id),
+                )
+                return cur.rowcount > 0
+
+    def cancel_by_account(self, account_id: str) -> int:
+        """Cancel all PENDING or DUE scheduled posts for a disconnected account (A5)."""
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            with self._conn:
+                cur = self._conn.execute(
+                    """
+                    UPDATE scheduled_posts
+                    SET status = ?, updated_at = ?
+                    WHERE account_id = ? AND status IN (?, ?)
+                    """,
+                    (
+                        ScheduleStatus.CANCELLED.value,
+                        now_iso,
+                        account_id,
+                        ScheduleStatus.PENDING.value,
+                        ScheduleStatus.DUE.value,
+                    ),
+                )
+                return int(cur.rowcount)
 
     def clear_completed(self) -> int:
-        """Remove all PUBLISHED and CANCELLED items from the queue file."""
+        """Remove all PUBLISHED and CANCELLED items from the SQLite queue."""
         with self._lock:
-            items = self._load_items()
-            initial_count = len(items)
-            remaining = [it for it in items if it.status not in (ScheduleStatus.PUBLISHED, ScheduleStatus.CANCELLED)]
-            self._save_items(remaining)
-            return initial_count - len(remaining)
+            with self._conn:
+                cur = self._conn.execute(
+                    "DELETE FROM scheduled_posts WHERE status IN (?, ?)",
+                    (ScheduleStatus.PUBLISHED.value, ScheduleStatus.CANCELLED.value),
+                )
+                return int(cur.rowcount)

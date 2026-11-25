@@ -13,15 +13,20 @@ Governed by PLAN.md §6.17 (Phase 4 UI).
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
@@ -60,12 +65,64 @@ def _get_config() -> Config:
     return _cached_cfg
 
 # ---------------------------------------------------------------------------
-# App bootstrap & Security Hardening (Fix Gear Spec v2 §4.6)
+# App bootstrap & Security Hardening (Fix Gear Spec v2 §4.6, Phase 4 OP1/DB2)
 # ---------------------------------------------------------------------------
-app = FastAPI(title="AutoClipper UI", docs_url=None, redoc_url=None, openapi_url=None)
+async def _run_scheduler_loop(interval_s: float = 30.0) -> None:
+    """Safe no-op scheduler background stub (activated in Phase 5.4)."""
+    try:
+        while True:
+            await asyncio.sleep(interval_s)
+    except asyncio.CancelledError:
+        return
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    from autoclipper import db as db_mod
+    from autoclipper.api_publishers import cleanup_legacy_credentials_file
+    from autoclipper.startup_check import StartupCheckError, run_startup_checks
+
+    db_mod.suppress_core_dumps()
+    cleanup_legacy_credentials_file()
+    try:
+        cfg = _get_config()
+        conn = db_mod.get_connection()
+        try:
+            db_mod.migrate_legacy_posts_csv(conn, cfg.resolved_output_dir / "posts.csv")
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.warning("Legacy posts.csv migration skipped: %s", exc)
+
+    try:
+        run_startup_checks()
+    except StartupCheckError as exc:
+        logger.critical("Startup security self-check failed: %s", exc)
+        sys.exit(1)
+
+    sched_task = asyncio.create_task(_run_scheduler_loop(interval_s=30.0))
+    try:
+        yield
+    finally:
+        sched_task.cancel()
+        try:
+            await sched_task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(
+    title="AutoClipper UI",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=_app_lifespan,
+)
 
 # Per-launch cryptographic session token (kept for internal/module compatibility)
 SESSION_TOKEN: str = secrets.token_urlsafe(32)
+_CONFIRM_HMAC_KEY: bytes = secrets.token_bytes(32)
+_CONFIRM_USED_JTIS: dict[str, float] = {}
 
 # One-time OTP bootstrap & session/CSRF stores
 _AUTH_LOCK = threading.Lock()
@@ -2403,52 +2460,216 @@ async def api_batch_enqueue(payload: dict[str, Any]) -> JSONResponse:
 # ==============================================================================
 
 
-@app.get("/api/publish/credentials")
-async def api_publish_credentials_status() -> JSONResponse:
-    """Return status of configured API credentials without leaking tokens."""
-    from autoclipper.api_publishers import CredentialsManager
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
-    mgr = CredentialsManager()
-    accs = mgr.get_public_account_status()
+
+def mint_confirm_token(
+    *,
+    job_id: str,
+    account_id: str,
+    content_hash: str,
+    ttl_s: float = 300.0,
+) -> dict[str, Any]:
+    """Mint a server-side single-use HMAC confirmation token (A3)."""
+    expires_at = time.time() + ttl_s
+    jti = secrets.token_urlsafe(16)
+    payload = {
+        "job_id": job_id,
+        "account_id": account_id,
+        "content_hash": content_hash,
+        "expires_at": expires_at,
+        "jti": jti,
+    }
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    sig = hmac.new(_CONFIRM_HMAC_KEY, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return {"confirm_token": f"{b64}.{sig}", "expires_at": expires_at, "content_hash": content_hash}
+
+
+def verify_and_consume_confirm_token(
+    token: str | None,
+    *,
+    job_id: str,
+    account_id: str,
+    content_hash: str,
+) -> bool:
+    """Verify HMAC confirm token binding (job_id, account_id, content_hash, TTL) and consume once (A3)."""
+    if not token or "." not in token:
+        return False
+    b64, sig = token.split(".", 1)
+    expected_sig = hmac.new(_CONFIRM_HMAC_KEY, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected_sig):
+        return False
+
+    try:
+        padded = b64 + ("=" * ((4 - len(b64) % 4) % 4))
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+    except Exception:
+        return False
+
+    now = time.time()
+    if float(payload.get("expires_at", 0)) < now:
+        return False
+    if not hmac.compare_digest(str(payload.get("job_id", "")), job_id):
+        return False
+    if not hmac.compare_digest(str(payload.get("account_id", "")), account_id):
+        return False
+    if not hmac.compare_digest(str(payload.get("content_hash", "")), content_hash):
+        return False
+
+    jti = str(payload.get("jti", ""))
+    if not jti:
+        return False
+    with _AUTH_LOCK:
+        expired_jtis = [k for k, exp in _CONFIRM_USED_JTIS.items() if exp < now]
+        for k in expired_jtis:
+            _CONFIRM_USED_JTIS.pop(k, None)
+        if jti in _CONFIRM_USED_JTIS:
+            return False
+        _CONFIRM_USED_JTIS[jti] = float(payload["expires_at"])
+    return True
+
+
+@app.get("/api/publish/credentials")
+async def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
+    """Return per-account status of configured API credentials without leaking tokens (S1, A4)."""
+    from autoclipper.publisher import Platform
+    from autoclipper.security.secrets_store import secrets_store
+
+    acct = account_id.strip()
+    if not acct:
+        return JSONResponse({"ok": True, "accounts": {}, "message": "Provide account_id for per-account status."})
+
+    store = secrets_store()
+    yt = bool(store.get_account_secret(Platform.YOUTUBE_SHORTS.value, acct, "access_token"))
+    tt = bool(store.get_account_secret(Platform.TIKTOK.value, acct, "access_token"))
+    ig = bool(
+        store.get_account_secret(Platform.INSTAGRAM_REELS.value, acct, "access_token")
+        and store.get_account_secret(Platform.INSTAGRAM_REELS.value, acct, "account_id")
+    )
+    xp = bool(store.get_account_secret(Platform.X.value, acct, "access_token"))
     return JSONResponse({
-        "youtube": bool(mgr.get_credential("YOUTUBE_ACCESS_TOKEN")),
-        "tiktok": bool(mgr.get_credential("TIKTOK_ACCESS_TOKEN")),
-        "instagram": bool(mgr.get_credential("INSTAGRAM_ACCESS_TOKEN") and mgr.get_credential("INSTAGRAM_ACCOUNT_ID")),
-        "x": bool(mgr.get_credential("X_BEARER_TOKEN")),
-        "accounts": accs,
+        "ok": True,
+        "account_id": acct,
+        "youtube_shorts": yt,
+        "tiktok": tt,
+        "instagram_reels": ig,
+        "x": xp,
     })
 
 
 @app.post("/api/publish/credentials")
 async def api_publish_credentials_set(payload: dict[str, str]) -> JSONResponse:
-    """Store local API credentials in data/credentials.json securely."""
-    from autoclipper.api_publishers import CredentialsManager
+    """Store per-account API credentials exclusively in SecretsStore (S1, A1, A4)."""
+    from autoclipper.publisher import get_platform_enum
+    from autoclipper.security.secrets_store import secrets_store
 
-    mgr = CredentialsManager()
-    allowed_keys = {
-        "YOUTUBE_ACCESS_TOKEN",
-        "TIKTOK_ACCESS_TOKEN",
-        "INSTAGRAM_ACCESS_TOKEN",
-        "INSTAGRAM_ACCOUNT_ID",
-        "X_BEARER_TOKEN",
-    }
-    updates = {k: v.strip() for k, v in payload.items() if k in allowed_keys and v.strip()}
-    if updates:
-        mgr.set_credentials(updates)
-    return JSONResponse({"ok": True, "updated": list(updates.keys())})
+    account_id = str(payload.get("account_id", "")).strip()
+    platform_raw = str(payload.get("platform", "")).strip()
+    access_token = str(payload.get("access_token", "")).strip()
+    if not account_id or not platform_raw or not access_token:
+        raise HTTPException(400, "platform, account_id, and access_token are required")
+
+    plat = get_platform_enum(platform_raw).value
+    store = secrets_store()
+    store.set_account_secret(plat, account_id, "access_token", access_token)
+    if payload.get("platform_account_id"):
+        store.set_account_secret(plat, account_id, "account_id", str(payload["platform_account_id"]).strip())
+    if payload.get("expected_platform_id"):
+        store.set_account_secret(plat, account_id, "expected_platform_id", str(payload["expected_platform_id"]).strip())
+    return JSONResponse({"ok": True, "platform": plat, "account_id": account_id})
 
 
 @app.post("/api/publish/credentials/test")
 async def api_publish_credentials_test(payload: dict[str, str]) -> JSONResponse:
-    """Verify validity of configured credentials for a platform."""
-    from autoclipper.api_publishers import CredentialsManager
+    """Verify configured credentials for an explicit (platform, account_id)."""
+    from autoclipper.publisher import get_platform_enum
+    from autoclipper.security.secrets_store import secrets_store
 
-    platform = payload.get("platform", "").lower()
-    mgr = CredentialsManager()
-    status = mgr.get_public_account_status().get(platform, {})
-    if not status.get("connected"):
-        return JSONResponse({"ok": False, "error": f"No credentials configured for {platform}"}, status_code=400)
-    return JSONResponse({"ok": True, "message": f"{platform.title()} credential format verified and ready."})
+    account_id = str(payload.get("account_id", "")).strip()
+    platform_raw = str(payload.get("platform", "")).strip()
+    if not account_id or not platform_raw:
+        raise HTTPException(400, "platform and account_id are required")
+
+    plat = get_platform_enum(platform_raw).value
+    store = secrets_store()
+    tok = store.get_account_secret(plat, account_id, "access_token")
+    if not tok:
+        return JSONResponse({"ok": False, "error": f"No credentials configured for {plat}:{account_id}"}, status_code=400)
+    return JSONResponse({"ok": True, "message": f"{plat} credentials verified for {account_id}."})
+
+
+@app.post("/api/accounts/disconnect")
+async def api_accounts_disconnect(payload: dict[str, str]) -> JSONResponse:
+    """Cancel scheduled posts for account_id, revoke OAuth tokens, and delete secrets (A5)."""
+    from autoclipper.api_publishers import revoke_and_delete_account_tokens
+    from autoclipper.publisher import get_platform_enum
+    from autoclipper.scheduler import SchedulerQueue
+
+    account_id = str(payload.get("account_id", "")).strip()
+    platform_raw = str(payload.get("platform", "")).strip()
+    if not account_id or not platform_raw:
+        raise HTTPException(400, "platform and account_id are required")
+
+    plat = get_platform_enum(platform_raw).value
+    cancelled_count = SchedulerQueue().cancel_by_account(account_id)
+    revoke_and_delete_account_tokens(plat, account_id)
+    return JSONResponse({
+        "ok": True,
+        "platform": plat,
+        "account_id": account_id,
+        "cancelled_schedules": cancelled_count,
+    })
+
+
+@app.post("/api/oauth/pkce/start")
+async def api_oauth_pkce_start(payload: dict[str, str]) -> JSONResponse:
+    """Initiate OAuth 2.0 Authorization Code + PKCE session (S3)."""
+    from autoclipper.api_publishers import create_pkce_session
+    from autoclipper.publisher import get_platform_enum
+
+    account_id = str(payload.get("account_id", "")).strip()
+    platform_raw = str(payload.get("platform", "")).strip()
+    auth_url = str(payload.get("auth_url", "")).strip()
+    token_url = str(payload.get("token_url", "")).strip()
+    client_id = str(payload.get("client_id", "")).strip()
+    redirect_uri = str(payload.get("redirect_uri", "http://127.0.0.1:8000/api/oauth/pkce/callback")).strip()
+    scope = str(payload.get("scope", "")).strip()
+    if not all([account_id, platform_raw, auth_url, token_url, client_id]):
+        raise HTTPException(400, "platform, account_id, auth_url, token_url, and client_id are required")
+
+    plat = get_platform_enum(platform_raw).value
+    res = create_pkce_session(
+        plat,
+        account_id,
+        auth_url=auth_url,
+        token_url=token_url,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        scope=scope,
+    )
+    return JSONResponse({"ok": True, **res})
+
+
+@app.post("/api/oauth/pkce/callback")
+async def api_oauth_pkce_callback(payload: dict[str, str]) -> JSONResponse:
+    """Complete single-use OAuth 2.0 PKCE code exchange into SecretsStore (S3)."""
+    from autoclipper.api_publishers import exchange_pkce_code
+
+    code = str(payload.get("code", "")).strip()
+    state = str(payload.get("state", "")).strip()
+    try:
+        res = exchange_pkce_code(code=code, state=state)
+        return JSONResponse(res)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @app.post("/api/publish/{video_id}/{idx}/reveal")
@@ -2556,24 +2777,27 @@ async def api_publish_assist(video_id: str, idx: int, payload: dict[str, Any] | 
 
 @app.post("/api/clips/{video_id}/{idx}/mark-posted")
 async def api_post_clip_mark_posted(video_id: str, idx: int, payload: dict[str, Any] | None = None) -> JSONResponse:
-    """Record posted marker and append to persistent audit log posts.csv."""
-    import csv
-    import time
+    """Record posted marker and append to hash-chained SQLite audit_log (DB3)."""
+    from autoclipper import db as db_mod
 
     cfg = _get_config()
     platform = (payload.get("platform") if payload else "manual") or "manual"
+    account_id = str((payload or {}).get("account_id", "manual")).strip() or "manual"
     housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
 
-    posts_file = cfg.resolved_output_dir / "posts.csv"
-    is_new = not posts_file.is_file()
+    conn = db_mod.get_connection()
     try:
-        with open(posts_file, "a", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            if is_new:
-                writer.writerow(["timestamp", "video_id", "clip_idx", "platform", "status"])
-            writer.writerow([int(time.time()), video_id, idx, platform, "posted"])
-    except Exception as exc:
-        logger.warning("Could not write to posts.csv: %s", exc)
+        clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
+        c_hash = _file_sha256(clip_path) if clip_path.is_file() else hashlib.sha256(f"{video_id}:{idx}".encode()).hexdigest()
+        db_mod.append_audit_event(
+            conn,
+            event_type=f"mark_posted:{platform}",
+            account_id=account_id,
+            job_id=f"{video_id}:{idx}",
+            content_hash=c_hash,
+        )
+    finally:
+        conn.close()
 
     return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "posted": True})
 
@@ -2623,56 +2847,160 @@ async def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
     return JSONResponse({"ok": True, "pack": pack})
 
 
+@app.post("/api/publish/confirm-token")
+async def api_publish_confirm_token(payload: dict[str, Any]) -> JSONResponse:
+    """Mint a one-time HMAC confirm token bound to (job_id, account_id, content_hash, expires_at) (A3)."""
+    account_id = str(payload.get("account_id", "")).strip()
+    if not account_id:
+        raise HTTPException(400, "Explicit account_id is required")
+
+    video_id = str(payload.get("video_id", "")).strip()
+    if video_id:
+        idx = int(payload.get("idx", 0))
+        cfg = _get_config()
+        clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
+        if not clip_path.is_file():
+            raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
+        job_id = f"{video_id}:{idx}"
+        content_hash = _file_sha256(clip_path)
+    else:
+        job_id = str(payload.get("job_id", "")).strip()
+        content_hash = str(payload.get("content_hash", "")).strip()
+        if not job_id or not content_hash:
+            raise HTTPException(400, "video_id or (job_id, content_hash) is required")
+
+    minted = mint_confirm_token(job_id=job_id, account_id=account_id, content_hash=content_hash)
+    return JSONResponse({"ok": True, **minted})
+
+
 @app.post("/api/publish/direct/{video_id}/{idx}")
 async def api_publish_direct(video_id: str, idx: int, payload: dict[str, Any]) -> JSONResponse:
-    """Publish clip directly to selected platform via official API (or dry run)."""
-    from autoclipper.api_publishers import publish_clip
+    """Publish clip directly to selected platform via official API with full A1-A8 & DB3 guards."""
+    from autoclipper import db as db_mod
+    from autoclipper.api_publishers import publish_clip, verify_who_am_i
     from autoclipper.models import Meta
 
-    platform = payload.get("platform", "").lower()
+    platform = str(payload.get("platform", "")).lower().strip()
+    account_id = str(payload.get("account_id", "")).strip()
     dry_run = bool(payload.get("dry_run", False))
-    confirmed = bool(payload.get("confirmed", False))
-    privacy_status = payload.get("privacy_status", "private")
+    confirm_token = payload.get("confirm_token")
+    visibility = "public" if str(payload.get("visibility", "private")).lower() == "public" else "private"
+    first_publish_confirmed = bool(payload.get("first_publish_confirmed", False))
 
-    if not dry_run and not confirmed:
-        raise HTTPException(400, "Explicit user confirmation ('confirmed': true) required to publish online.")
+    if not account_id:
+        raise HTTPException(400, "Explicit account_id is required (A1)")
+    if not platform:
+        raise HTTPException(400, "platform is required")
 
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    clip_path = out_dir / f"clip_{idx}.mp4"
+    clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
     if not clip_path.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
 
-    meta_path = out_dir / "upload_metadata.json"
-    meta = None
-    if meta_path.is_file():
-        try:
-            with open(meta_path, "r", encoding="utf-8") as f:
-                meta_dict = json.load(f)
-            clips_meta = meta_dict.get("clips", [])
-            if idx < len(clips_meta):
-                c_info = clips_meta[idx]
-                meta = Meta(
-                    title=c_info.get("title", f"Clip #{idx + 1}"),
-                    hook=c_info.get("hook", ""),
-                    pinned_comment=c_info.get("pinned_comment", ""),
-                    hashtags=c_info.get("hashtags", []),
-                    caption=c_info.get("caption", c_info.get("title", "")),
+    job_id = f"{video_id}:{idx}"
+    content_hash = _file_sha256(clip_path)
+
+    conn = db_mod.get_connection()
+    try:
+        if db_mod.is_publish_queue_paused(conn):
+            raise HTTPException(503, "Publish queue is paused due to emergency lockdown")
+        if not db_mod.verify_audit_chain(conn):
+            raise HTTPException(500, "Audit log integrity check failed; publishing blocked")
+
+        if not dry_run:
+            if not verify_and_consume_confirm_token(
+                confirm_token if isinstance(confirm_token, str) else None,
+                job_id=job_id,
+                account_id=account_id,
+                content_hash=content_hash,
+            ):
+                raise HTTPException(403, "Valid single-use HMAC confirm_token required to publish")
+
+            if not db_mod.is_first_publish_confirmed(conn, account_id=account_id, platform=platform):
+                if not first_publish_confirmed:
+                    raise HTTPException(
+                        400,
+                        "First publish for this account/platform requires explicit first_publish_confirmed=true",
+                    )
+                db_mod.mark_first_publish_confirmed(conn, account_id=account_id, platform=platform)
+
+            ok_id, id_msg = verify_who_am_i(platform, account_id)
+            if not ok_id:
+                db_mod.append_audit_event(
+                    conn,
+                    event_type=f"whoami_mismatch:{platform}",
+                    account_id=account_id,
+                    job_id=job_id,
+                    content_hash=content_hash,
                 )
-        except Exception as e:
-            logger.warning("Could not read upload_metadata.json for publish: %s", e)
+                raise HTTPException(403, id_msg or "Platform account identity verification failed")
 
-    if meta is None:
-        meta = Meta(
-            title=f"Clip #{idx + 1}",
-            hook="Check this out",
-            pinned_comment="Follow for more daily clips!",
-            hashtags=["#Shorts"],
-            caption=f"Clip #{idx + 1}",
+            is_new, idem_key = db_mod.reserve_idempotency_key(
+                conn,
+                job_id=job_id,
+                account_id=account_id,
+                platform=platform,
+                content_hash=content_hash,
+            )
+            if not is_new:
+                raise HTTPException(409, "Duplicate publish blocked by server-side idempotency guard")
+        else:
+            idem_key = ""
+
+        out_dir = safe_join(cfg.resolved_output_dir, video_id)
+        meta_path = out_dir / "upload_metadata.json"
+        meta = None
+        if meta_path.is_file():
+            try:
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta_dict = json.load(f)
+                clips_meta = meta_dict.get("clips", [])
+                if idx < len(clips_meta):
+                    c_info = clips_meta[idx]
+                    meta = Meta(
+                        title=c_info.get("title", f"Clip #{idx + 1}"),
+                        hook=c_info.get("hook", ""),
+                        pinned_comment=c_info.get("pinned_comment", ""),
+                        hashtags=c_info.get("hashtags", []),
+                        caption=c_info.get("caption", c_info.get("title", "")),
+                    )
+            except Exception as e:
+                logger.warning("Could not read upload_metadata.json for publish: %s", e)
+
+        if meta is None:
+            meta = Meta(
+                title=f"Clip #{idx + 1}",
+                hook="Check this out",
+                pinned_comment="Follow for more daily clips!",
+                hashtags=["#Shorts"],
+                caption=f"Clip #{idx + 1}",
+            )
+
+        res = publish_clip(
+            platform,
+            clip_path,
+            meta,
+            account_id=account_id,
+            dry_run=dry_run,
+            visibility=visibility,
         )
-
-    res = publish_clip(platform, clip_path, meta, dry_run=dry_run, privacy_status=privacy_status)
-    return JSONResponse(res.to_dict())
+        if not dry_run and idem_key:
+            db_mod.update_idempotency_status(
+                conn,
+                idem_key,
+                status="published" if res.success else "failed",
+                remote_id=res.remote_id,
+            )
+        db_mod.append_audit_event(
+            conn,
+            event_type=f"publish:{platform}:{'dry_run' if dry_run else ('ok' if res.success else 'fail')}",
+            account_id=account_id,
+            job_id=job_id,
+            content_hash=content_hash,
+        )
+        return JSONResponse(res.to_dict())
+    finally:
+        conn.close()
 
 
 @app.get("/api/schedules")
@@ -2687,10 +3015,11 @@ async def api_schedules_list(status: str | None = None, platform: str | None = N
 
 @app.post("/api/schedules")
 async def api_schedules_add(payload: dict[str, Any]) -> JSONResponse:
-    """Schedule a clip for publication across platforms."""
+    """Schedule a clip for publication across platforms bound to an explicit account_id (A1)."""
     from autoclipper.scheduler import SchedulerQueue
 
     video_id = str(payload.get("video_id", "")).strip()
+    account_id = str(payload.get("account_id", "")).strip()
     clip_idx = int(payload.get("clip_idx", 0))
     platforms = payload.get("platforms", ["youtube_shorts"])
     scheduled_time = str(payload.get("scheduled_time", "")).strip()
@@ -2698,11 +3027,13 @@ async def api_schedules_add(payload: dict[str, Any]) -> JSONResponse:
     caption = str(payload.get("caption", "")).strip()
     hashtags = payload.get("hashtags", [])
 
+    if not account_id:
+        raise HTTPException(400, "Explicit account_id is required (A1)")
     if not video_id or not scheduled_time:
         raise HTTPException(400, "Missing video_id or scheduled_time")
 
     cfg = _get_config()
-    clip_path = cfg.resolved_output_dir / video_id / f"clip_{clip_idx}.mp4"
+    clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{clip_idx}.mp4")
 
     queue = SchedulerQueue()
     item = queue.schedule_clip(
@@ -2714,6 +3045,7 @@ async def api_schedules_add(payload: dict[str, Any]) -> JSONResponse:
         title=title,
         caption=caption,
         hashtags=hashtags,
+        account_id=account_id,
     )
     return JSONResponse({"ok": True, "item": item.to_dict()})
 
@@ -2726,3 +3058,139 @@ async def api_schedules_delete(item_id: str) -> JSONResponse:
     queue = SchedulerQueue()
     cancelled = queue.cancel_schedule(item_id)
     return JSONResponse({"ok": cancelled})
+
+
+@app.post("/api/consent/biometric")
+async def api_consent_biometric(payload: dict[str, Any]) -> JSONResponse:
+    """Record explicit user consent for biometric face/voice processing (PV1)."""
+    from autoclipper import db as db_mod
+
+    granted = bool(payload.get("granted", False))
+    details = str(payload.get("details", ""))[:200]
+    conn = db_mod.get_connection()
+    try:
+        db_mod.set_biometric_consent(conn, granted, consent_type="biometric", details=details)
+        db_mod.append_audit_event(
+            conn,
+            event_type="biometric_consent",
+            account_id="local_user",
+            job_id="consent",
+            content_hash=hashlib.sha256(f"biometric:{granted}".encode()).hexdigest(),
+        )
+    finally:
+        conn.close()
+    return JSONResponse({"ok": True, "granted": granted})
+
+
+@app.post("/api/admin/wipe-all-data")
+async def api_admin_wipe_all_data(payload: dict[str, Any]) -> JSONResponse:
+    """Wipe jobs, caches, DB rows, and keyring tokens after HMAC confirmation (PV6)."""
+    from autoclipper import db as db_mod
+    from autoclipper.api_publishers import revoke_and_delete_account_tokens
+    from autoclipper.publisher import Platform
+
+    account_id = str(payload.get("account_id", "admin")).strip() or "admin"
+    confirm_token = payload.get("confirm_token")
+    if not verify_and_consume_confirm_token(
+        confirm_token if isinstance(confirm_token, str) else None,
+        job_id="wipe-all-data",
+        account_id=account_id,
+        content_hash="wipe-all-data",
+    ):
+        raise HTTPException(403, "Valid HMAC confirm_token required for wipe-all-data")
+
+    cfg = _get_config()
+    for plat in Platform:
+        revoke_and_delete_account_tokens(plat.value, account_id)
+
+    conn = db_mod.get_connection()
+    try:
+        with conn:
+            conn.execute("DELETE FROM scheduled_posts")
+            conn.execute("DELETE FROM publish_idempotency")
+            conn.execute("DELETE FROM user_consents")
+            conn.execute("DELETE FROM account_publish_state")
+        db_mod.append_audit_event(
+            conn,
+            event_type="admin_wipe_all_data",
+            account_id=account_id,
+            job_id="wipe-all-data",
+            content_hash=hashlib.sha256(b"wipe-all-data").hexdigest(),
+        )
+    finally:
+        conn.close()
+
+    for target_dir in (cfg.resolved_work_dir, cfg.resolved_output_dir):
+        if target_dir.is_dir():
+            for child in list(target_dir.iterdir()):
+                try:
+                    housekeeping.safe_rm(child, roots=[target_dir.resolve()])
+                except Exception:
+                    pass
+
+    return JSONResponse({"ok": True, "wiped": True})
+
+
+@app.post("/api/admin/panic")
+async def api_admin_panic(payload: dict[str, Any] | None = None) -> JSONResponse:
+    """Emergency Lockdown: pause queue, rotate secrets, revoke tokens, log CRITICAL (OP2)."""
+    global SESSION_TOKEN, _CONFIRM_HMAC_KEY
+    from autoclipper import db as db_mod
+    from autoclipper.api_publishers import revoke_and_delete_account_tokens
+    from autoclipper.publisher import Platform
+
+    logger.critical("EMERGENCY LOCKDOWN TRIGGERED via /api/admin/panic")
+
+    with _AUTH_LOCK:
+        SESSION_TOKEN = secrets.token_urlsafe(32)
+        _CONFIRM_HMAC_KEY = secrets.token_bytes(32)
+        _SESSIONS.clear()
+        _PENDING_OTPS.clear()
+        _CONFIRM_USED_JTIS.clear()
+
+    acct = str((payload or {}).get("account_id", "")).strip()
+    if acct:
+        for plat in Platform:
+            revoke_and_delete_account_tokens(plat.value, acct)
+
+    conn = db_mod.get_connection()
+    try:
+        db_mod.set_publish_queue_paused(conn, True)
+        db_mod.append_audit_event(
+            conn,
+            event_type="emergency_panic",
+            account_id=acct or "system",
+            job_id="panic",
+            content_hash=hashlib.sha256(b"panic").hexdigest(),
+        )
+    finally:
+        conn.close()
+
+    return JSONResponse({"ok": True, "lockdown": True, "publish_queue_paused": True})
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="AutoClipper Web UI")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--dry-run-startup", action="store_true")
+    args = parser.parse_args()
+
+    if args.dry_run_startup:
+        from autoclipper.api_publishers import cleanup_legacy_credentials_file
+        from autoclipper.startup_check import StartupCheckError, run_startup_checks
+
+        cleanup_legacy_credentials_file()
+        try:
+            checks = run_startup_checks(host=args.host, debug=False)
+            print("Startup checks OK:", ", ".join(checks))
+            sys.exit(0)
+        except StartupCheckError as exc:
+            print(f"Startup check FAILED: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+    import uvicorn
+
+    uvicorn.run(app, host=args.host, port=args.port)

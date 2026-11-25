@@ -322,6 +322,18 @@ def diarize_audio_samples(
     )
 
 
+def require_biometric_consent(db_path: Path | str | None = None) -> None:
+    """Enforce explicit user consent before biometric voice diarization (PV1)."""
+    from autoclipper import db as db_mod
+
+    conn = db_mod.get_connection(db_path)
+    try:
+        if not db_mod.has_biometric_consent(conn, "biometric"):
+            raise PermissionError("Biometric voice diarization requires explicit user consent.")
+    finally:
+        conn.close()
+
+
 def diarize(
     audio_path: Path | str,
     num_speakers: int = 2,
@@ -332,6 +344,7 @@ def diarize(
     If pyannote.audio is available and authorized via HF_TOKEN, runs neural diarization.
     Otherwise, cleanly executes local spectral VAD clustering. Never breaks the pipeline.
     """
+    require_biometric_consent()
     audio_p = Path(audio_path).resolve()
     if not audio_p.exists():
         raise FileNotFoundError(f"Audio file does not exist: {audio_p}")

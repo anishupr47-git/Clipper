@@ -69,12 +69,9 @@ class WatchDeduplicator:
         self._init_table()
 
     def _get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        with conn:
-            conn.execute("PRAGMA journal_mode = WAL;")
-            conn.execute("PRAGMA busy_timeout = 5000;")
-        return conn
+        from autoclipper import db as db_mod
+
+        return db_mod.get_connection(self.db_path)
 
     def _init_table(self) -> None:
         with self._get_connection() as conn:

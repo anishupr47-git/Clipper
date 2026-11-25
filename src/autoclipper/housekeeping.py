@@ -139,7 +139,7 @@ def safe_rm(path: Path | str, roots: list[Path], dry_run: bool = False) -> int:
 def cleanup_after_render(
     work_dir: Path | str,
     roots: list[Path],
-    keep_source: bool = True,
+    keep_source: bool = False,
     keep_cuts: bool = False,
     dry_run: bool = False,
 ) -> int:
@@ -290,4 +290,39 @@ def sweep(
     freed = 0
     freed += cleanup_posted(output_dir, roots=roots, grace_hours=grace_hours, dry_run=dry_run)
     freed += evict_oldest_work(work_root, roots=roots, min_free_gb=min_free_gb, dry_run=dry_run, queue=queue)
+    return freed
+
+
+def sweep_expired(
+    work_root: Path | str,
+    output_dir: Path | str,
+    *,
+    data_dir: Path | str | None = None,
+    max_age_days: int = 30,
+    dry_run: bool = False,
+) -> int:
+    """Enforce user-only ACLs on data/ & work/ and purge work/output artifacts older than max_age_days (PV2)."""
+    from autoclipper.security.paths import ensure_user_only_dir
+
+    wp = ensure_user_only_dir(work_root)
+    op = Path(output_dir).resolve()
+    if data_dir is not None:
+        ensure_user_only_dir(data_dir)
+
+    roots = [wp, op]
+    protected = _get_active_job_dirs(wp)
+    cutoff = time.time() - (max_age_days * 86400.0)
+    freed = 0
+
+    for root_dir in (wp, op):
+        if not root_dir.is_dir():
+            continue
+        for entry in root_dir.iterdir():
+            if not entry.is_dir() or entry.name in protected:
+                continue
+            try:
+                if entry.stat().st_mtime < cutoff:
+                    freed += safe_rm(entry, roots=roots, dry_run=dry_run)
+            except OSError:
+                continue
     return freed

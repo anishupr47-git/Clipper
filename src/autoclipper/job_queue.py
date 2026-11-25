@@ -33,15 +33,11 @@ def get_default_db_path(work_dir: Path | str | None = None) -> Path:
 
 def init_db(db_path: Path | str) -> sqlite3.Connection:
     """Initialize database tables with WAL mode and busy timeouts."""
-    path = Path(db_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    from autoclipper import db as db_mod
 
-    conn = sqlite3.connect(str(path), check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    path = Path(db_path)
+    conn = db_mod.get_connection(path)
     with conn:
-        conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA busy_timeout = 5000;")
-        conn.execute("PRAGMA foreign_keys = ON;")
 
         conn.execute("""
             CREATE TABLE IF NOT EXISTS jobs (
@@ -151,12 +147,10 @@ class JobQueue:
         self.recover_interrupted_jobs()
 
     def get_connection(self) -> sqlite3.Connection:
-        """Get or create connection with Row factory."""
-        conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode = WAL;")
-        conn.execute("PRAGMA busy_timeout = 5000;")
-        return conn
+        """Get or create hardened SQLite connection with Row factory."""
+        from autoclipper import db as db_mod
+
+        return db_mod.get_connection(self.db_path)
 
     def recover_interrupted_jobs(self) -> list[str]:
         """Detect jobs left in 'running' state after process crash and mark 'interrupted'."""
