@@ -69,125 +69,48 @@ VIRAL_CHAT_TOKENS = {
 
 
 def detect_platform(target: str | Path) -> PlatformInfo:
-    """Classify video source and extract canonical identifiers."""
+    """Classify video source and extract canonical identifiers via validate_media_url (V1-V4)."""
+    from autoclipper.security.url_validator import MediaURLValidationError, validate_media_url
+
     s = str(target).strip()
-    p = Path(s)
 
-    # 1. Local file detection
-    if p.exists() and p.is_file():
-        clean_stem = re.sub(r"[^A-Za-z0-9_-]", "_", p.stem)[:32]
-        file_hash = hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
-        safe_id = f"local_{clean_stem}_{file_hash}"
-        return PlatformInfo(
-            platform=PlatformType.LOCAL_FILE,
-            raw_input=s,
-            canonical_url=str(p.resolve()),
-            video_id=safe_id,
-            content_type="local",
-        )
+    # 1. Local file detection (guard against flag/URL tricks before stat)
+    if not s.startswith("-") and "://" not in s and "\x00" not in s:
+        try:
+            p = Path(s)
+            if p.exists() and p.is_file():
+                clean_stem = re.sub(r"[^A-Za-z0-9_-]", "_", p.stem)[:32]
+                file_hash = hashlib.sha256(s.encode("utf-8")).hexdigest()[:8]
+                safe_id = f"local_{clean_stem}_{file_hash}"
+                return PlatformInfo(
+                    platform=PlatformType.LOCAL_FILE,
+                    raw_input=s,
+                    canonical_url=str(p.resolve()),
+                    video_id=safe_id,
+                    content_type="local",
+                )
+        except OSError:
+            pass
 
-    # 2. Parse URL
+    # 2. Remote media URL validation through single canonical validator
     try:
-        parsed = urlparse(s)
-    except Exception:
+        validated = validate_media_url(s)
+        plat_enum = PlatformType(validated.platform)
+        return PlatformInfo(
+            platform=plat_enum,
+            raw_input=s,
+            canonical_url=validated.canonical_url,
+            video_id=validated.video_id,
+            content_type=validated.content_type,
+        )
+    except (MediaURLValidationError, ValueError):
         return PlatformInfo(
             platform=PlatformType.UNSUPPORTED,
             raw_input=s,
-            canonical_url=s,
+            canonical_url="",
             video_id="unsupported",
             content_type="unknown",
         )
-
-    host = (parsed.hostname or "").lower()
-    path = parsed.path
-
-    # YouTube
-    if any(h in host for h in ("youtube.com", "youtu.be")):
-        # Extract 11-char ID
-        vid_match = re.search(r"(?:v=|\/shorts\/|\/live\/|youtu\.be\/)([A-Za-z0-9_-]{11})", s)
-        vid_id = vid_match.group(1) if vid_match else "unknown_yt"
-        content_type = "clip" if "/shorts/" in path else "vod"
-        return PlatformInfo(
-            platform=PlatformType.YOUTUBE,
-            raw_input=s,
-            canonical_url=f"https://www.youtube.com/watch?v={vid_id}",
-            video_id=vid_id,
-            content_type=content_type,
-        )
-
-    # Twitch
-    if "twitch.tv" in host:
-        # Twitch Clip: clips.twitch.tv/<id> or twitch.tv/<channel>/clip/<id>
-        clip_match = re.search(r"(?:clips\.twitch\.tv\/|twitch\.tv\/[^/]+\/clip\/)([A-Za-z0-9_-]+)", s)
-        if clip_match:
-            cid = clip_match.group(1)
-            return PlatformInfo(
-                platform=PlatformType.TWITCH,
-                raw_input=s,
-                canonical_url=f"https://clips.twitch.tv/{cid}",
-                video_id=f"twitch_clip_{cid}",
-                content_type="clip",
-            )
-        # Twitch VOD: twitch.tv/videos/<id>
-        vod_match = re.search(r"twitch\.tv\/videos\/(\d+)", s)
-        if vod_match:
-            vid = vod_match.group(1)
-            return PlatformInfo(
-                platform=PlatformType.TWITCH,
-                raw_input=s,
-                canonical_url=f"https://www.twitch.tv/videos/{vid}",
-                video_id=f"twitch_{vid}",
-                content_type="vod",
-            )
-
-    # Kick
-    if "kick.com" in host:
-        # Kick VOD / Clip: kick.com/video/<uuid> or kick.com/<channel>/videos/<uuid>
-        kick_match = re.search(r"(?:video|videos|clips)\/([a-f0-9-]+)", s)
-        if kick_match:
-            kid = kick_match.group(1)
-            return PlatformInfo(
-                platform=PlatformType.KICK,
-                raw_input=s,
-                canonical_url=s,
-                video_id=f"kick_{kid[:12]}",
-                content_type="vod",
-            )
-
-    # Rumble
-    if "rumble.com" in host:
-        rumble_match = re.search(r"rumble\.com\/(?:v([a-z0-9]+)|([a-z0-9-]+)\.html)", s)
-        if rumble_match:
-            rid = rumble_match.group(1) or rumble_match.group(2)
-            safe_rid = re.sub(r"[^a-zA-Z0-9_-]", "", rid)[:16]
-            return PlatformInfo(
-                platform=PlatformType.RUMBLE,
-                raw_input=s,
-                canonical_url=s,
-                video_id=f"rumble_{safe_rid}",
-                content_type="video",
-            )
-
-    # X / Twitter
-    if any(h in host for h in ("x.com", "twitter.com")):
-        x_match = re.search(r"status\/(\d+)", s)
-        if x_match:
-            xid = x_match.group(1)
-            return PlatformInfo(
-                platform=PlatformType.X_TWITTER,
-                raw_input=s,
-                canonical_url=f"https://x.com/i/status/{xid}",
-                video_id=f"x_{xid}",
-                content_type="video",
-            )
-
-    return PlatformInfo(
-        platform=PlatformType.UNSUPPORTED,
-        raw_input=s,
-        canonical_url=s,
-        video_id="unsupported",
-        content_type="unknown",
-    )
 
 
 def get_platform_ytdlp_opts(

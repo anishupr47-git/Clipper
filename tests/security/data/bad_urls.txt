@@ -1,0 +1,54 @@
+# AutoClipper Malicious & Disallowed URL Test Corpus (SECURITY.md V9)
+# Every non-empty, non-comment line MUST be rejected by validate_media_url().
+
+# --- Non-HTTPS schemes ---
+http://www.youtube.com/watch?v=dQw4w9WgXcQ
+http://youtu.be/dQw4w9WgXcQ
+file:///etc/passwd
+file:///C:/Windows/System32/drivers/etc/hosts
+javascript:alert(1)
+data:text/html,<script>alert(1)</script>
+ftp://youtube.com/watch?v=dQw4w9WgXcQ
+gopher://127.0.0.1:6379/_INFO
+
+# --- Disallowed ports ---
+https://www.youtube.com:8080/watch?v=dQw4w9WgXcQ
+https://www.youtube.com:80/watch?v=dQw4w9WgXcQ
+https://www.twitch.tv:8443/videos/214589123
+
+# --- Userinfo / credential injection ---
+https://youtube.com@evil.com/watch?v=dQw4w9WgXcQ
+https://user:pass@www.youtube.com/watch?v=dQw4w9WgXcQ
+https://www.youtube.com#@evil.com/watch?v=dQw4w9WgXcQ
+
+# --- Lookalike / subdomain smuggling ---
+https://evil-youtube.com/watch?v=dQw4w9WgXcQ
+https://youtube.com.evil.io/watch?v=dQw4w9WgXcQ
+https://not-twitch.tv/videos/214589123
+https://twitch.tv.attacker.com/videos/214589123
+https://evil-kick.com/video/550e8400-e29b-41d4-a716-446655440000
+https://rumble.com.evil.org/v4abc12-video.html
+https://evil-x.com/user/status/1850123456789012345
+
+# --- SSRF / IP literals / local / internal ---
+https://127.0.0.1/watch?v=dQw4w9WgXcQ
+https://[::1]/watch?v=dQw4w9WgXcQ
+https://[::ffff:127.0.0.1]/watch?v=dQw4w9WgXcQ
+https://169.254.169.254/latest/meta-data/
+https://10.0.0.1/watch?v=dQw4w9WgXcQ
+https://192.168.1.1/watch?v=dQw4w9WgXcQ
+https://2130706433/watch?v=dQw4w9WgXcQ
+https://0x7f000001/watch?v=dQw4w9WgXcQ
+https://0177.0.0.1/watch?v=dQw4w9WgXcQ
+https://localhost/watch?v=dQw4w9WgXcQ
+https://video.localhost/watch?v=dQw4w9WgXcQ
+https://media.local/watch?v=dQw4w9WgXcQ
+https://metadata.google.internal/computeMetadata/v1/
+
+# --- Homograph / IDN / control chars / CLI flag injection ---
+https://уоutube.com/watch?v=dQw4w9WgXcQ
+https://xn--youtub-e1a.com/watch?v=dQw4w9WgXcQ
+--exec=calc.exe
+--config-location=/tmp/evil.conf
+https://www.youtube.com/watch?v=dQw4w9WgXcQ%00.mp4
+https://www.youtube.com/watch?v=../../etc/passwd

@@ -34,55 +34,14 @@ def validate_video_id(s: str) -> str:
 def validate_url(url: str) -> str:
     """Validate a YouTube URL and return the canonical https://www.youtube.com/watch?v=<id>.
 
-    Rejects non-https, credentials, custom ports, disallowed domains, and malformed IDs.
+    Delegates to the canonical security.validate_media_url wrapper (V1-V4, V8).
     """
-    if not isinstance(url, str):
-        raise ValueError("URL must be a string")
+    from autoclipper.security.url_validator import validate_media_url
 
-    parsed = urlparse(url)
-
-    if parsed.scheme.lower() != "https":
-        raise ValueError(f"Disallowed scheme: {parsed.scheme!r}. Must be https.")
-
-    if parsed.username or parsed.password:
-        raise ValueError("Credentials in URL are not allowed.")
-
-    if parsed.port is not None:
-        raise ValueError(f"Explicit port in URL is not allowed: {parsed.port}.")
-
-    host = (parsed.hostname or "").lower()
-    if host not in ALLOWED_HOSTS:
-        raise ValueError(f"Disallowed host: {host!r}. Allowed hosts: {sorted(ALLOWED_HOSTS)}.")
-
-    video_id: str | None = None
-    path = parsed.path
-
-    if host == "youtu.be":
-        # format: https://youtu.be/<id>
-        video_id = path.strip("/")
-    else:
-        # format: /watch?v=<id> or /shorts/<id> or /live/<id>
-        if path == "/watch":
-            qs = parse_qs(parsed.query)
-            v_list = qs.get("v")
-            if v_list:
-                video_id = v_list[0]
-        elif path.startswith("/shorts/"):
-            parts = [p for p in path.split("/") if p]
-            if len(parts) >= 2:
-                video_id = parts[1]
-        elif path.startswith("/live/"):
-            parts = [p for p in path.split("/") if p]
-            if len(parts) >= 2:
-                video_id = parts[1]
-
-    if not video_id:
-        raise ValueError(f"Could not extract video_id from URL: {url!r}")
-
-    # Validate extracted video id format
-    validate_video_id(video_id)
-
-    return f"https://www.youtube.com/watch?v={video_id}"
+    validated = validate_media_url(url)
+    if validated.platform != "youtube":
+        raise ValueError(f"Disallowed host for YouTube URL: {validated.host!r}")
+    return validated.canonical_url
 
 
 def local_video_id(path: Path | str) -> str:
@@ -103,18 +62,10 @@ def local_video_id(path: Path | str) -> str:
 
 
 def safe_join(root: Path | str, *parts: str | Path) -> Path:
-    """Safely resolve child path under root directory, preventing directory traversal."""
-    resolved_root = Path(root).resolve()
-    target = resolved_root
+    """Safely resolve child path under root directory, delegating to security.safe_join (F1, F2)."""
+    from autoclipper.security.paths import safe_join as _sec_safe_join
 
-    for part in parts:
-        clean_part = str(part).replace("\\", "/")
-        target = (target / clean_part).resolve()
-
-    if not target.is_relative_to(resolved_root):
-        raise ValueError(f"Path traversal detected: {parts} escapes root {resolved_root}")
-
-    return target
+    return _sec_safe_join(root, *parts)
 
 
 def ass_escape(text: str, max_length: int = 500) -> str:
@@ -269,85 +220,10 @@ def run(
     timeout: int = 300,
     cwd: Path | str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Execute a command without shell=True, with process tree timeout management.
+    """Execute a command safely via security.proc.run (P1, E1, E2, E4)."""
+    from autoclipper.security.proc import run as _sec_run
 
-    Auto-inserts '-nostdin' for FFmpeg invocations.
-    """
-    if not cmd:
-        raise ValueError("Empty command list")
-
-    exec_cmd = list(cmd)
-    first_arg = Path(exec_cmd[0]).stem.lower()
-    if first_arg == "ffmpeg" and "-nostdin" not in exec_cmd:
-        exec_cmd = [exec_cmd[0], "-nostdin", *exec_cmd[1:]]
-
-    # Redact sensitive parameters for logging
-    redacted = []
-    skip_next = False
-    for item in exec_cmd:
-        if skip_next:
-            redacted.append("***")
-            skip_next = False
-        elif item in ("--cookies", "--cookies-from-browser"):
-            redacted.append(item)
-            skip_next = True
-        else:
-            redacted.append(item)
-    logger.debug("Executing command: %s", " ".join(redacted))
-
-    is_windows = sys.platform == "win32"
-    creationflags = 0
-    start_new_session = False
-    if not is_windows:
-        start_new_session = True
-
-    proc = subprocess.Popen(
-        exec_cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
-        cwd=cwd,
-        creationflags=creationflags,
-        start_new_session=start_new_session,
-    )
-
-    try:
-        stdout, stderr = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired as exc:
-        if is_windows:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        else:
-            try:
-                if hasattr(os, "getpgid") and hasattr(os, "killpg"):
-                    pgid = os.getpgid(proc.pid)
-                    sig = getattr(signal, "SIGKILL", signal.SIGTERM)
-                    os.killpg(pgid, sig)
-                else:
-                    proc.kill()
-            except (ProcessLookupError, OSError):
-                pass
-        proc.kill()
-        proc.communicate()
-        raise subprocess.TimeoutExpired(
-            cmd=exec_cmd,
-            timeout=timeout,
-            output=exc.output,
-            stderr=exc.stderr,
-        ) from exc
-
-    return subprocess.CompletedProcess(
-        args=exec_cmd,
-        returncode=proc.returncode,
-        stdout=stdout,
-        stderr=stderr,
-    )
+    return _sec_run(cmd, timeout=timeout, cwd=cwd)
 
 
 def strip_emojis(text: str) -> str:
