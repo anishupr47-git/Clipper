@@ -3,8 +3,8 @@
 Governed by PLAN.md §6.15 and EXECUTION.md Phase 1.
 """
 
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
 import typer
@@ -249,19 +249,6 @@ def run(
     )
 
     console.print(f"[bold green]AutoClipper run finished successfully![/bold green] Output available at: {out_dir}")
-
-
-@app.command()
-def review(
-    video_id: str = typer.Argument(..., help="Video ID to inspect in review UI"),
-    port: int = typer.Option(7860, "--port", "-p", help="Port to serve review UI"),
-    config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
-) -> None:
-    """Launch interactive Gradio review UI for manual clip inspection and trim adjustments."""
-    cfg = load_config(config)
-    vid = validate_video_id(video_id)
-    from autoclipper.review import launch_review_ui
-    launch_review_ui(vid, cfg, port=port)
 
 
 @app.command()
@@ -688,7 +675,6 @@ def demo_cmd(
     config: Path | None = typer.Option(None, "--config", "-c", help="Path to config.yaml"),
 ) -> None:
     """Run reproducible demo showcase producing a 15s clip with kinetic captions and metadata in <30s."""
-    import sys
     from scripts.demo import run_demo_job
 
     cfg = load_config(config)
@@ -778,7 +764,7 @@ def live_cmd(
     from autoclipper.live import LiveStreamBuffer
     from autoclipper.platforms import detect_platform
 
-    cfg = load_config(config)
+    load_config(config)
     plat = detect_platform(stream_url)
     stream_id = plat.video_id if plat.video_id != "unsupported" else f"live_{int(time.time())}"
 
@@ -864,6 +850,7 @@ def ask_cmd(
 ) -> None:
     """Ask your stream: natural-language semantic & keyword retrieval over video speech."""
     import json
+
     from autoclipper.search.core import Sent
     from autoclipper.search.embed import OllamaEmbedder
     from autoclipper.search.engine import SearchEngine, SearchRequest

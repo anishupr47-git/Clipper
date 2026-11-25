@@ -27,9 +27,6 @@ dev = [
   "ruff",
   "pip-audit"
 ]
-review = [
-  "gradio>=4.26"
-]
 ui = [
   "fastapi>=0.111",
   "uvicorn>=0.30",

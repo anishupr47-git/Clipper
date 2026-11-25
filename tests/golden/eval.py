@@ -4,9 +4,9 @@ Governed by PLAN.md §7.6, TESTS.md §3, and PROMPTS_GUIDE.md §8.
 Evaluates the hit@3 metric across benchmark videos: target hit@3 >= 60% with IoU >= 0.50.
 """
 
-from pathlib import Path
 import json
 import sys
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 

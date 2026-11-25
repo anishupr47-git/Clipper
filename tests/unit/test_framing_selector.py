@@ -4,9 +4,7 @@ Governed by AutoClipper Framing, Fidelity and Problem Catalog (v3) §3, §9 (Pro
 and §10 (Step 10).
 """
 
-import pytest
 
-from autoclipper.facecam import FacecamRect
 from autoclipper.framing import auto_select_framing, smooth_framing_modes
 
 

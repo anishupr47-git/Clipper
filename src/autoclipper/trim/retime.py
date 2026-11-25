@@ -13,7 +13,7 @@ def source_to_clip_time(
     segments: Sequence[TimelineSegment],
 ) -> float | None:
     """Transforms a source video timestamp to its continuous trimmed clip timestamp.
-    
+
     Returns:
         Remapped time in seconds, or None if the timestamp falls inside a deleted cut.
     """
@@ -53,7 +53,7 @@ def remap_words(
     segments: Sequence[TimelineSegment],
 ) -> list[dict]:
     """Remaps Faster-Whisper word-level timestamp dictionaries through the segment cuts.
-    
+
     Each word dict has keys {"start": float, "end": float, "word": str}.
     Words falling into deleted regions are dropped.
     """
@@ -117,7 +117,7 @@ def remap_ass_subtitles(
     segments: Sequence[TimelineSegment],
 ) -> str:
     """Remaps all Dialogue lines in an ASS subtitle script through segment cuts.
-    
+
     Lines falling entirely in deleted intervals are purged.
     Lines spanning preserved intervals have their Start/End updated.
     """

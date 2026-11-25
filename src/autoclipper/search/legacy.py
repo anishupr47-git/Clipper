@@ -8,14 +8,13 @@ Governed by V3_PLAN.md Phase 7, Task 7.4:
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import json
 import math
 import re
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from autoclipper.config import Config, load_config
 from autoclipper.models import Sentence
 
 

@@ -14,9 +14,7 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pytest
 
-from autoclipper.search import core as sc
 from autoclipper.search.core import Sent
 from autoclipper.search.embed import MockEmbedder, OllamaEmbedder
 from autoclipper.search.engine import SearchEngine, SearchRequest
@@ -57,7 +55,7 @@ def test_golden_search_benchmark(tmp_path: Path):
     latencies: list[float] = []
 
     for t_idx, t_data in enumerate(transcripts):
-        video_id = t_data["video_id"]
+        t_data["video_id"]
         raw_sents = t_data["sentences"]
         queries = t_data["queries"]
 
@@ -136,10 +134,10 @@ def test_golden_search_benchmark(tmp_path: Path):
     p50_ms = float(np.percentile(latencies, 50))
     p95_ms = float(np.percentile(latencies, 95))
 
-    print(f"\n=================================================================")
-    print(f"  AUTO-CLIPPER ASK YOUR STREAM — GOLDEN EVALUATION BENCHMARK")
+    print("\n=================================================================")
+    print("  AUTO-CLIPPER ASK YOUR STREAM — GOLDEN EVALUATION BENCHMARK")
     print(f"  Embedder Provider: {embedder_name}")
-    print(f"=================================================================")
+    print("=================================================================")
     print(f"  Total Evaluated Queries: {total_q}")
     print(f"  Recall@1:                {recall_1 * 100:.1f}%")
     print(f"  Recall@3:                {recall_3 * 100:.1f}%")
@@ -147,7 +145,7 @@ def test_golden_search_benchmark(tmp_path: Path):
     print(f"  Mean Reciprocal Rank:    {mrr:.3f}")
     print(f"  Latency p50:             {p50_ms:.1f} ms")
     print(f"  Latency p95:             {p95_ms:.1f} ms")
-    print(f"=================================================================")
+    print("=================================================================")
 
     # Baseline sanity assertions (governed by measured Ollama latencies)
     assert recall_5 >= 0.80, f"Recall@5 ({recall_5}) below 0.80 threshold"

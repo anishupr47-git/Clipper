@@ -4,11 +4,10 @@ Catalogued in TESTS.md §2.9 (cases 87-92).
 """
 
 from pathlib import Path
-from unittest.mock import patch, MagicMock
-import pytest
+from unittest.mock import patch
 
+from autoclipper.cut import calculate_cut_bounds, cut_segment
 from autoclipper.models import Candidate
-from autoclipper.cut import cut_segment, calculate_cut_bounds
 
 
 def test_cut_padding_math():

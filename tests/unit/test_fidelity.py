@@ -4,20 +4,13 @@ Governed by AutoClipper Framing, Fidelity and Problem Catalog (v3) §1, §8, and
 Guarantees that known-bad renders (e.g. center-crop) are strictly rejected.
 """
 
-from pathlib import Path
-import json
 import subprocess
-import cv2
-import numpy as np
-import pytest
+from pathlib import Path
 
 from autoclipper.fidelity import (
-    check_av_sync,
     check_overlay_rule,
     check_rect_intersection,
-    check_temporal_accuracy,
     create_provenance,
-    measure_spatial_ssim,
     verify_fidelity,
 )
 from autoclipper.framing import build_full_fit_filtergraph

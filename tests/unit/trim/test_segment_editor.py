@@ -1,7 +1,5 @@
 """Unit tests for non-destructive multi-segment timeline editor.
 """
-import pytest
-from autoclipper.trim.models import SnapPoint, TimelineSegment, TrimEditSession
 from autoclipper.trim.editor import (
     create_session,
     delete_segment,
@@ -12,6 +10,7 @@ from autoclipper.trim.editor import (
     split_segment,
     undo,
 )
+from autoclipper.trim.models import SnapPoint
 
 
 def test_create_session_defaults():

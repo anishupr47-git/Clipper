@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import logging
-from pathlib import Path
 import threading
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, ConfigDict
 
 from autoclipper.safety import TokenBucket as RateLimiter
 from autoclipper.trim.autotrim import apply_auto_trim_suggestions, detect_auto_trim_suggestions
@@ -23,7 +22,7 @@ from autoclipper.trim.editor import (
     split_segment,
     undo,
 )
-from autoclipper.trim.models import AutoTrimSuggestion, SnapPoint, TimelineSegment, TrimEditSession
+from autoclipper.trim.models import AutoTrimSuggestion, TrimEditSession
 
 trim_router = APIRouter(prefix="/api/trim", tags=["trim"])
 

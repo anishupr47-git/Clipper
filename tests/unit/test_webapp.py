@@ -1,10 +1,10 @@
 """Unit tests for autoclipper.webapp FastAPI endpoints."""
 
 from unittest.mock import patch
-import pytest
+
 from fastapi.testclient import TestClient
 
-from autoclipper.webapp import app, _new_job, _job_log, _job_done, _JOBS
+from autoclipper.webapp import _JOBS, _job_log, _new_job, app
 
 client = TestClient(app)
 

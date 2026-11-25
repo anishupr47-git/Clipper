@@ -9,13 +9,13 @@ Supports YouTube Shorts, TikTok, Instagram Reels, and X (Twitter):
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from enum import Enum
 import json
 import logging
+import urllib.parse
+from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
-import urllib.parse
 
 from autoclipper.models import Meta
 
@@ -159,7 +159,7 @@ def format_platform_metadata(
             allowed_title_len = limit - len(short_tags) - 5
             trimmed_title = title[:allowed_title_len].rstrip() + "..."
             full_x = f"{trimmed_title}\n\n{short_tags}".strip()
-            warnings.append(f"Tweet text clamped to fit within X 280-character limit")
+            warnings.append("Tweet text clamped to fit within X 280-character limit")
 
         formatted = full_x
         # X web intent with pre-filled text

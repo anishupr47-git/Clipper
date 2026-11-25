@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from autoclipper.security.secrets_store import (
-    SecretInstallError,
     SecretScrubFilter,
     ephemeral_cookies_file,
     scrub_secrets,

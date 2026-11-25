@@ -4,16 +4,15 @@ Governed by PLAN.md §6.8, §7.4, and PROMPTS_GUIDE.md §6 & §7.
 """
 
 from unittest.mock import MagicMock
-import pytest
 
-from autoclipper.models import Candidate, Meta
 from autoclipper.hooks import (
-    make_meta,
-    verify_hook_fidelity,
-    sanitize_hook_text,
-    HOOKS_SCHEMA,
     FIDELITY_SCHEMA,
+    HOOKS_SCHEMA,
+    make_meta,
+    sanitize_hook_text,
+    verify_hook_fidelity,
 )
+from autoclipper.models import Candidate, Meta
 
 
 def test_sanitize_hook_text():

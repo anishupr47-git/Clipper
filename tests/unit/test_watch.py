@@ -3,10 +3,9 @@
 Governed by V3_PLAN.md Phase 7, Task 7.1.
 """
 
-from pathlib import Path
 import time
-from unittest.mock import MagicMock, patch
-import pytest
+from pathlib import Path
+
 from typer.testing import CliRunner
 
 from autoclipper.cli import app
@@ -15,7 +14,6 @@ from autoclipper.watch import (
     FolderWatcher,
     WatchDeduplicator,
     compute_file_chunk_hash,
-    compute_source_hash,
 )
 
 runner = CliRunner()

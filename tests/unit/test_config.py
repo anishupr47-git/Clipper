@@ -1,7 +1,9 @@
 """Unit tests for autoclipper.config module."""
 
 from pathlib import Path
+
 import pytest
+
 from autoclipper.config import Config, load_config
 
 

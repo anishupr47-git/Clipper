@@ -5,7 +5,7 @@ Catalogued in TESTS.md §2.7 (cases 74-80).
 
 import json
 from pathlib import Path
-import pytest
+
 from autoclipper.cache import compute_cache_key, get_cache, set_cache
 
 

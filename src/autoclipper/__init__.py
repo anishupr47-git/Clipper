@@ -4,14 +4,13 @@ import os
 import sys
 from pathlib import Path
 
-__version__ = "0.1.0"
+__version__ = "1.0.0-rc1"
 
 
 def _register_cuda_dlls() -> None:
     """Register site-packages/nvidia/*/bin directories on Windows for CUDA / CTranslate2."""
     if sys.platform != "win32":
         return
-    # Find site-packages directory
     candidates = [
         Path(sys.executable).parent.parent / "Lib" / "site-packages",
         Path(sys.executable).parent / "Lib" / "site-packages",
@@ -25,7 +24,3 @@ def _register_cuda_dlls() -> None:
                         os.add_dll_directory(str(bin_dir))
                     except Exception:
                         pass
-                    os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
-
-
-_register_cuda_dlls()

@@ -4,10 +4,11 @@ Catalogued in TESTS.md §2.3 (cases 31-39).
 """
 
 import pytest
-from autoclipper.models import Word, Sentence
+
+from autoclipper.models import Sentence, Word
 from autoclipper.textindex import (
-    build_sentences,
     WordIndex,
+    build_sentences,
 )
 
 

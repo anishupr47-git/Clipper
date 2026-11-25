@@ -4,14 +4,12 @@ Catalogued in TESTS.md §2.8 (cases 81-86).
 """
 
 from pathlib import Path
-from unittest.mock import patch, MagicMock
-import pytest
+from unittest.mock import patch
 
 from autoclipper.config import Config
-from autoclipper.models import Word
 from autoclipper.transcribe import (
-    merge_ranges,
     clean_words,
+    merge_ranges,
     transcribe,
 )
 
@@ -41,7 +39,7 @@ def test_range_offset_restored(tmp_path: Path):
         {"w": "world", "s": 2.1, "e": 2.8},
     ]
 
-    with patch("autoclipper.transcribe.run_isolated", return_value=mock_raw_words) as mock_iso, \
+    with patch("autoclipper.transcribe.run_isolated", return_value=mock_raw_words), \
          patch("autoclipper.transcribe.get_cache", return_value=None), \
          patch("autoclipper.transcribe.set_cache"):
         words = transcribe(source_file, work_dir, cfg, ranges=[(100.0, 130.0)])

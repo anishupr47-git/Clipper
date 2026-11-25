@@ -3,9 +3,8 @@
 Governed by V3_PLAN.md Phase 6, Task 6.6.
 """
 
-from pathlib import Path
 import hashlib
-import pytest
+from pathlib import Path
 
 from scripts.release import (
     build_release_distribution,

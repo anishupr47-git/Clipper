@@ -2,8 +2,6 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 from autoclipper.hardware.profiler import (
     CPUProfile,
     DiskProfile,
@@ -13,8 +11,6 @@ from autoclipper.hardware.profiler import (
     SystemProfile,
 )
 from autoclipper.setup.wizard import (
-    TIER_0_CPU,
-    TIER_1_ENTRY,
     TIER_2_MIDRANGE,
     TIER_3_PERFORMANCE,
     TIER_4_ENTHUSIAST,

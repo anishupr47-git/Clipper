@@ -3,17 +3,15 @@
 Governed by PLAN.md §6.8, LLM_PLAYBOOK.md §4, and FINAL_VER.md §2.
 """
 
-from pathlib import Path
 import numpy as np
-import pytest
 
-from autoclipper.models import Candidate, Word
 from autoclipper.features import (
-    compute_heuristics,
-    compute_heatmap_overlap,
-    squash_energy_zscore,
     add_features,
+    compute_heatmap_overlap,
+    compute_heuristics,
+    squash_energy_zscore,
 )
+from autoclipper.models import Candidate, Word
 
 
 def test_compute_heuristics_hook_signals():

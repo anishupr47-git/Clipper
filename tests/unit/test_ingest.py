@@ -1,11 +1,12 @@
 """Unit tests for autoclipper.ingest module."""
 
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
 import pytest
 
 from autoclipper.config import Config
-from autoclipper.ingest import ingest, Ingested
+from autoclipper.ingest import Ingested, ingest
 
 
 def test_ingest_local_file_missing():

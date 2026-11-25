@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-import check_system
+from autoclipper.hardware import _probe
 
 
 @dataclass
@@ -170,12 +170,12 @@ class SystemProfile:
 
     def summary(self) -> str:
         """Generate human-readable console summary."""
-        return check_system.format_cli_summary(self.to_dict())
+        return _probe.format_cli_summary(self.to_dict())
 
 
 def profile(target_dir: str = ".") -> SystemProfile:
     """Execute machine probe and return a strongly typed SystemProfile instance."""
-    raw = check_system.collect_system_profile(target_dir=target_dir)
+    raw = _probe.collect_system_profile(target_dir=target_dir)
 
     raw_gpus = [
         GPUInfo(
@@ -220,4 +220,4 @@ def profile(target_dir: str = ".") -> SystemProfile:
 
 def profile_as_dict(target_dir: str = ".") -> dict[str, Any]:
     """Execute machine probe and return raw dictionary profile."""
-    return check_system.collect_system_profile(target_dir=target_dir)
+    return _probe.collect_system_profile(target_dir=target_dir)

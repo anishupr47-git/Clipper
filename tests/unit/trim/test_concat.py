@@ -1,8 +1,9 @@
 """Unit tests for FFmpeg concat filtergraph and render command generation.
 """
 import pytest
-from autoclipper.trim.models import TimelineSegment
+
 from autoclipper.trim.concat import build_concat_filtergraph, build_render_command
+from autoclipper.trim.models import TimelineSegment
 
 
 def test_concat_single_segment():

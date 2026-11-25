@@ -3,23 +3,23 @@
 Catalogued in TESTS.md §2.5 (21 cases, 46-66).
 """
 
-from pathlib import Path
 import time
-import pytest
+from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from autoclipper.housekeeping import (
+    cleanup_after_render,
+    cleanup_posted,
+    ensure_free,
+    evict_oldest_work,
+    mark_posted,
+    run_isolated,
+    safe_rm,
+    sweep,
     vram_used_mb,
     wait_vram_below,
-    run_isolated,
-    free_gb,
-    ensure_free,
-    safe_rm,
-    cleanup_after_render,
-    mark_posted,
-    cleanup_posted,
-    evict_oldest_work,
-    sweep,
 )
 
 

@@ -3,7 +3,6 @@
 Catalogued in TESTS.md §2.2 (8 cases, 23-30).
 """
 
-import pytest
 from autoclipper.heatmap import peaks
 
 

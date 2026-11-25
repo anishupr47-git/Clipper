@@ -4,20 +4,19 @@ Catalogued in TESTS.md §2.1 (22 cases).
 """
 
 from pathlib import Path
-import time
+
 import pytest
 
 from autoclipper.safety import (
-    validate_video_id,
-    validate_url,
-    local_video_id,
-    safe_join,
-    ass_escape,
-    is_bot_block,
-    TokenBucket,
     CircuitBreaker,
     CircuitOpenError,
-    run,
+    TokenBucket,
+    ass_escape,
+    is_bot_block,
+    local_video_id,
+    safe_join,
+    validate_url,
+    validate_video_id,
 )
 
 

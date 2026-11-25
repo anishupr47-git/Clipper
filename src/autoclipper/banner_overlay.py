@@ -11,14 +11,13 @@ Features:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import io
 import logging
-from pathlib import Path
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 logger = logging.getLogger(__name__)

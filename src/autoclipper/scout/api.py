@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
 from autoclipper.safety import TokenBucket as RateLimiter
@@ -21,7 +21,6 @@ from autoclipper.scout.ranker import (
     categorize_and_explain,
     filter_rising_streams,
     rank_trends,
-    score_stream_velocity,
 )
 from autoclipper.scout.twitch import TwitchScout, compute_vod_offset_heatmap
 from autoclipper.scout.youtube import YouTubeScout

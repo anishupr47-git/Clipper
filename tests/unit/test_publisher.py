@@ -1,5 +1,7 @@
 from pathlib import Path
+
 import pytest
+
 from autoclipper.models import Meta
 from autoclipper.publisher import (
     Platform,

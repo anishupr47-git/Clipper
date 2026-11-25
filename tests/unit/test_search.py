@@ -3,14 +3,14 @@
 Governed by V3_PLAN.md Phase 7, Task 7.4.
 """
 
-from pathlib import Path
 import json
-import pytest
+from pathlib import Path
+
 from starlette.testclient import TestClient
 from typer.testing import CliRunner
 
 from autoclipper.cli import app as cli_app
-from autoclipper.search import SearchHit, TranscriptSearchEngine, tokenize
+from autoclipper.search import TranscriptSearchEngine, tokenize
 from autoclipper.webapp import app as web_app
 
 runner = CliRunner()

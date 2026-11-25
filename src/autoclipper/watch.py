@@ -11,15 +11,13 @@ Governed by V3_PLAN.md Phase 7, Task 7.1:
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
-from pathlib import Path
 import sqlite3
 import threading
 import time
-from typing import Any, Callable
+from pathlib import Path
 
-from autoclipper.batch import extract_playlist_urls, is_playlist_url
+from autoclipper.batch import extract_playlist_urls
 from autoclipper.config import Config, load_config
 from autoclipper.job_queue import JobQueue, get_default_db_path
 

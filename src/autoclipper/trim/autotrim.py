@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Sequence
 from uuid import uuid4
 
-from autoclipper.trim.models import AutoTrimSuggestion, TimelineSegment, TrimEditSession
 from autoclipper.trim.editor import delete_segment, split_segment
+from autoclipper.trim.models import AutoTrimSuggestion, TrimEditSession
 
 
 def detect_auto_trim_suggestions(
@@ -18,9 +18,9 @@ def detect_auto_trim_suggestions(
     energy_series: Sequence[float] | None = None,
 ) -> list[AutoTrimSuggestion]:
     """Scans transcript words and optional audio energy to identify dead air and hesitation pauses.
-    
+
     Zero silent deletion: produces suggested cut regions for user inspection and confirmation.
-    
+
     Args:
         words: List of dicts with {"start": float, "end": float, "word": str}.
         clip_start_s: Start boundary of candidate clip in source seconds.
@@ -28,7 +28,7 @@ def detect_auto_trim_suggestions(
         min_pause_s: Threshold in seconds to flag internal conversational silence (default: 0.7s).
         dead_air_padding_s: Threshold in seconds to flag leading/trailing speechless padding.
         energy_series: Optional decibel or loudness array.
-        
+
     Returns:
         List of AutoTrimSuggestion instances.
     """

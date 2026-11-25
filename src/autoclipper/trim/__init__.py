@@ -1,6 +1,6 @@
 """autoclipper.trim - Multi-segment non-destructive timeline editor and concat engine.
 """
-from autoclipper.trim.models import AutoTrimSuggestion, SnapPoint, TimelineSegment, TrimEditSession
+from autoclipper.trim.concat import build_concat_filtergraph, build_render_command
 from autoclipper.trim.editor import (
     create_session,
     delete_segment,
@@ -11,7 +11,7 @@ from autoclipper.trim.editor import (
     split_segment,
     undo,
 )
-from autoclipper.trim.concat import build_concat_filtergraph, build_render_command
+from autoclipper.trim.models import AutoTrimSuggestion, SnapPoint, TimelineSegment, TrimEditSession
 from autoclipper.trim.retime import (
     clip_to_source_time,
     remap_ass_subtitles,

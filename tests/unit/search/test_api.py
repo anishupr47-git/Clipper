@@ -5,11 +5,9 @@ Governed by FINAL_PLAN.md Section 2, Section 4, and User Security Requirements.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 from starlette.testclient import TestClient
 
 from autoclipper.search.api import SessionRateLimiter

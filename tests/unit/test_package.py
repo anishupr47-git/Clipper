@@ -4,15 +4,13 @@ import csv
 import json
 from pathlib import Path
 from unittest.mock import patch
-import pytest
 
 from autoclipper.config import Config
 from autoclipper.models import Clip, Meta
 from autoclipper.package import (
-    package_clips,
-    generate_contact_sheet,
-    update_posts_csv,
     generate_report_markdown,
+    package_clips,
+    update_posts_csv,
 )
 
 

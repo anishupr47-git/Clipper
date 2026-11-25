@@ -1,4 +1,3 @@
-import pytest
 from fastapi.testclient import TestClient
 
 from autoclipper.webapp import SESSION_TOKEN, app

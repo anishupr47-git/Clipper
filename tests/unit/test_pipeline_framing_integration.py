@@ -1,8 +1,6 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-from autoclipper.ingest import Ingested
 from autoclipper.models import Candidate
 from autoclipper.streamer_framing import StreamerLayout
 from autoclipper.webapp import _run_pipeline

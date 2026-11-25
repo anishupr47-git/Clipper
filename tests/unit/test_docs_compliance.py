@@ -3,9 +3,8 @@
 Governed by V3_PLAN.md Phase 6, Task 6.4.
 """
 
-from pathlib import Path
 import re
-import pytest
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
