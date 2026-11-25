@@ -25,6 +25,7 @@ from autoclipper.package import package_clips
 from autoclipper.render import render_clip
 from autoclipper.rerank import rerank
 from autoclipper.safety import validate_video_id
+from autoclipper.security.paths import resolve_video_dir
 from autoclipper.textindex import build_sentences
 from autoclipper.track import plan
 from autoclipper.transcribe import transcribe
@@ -123,7 +124,7 @@ def run(
     console.print("[dim]Step 1: Ingesting video source...[/dim]")
     ingested = ingest(url_or_path, cfg, source_name=source, unlisted_ok=unlisted_ok)
     video_id = ingested.video_id
-    work_dir = cfg.resolved_work_dir / video_id
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
     work_dir.mkdir(parents=True, exist_ok=True)
 
     # Step 2: Heatmap peaks
@@ -511,8 +512,8 @@ def clip_cmd(
 
     ingested = ingest(source, cfg, unlisted_ok=True)
     video_id = ingested.video_id
-    work_dir = cfg.resolved_work_dir / video_id
-    out_dir = cfg.resolved_output_dir / video_id
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     work_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 

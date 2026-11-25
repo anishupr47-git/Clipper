@@ -294,3 +294,104 @@ def test_ingest_local_no_symlink(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         ingested = ingest(str(video_file), cfg, source_name="LocalTest")
     assert ingested.source_path.exists()
     assert not ingested.source_path.is_symlink()
+
+
+def test_cta_upload_rejects_disallowed_extensions_and_traversal(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """H2: cta_image/cta_media must reject .exe/.html and traversal filenames (400/415)."""
+    cookies, headers = _bootstrap_auth(client)
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
+    monkeypatch.setattr("autoclipper.webapp._get_config", lambda: cfg)
+
+    for fname, field in [("payload.exe", "cta_image"), ("page.html", "cta_media"), ("../../evil.png", "cta_image")]:
+        res = client.post(
+            "/api/run",
+            cookies=cookies,
+            headers=headers,
+            files={field: (fname, b"MZ\x90\x00evil", "application/octet-stream")},
+            data={"source": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "rights_attested": "true"},
+        )
+        assert res.status_code in (400, 415), f"Expected 400/415 for {field}={fname}, got {res.status_code}: {res.text}"
+        assert not (tmp_path / "evil.png").exists()
+
+
+def test_cta_image_bad_magic_bytes_returns_415(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    """H2: Fake PNG magic bytes on cta_image must return 415 and log quarantine_rejected."""
+    cookies, headers = _bootstrap_auth(client)
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
+    monkeypatch.setattr("autoclipper.webapp._get_config", lambda: cfg)
+
+    res = client.post(
+        "/api/run",
+        cookies=cookies,
+        headers=headers,
+        files={"cta_image": ("logo.png", b"MZ\x90\x00NOT_A_PNG", "image/png")},
+        data={"source": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "rights_attested": "true"},
+    )
+    assert res.status_code == 415, f"Expected 415 for fake PNG, got {res.status_code}: {res.text}"
+    assert "quarantine_rejected" in caplog.text
+
+
+def test_cta_upload_oversized_returns_413(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """H2: Oversized CTA image upload returns 413 and cleans up quarantine files."""
+    cookies, headers = _bootstrap_auth(client)
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
+    monkeypatch.setattr(cfg, "max_upload_bytes", 128, raising=False)
+    monkeypatch.setattr("autoclipper.webapp._get_config", lambda: cfg)
+
+    big_png = b"\x89PNG\r\n\x1a\n" + (b"\x00" * 512)
+    res = client.post(
+        "/api/run",
+        cookies=cookies,
+        headers=headers,
+        files={"cta_image": ("big.png", big_png, "image/png")},
+        data={"source": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "rights_attested": "true"},
+    )
+    assert res.status_code == 413, f"Expected 413 for oversized CTA upload, got {res.status_code}"
+    q_dir = cfg.resolved_work_dir / "quarantine"
+    if q_dir.exists():
+        assert list(q_dir.iterdir()) == []
+
+
+def test_cta_image_disarm_strips_exif_and_text_chunks(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """H2: Valid CTA image is Pillow-disarmed, stripped of EXIF/text metadata, and saved to UUID filename."""
+    import io
+
+    from PIL import Image, PngImagePlugin
+
+    cookies, headers = _bootstrap_auth(client)
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
+    monkeypatch.setattr("autoclipper.webapp._get_config", lambda: cfg)
+
+    captured_cta_paths: list[Path | None] = []
+
+    def _fake_pipeline(*args, **kwargs):
+        # cta_image_path is arg index 15 in _run_pipeline
+        captured_cta_paths.append(args[15])
+
+    monkeypatch.setattr("autoclipper.webapp._run_pipeline", _fake_pipeline)
+
+    img = Image.new("RGBA", (32, 32), (255, 0, 0, 255))
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text("Comment", "SECRET_EXIF_PAYLOAD")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", pnginfo=meta)
+
+    res = client.post(
+        "/api/run",
+        cookies=cookies,
+        headers=headers,
+        files={"cta_image": ("brand.png", buf.getvalue(), "image/png")},
+        data={"source": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "rights_attested": "true"},
+    )
+    assert res.status_code == 200, res.text
+    assert captured_cta_paths and captured_cta_paths[0] is not None
+    disarmed_path = captured_cta_paths[0]
+    assert disarmed_path.is_file()
+    assert "brand" not in disarmed_path.name
+    raw_bytes = disarmed_path.read_bytes()
+    assert b"SECRET_EXIF_PAYLOAD" not in raw_bytes
+    q_dir = cfg.resolved_work_dir / "quarantine"
+    if q_dir.exists():
+        assert list(q_dir.iterdir()) == []

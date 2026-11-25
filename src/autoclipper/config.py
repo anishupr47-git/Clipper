@@ -29,6 +29,7 @@ class Config(BaseSettings):
     config_version: int = 2
     model: str = "qwen2.5:14b"
     ollama_model_digest: str | None = None
+    require_ollama_digest: bool = False
     num_ctx: int = 8192
     llm_timeout_s: float = 300.0
     min_dur: float = 25.0
@@ -46,6 +47,7 @@ class Config(BaseSettings):
     max_source_minutes: float = 240.0
     max_source_duration_s: float = 14400.0
     max_upload_bytes: int = 4 * 1024 * 1024 * 1024
+    max_cta_image_bytes: int = 20 * 1024 * 1024
     min_free_gb: float = 15.0
     posted_grace_hours: float = 48.0
     keep_source: bool = False

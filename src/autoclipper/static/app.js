@@ -35,6 +35,19 @@ async function bootstrapSessionFromHash() {
     } catch (e) {
       console.error('Session bootstrap failed', e);
     }
+    return;
+  }
+  try {
+    const res = await _nativeFetch('/api/session/csrf', {
+      method: 'GET',
+      credentials: 'same-origin',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.csrf_token) _csrfToken = data.csrf_token;
+    }
+  } catch (e) {
+    console.debug('CSRF session recovery skipped', e);
   }
 }
 
@@ -1543,6 +1556,40 @@ async function onPresetChange() {
 
 // ── Multi-Platform Publishing & Scheduling ───────────────────────────────
 const publishState = {};
+let activeAccountId = 'default';
+
+function _canonPlatform(platform) {
+  const p = String(platform || '').trim().toLowerCase();
+  if (p === 'youtube' || p === 'yt' || p === 'shorts') return 'youtube_shorts';
+  if (p === 'instagram' || p === 'ig' || p === 'reels') return 'instagram_reels';
+  if (p === 'tiktok' || p === 'tt') return 'tiktok';
+  if (p === 'x' || p === 'twitter') return 'x';
+  return p;
+}
+
+function getActiveAccountId(i) {
+  if (i !== undefined && i !== null) {
+    const clipEl = document.getElementById(`pub-account-id-${i}`);
+    if (clipEl && clipEl.value.trim()) {
+      return clipEl.value.trim();
+    }
+  }
+  const acctEl = document.getElementById('accounts-account-id');
+  if (acctEl && acctEl.value.trim()) {
+    return acctEl.value.trim();
+  }
+  return activeAccountId || 'default';
+}
+
+function setActiveAccountId(acct) {
+  const val = String(acct || 'default').trim() || 'default';
+  activeAccountId = val;
+  const acctEl = document.getElementById('accounts-account-id');
+  if (acctEl && acctEl.value !== val) acctEl.value = val;
+  document.querySelectorAll('[id^="pub-account-id-"]').forEach(el => {
+    if (!el.value.trim() || el.value.trim() === 'default') el.value = val;
+  });
+}
 
 function getActivePlatform(i) {
   return (publishState[i] && publishState[i].platform) || 'youtube_shorts';
@@ -1671,10 +1718,17 @@ async function generateQuickPostPack(i) {
 async function executeDirectPublish(i) {
   const statusEl = document.getElementById(`pub-status-${i}`);
   const btn = document.getElementById(`pub-direct-btn-${i}`);
-  const platform = getActivePlatform(i);
+  const platform = _canonPlatform(getActivePlatform(i));
+  const accountId = getActiveAccountId(i);
   const dryRun = document.getElementById(`pub-dry-run-${i}`).checked;
   const confirmed = document.getElementById(`pub-confirm-${i}`).checked;
+  const visibilityEl = document.getElementById(`pub-visibility-${i}`);
+  const visibility = (visibilityEl && visibilityEl.value === 'public') ? 'public' : 'private';
 
+  if (!accountId) {
+    alert('Please specify an Account ID before publishing.');
+    return;
+  }
   if (!dryRun && !confirmed) {
     alert('Please check "Explicitly confirm upload to my connected account" before live publishing.');
     return;
@@ -1684,11 +1738,31 @@ async function executeDirectPublish(i) {
   _setStatusSpan(statusEl, 'Sending to platform official API...', '#aaa');
 
   try {
+    let confirmToken = '';
+    if (!dryRun) {
+      const tokRes = await fetch('/api/publish/confirm-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_id: videoId,
+          idx: i,
+          account_id: accountId,
+        }),
+      });
+      const tokData = await tokRes.json();
+      if (!tokRes.ok || !tokData.confirm_token) {
+        throw new Error(tokData.detail || tokData.error || 'Failed to mint publish confirm token');
+      }
+      confirmToken = tokData.confirm_token;
+    }
+
     const payload = {
+      account_id: accountId,
       platform,
       dry_run: dryRun,
-      confirmed: confirmed,
-      privacy_status: 'private',
+      confirm_token: confirmToken,
+      first_publish_confirmed: confirmed,
+      visibility,
     };
     const res = await fetch(`/api/publish/direct/${videoId}/${i}`, {
       method: 'POST',
@@ -1726,7 +1800,8 @@ async function executeDirectPublish(i) {
 
 async function schedulePost(i) {
   const statusEl = document.getElementById(`pub-status-${i}`);
-  const platform = getActivePlatform(i);
+  const platform = _canonPlatform(getActivePlatform(i));
+  const accountId = getActiveAccountId(i);
   const timeInput = document.getElementById(`pub-schedule-time-${i}`);
   const titleVal = (document.getElementById(`pub-title-${i}`) || {}).value || '';
   const capVal = (document.getElementById(`pub-caption-${i}`) || {}).value || '';
@@ -1742,6 +1817,7 @@ async function schedulePost(i) {
   try {
     const payload = {
       video_id: videoId,
+      account_id: accountId,
       clip_idx: i,
       platforms: [platform],
       scheduled_time: scheduledIso,
@@ -1778,7 +1854,8 @@ function closeSchedulesModal() {
 
 async function checkCredentialsStatus() {
   try {
-    const res = await fetch('/api/publish/credentials');
+    const accountId = getActiveAccountId();
+    const res = await fetch(`/api/publish/credentials?account_id=${encodeURIComponent(accountId)}`);
     if (!res.ok) return;
     const creds = await res.json();
 
@@ -1789,9 +1866,9 @@ async function checkCredentialsStatus() {
         el.style.color = connected ? '#22c55e' : '#aaa';
       }
     };
-    setBadge('cred-yt-badge', creds.youtube);
+    setBadge('cred-yt-badge', creds.youtube_shorts);
     setBadge('cred-tt-badge', creds.tiktok);
-    setBadge('cred-ig-badge', creds.instagram);
+    setBadge('cred-ig-badge', creds.instagram_reels);
     setBadge('cred-x-badge', creds.x);
   } catch (e) {
     console.debug('Failed to check credentials status', e);
@@ -1918,16 +1995,16 @@ function closeAccountsModal() {
 
 async function loadAccountsCredentials() {
   try {
-    const res = await fetch('/api/publish/credentials');
+    const accountId = getActiveAccountId();
+    const res = await fetch(`/api/publish/credentials?account_id=${encodeURIComponent(accountId)}`);
     if (!res.ok) return;
     const data = await res.json();
-    const accs = data.accounts || {};
 
-    const updateBadge = (id, acc) => {
+    const updateBadge = (id, connected) => {
       const el = document.getElementById(id);
       if (!el) return;
-      if (acc && acc.connected) {
-        el.textContent = `Connected (${acc.masked || 'Active'})`;
+      if (connected) {
+        el.textContent = `Connected (${accountId})`;
         el.style.background = '#dcfce7';
         el.style.color = '#15803d';
       } else {
@@ -1937,10 +2014,10 @@ async function loadAccountsCredentials() {
       }
     };
 
-    updateBadge('acc-status-yt', accs.youtube);
-    updateBadge('acc-status-tt', accs.tiktok);
-    updateBadge('acc-status-ig', accs.instagram);
-    updateBadge('acc-status-x', accs.x);
+    updateBadge('acc-status-yt', Boolean(data.youtube_shorts));
+    updateBadge('acc-status-tt', Boolean(data.tiktok));
+    updateBadge('acc-status-ig', Boolean(data.instagram_reels));
+    updateBadge('acc-status-x', Boolean(data.x));
   } catch (e) {
     console.debug('Failed loading accounts credentials:', e);
   }
@@ -1948,38 +2025,50 @@ async function loadAccountsCredentials() {
 
 async function saveAccountsCredentials() {
   const fb = document.getElementById('accounts-feedback');
-  const payload = {};
+  const accountId = getActiveAccountId();
+  const entries = [];
   const yt = document.getElementById('input-yt-token').value.trim();
   const tt = document.getElementById('input-tt-token').value.trim();
   const ig = document.getElementById('input-ig-token').value.trim();
   const igAcc = document.getElementById('input-ig-account').value.trim();
   const x = document.getElementById('input-x-token').value.trim();
 
-  if (yt) payload.YOUTUBE_ACCESS_TOKEN = yt;
-  if (tt) payload.TIKTOK_ACCESS_TOKEN = tt;
-  if (ig) payload.INSTAGRAM_ACCESS_TOKEN = ig;
-  if (igAcc) payload.INSTAGRAM_ACCOUNT_ID = igAcc;
-  if (x) payload.X_BEARER_TOKEN = x;
+  if (yt) entries.push({ platform: 'youtube_shorts', account_id: accountId, access_token: yt });
+  if (tt) entries.push({ platform: 'tiktok', account_id: accountId, access_token: tt });
+  if (ig) {
+    const igEntry = { platform: 'instagram_reels', account_id: accountId, access_token: ig };
+    if (igAcc) igEntry.platform_account_id = igAcc;
+    entries.push(igEntry);
+  }
+  if (x) entries.push({ platform: 'x', account_id: accountId, access_token: x });
+
+  if (!entries.length) {
+    _setStatusSpan(fb, 'Enter at least one platform token to save.', '#ef4444');
+    return;
+  }
 
   try {
     const headers = { 'Content-Type': 'application/json' };
-    const res = await fetch('/api/publish/credentials', {
-      method: 'POST',
-      headers: headers,
-      body: JSON.stringify(payload)
-    });
-    if (res.ok) {
-      _setStatusSpan(fb, '✓ Credentials saved to local OS Keychain!', '#22c55e', true);
-      showToast('Saved to OS Keychain (Windows Credential Manager)!', true);
-      loadAccountsCredentials();
-      document.getElementById('input-yt-token').value = '';
-      document.getElementById('input-tt-token').value = '';
-      document.getElementById('input-ig-token').value = '';
-      document.getElementById('input-ig-account').value = '';
-      document.getElementById('input-x-token').value = '';
-    } else {
-      _setStatusSpan(fb, 'Failed to save credentials.', '#ef4444');
+    for (const entry of entries) {
+      const res = await fetch('/api/publish/credentials', {
+        method: 'POST',
+        headers: headers,
+        body: JSON.stringify(entry)
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.detail || errData.error || 'Failed to save credentials.');
+      }
     }
+    _setStatusSpan(fb, `✓ Credentials saved to SecretsStore for ${accountId}!`, '#22c55e', true);
+    showToast('Saved to OS Keychain (Windows Credential Manager)!', true);
+    loadAccountsCredentials();
+    checkCredentialsStatus();
+    document.getElementById('input-yt-token').value = '';
+    document.getElementById('input-tt-token').value = '';
+    document.getElementById('input-ig-token').value = '';
+    document.getElementById('input-ig-account').value = '';
+    document.getElementById('input-x-token').value = '';
   } catch (e) {
     _setStatusSpan(fb, `Error: ${e.message}`, '#ef4444');
   }
@@ -1987,13 +2076,15 @@ async function saveAccountsCredentials() {
 
 async function testAccountConnection(platform) {
   const fb = document.getElementById('accounts-feedback');
-  if (fb) fb.textContent = `Testing ${platform} credential format...`;
+  const canonPlatform = _canonPlatform(platform);
+  const accountId = getActiveAccountId();
+  if (fb) fb.textContent = `Testing ${canonPlatform} credential for ${accountId}...`;
   try {
     const headers = { 'Content-Type': 'application/json' };
     const res = await fetch('/api/publish/credentials/test', {
       method: 'POST',
       headers: headers,
-      body: JSON.stringify({ platform: platform })
+      body: JSON.stringify({ platform: canonPlatform, account_id: accountId })
     });
     const data = await res.json();
     if (res.ok && data.ok) {
@@ -3126,6 +3217,14 @@ function _wireUiActions() {
   document.querySelectorAll('[data-change="onPresetChange"]').forEach(el => {
     el.addEventListener('change', () => onPresetChange());
   });
+  const acctInput = document.getElementById('accounts-account-id');
+  if (acctInput) {
+    acctInput.addEventListener('change', () => {
+      setActiveAccountId(acctInput.value);
+      loadAccountsCredentials();
+      checkCredentialsStatus();
+    });
+  }
   document.querySelectorAll('[data-enter-action="executeAskStream"]').forEach(el => {
     el.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') executeAskStream();

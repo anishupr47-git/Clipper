@@ -1,0 +1,24 @@
+# AutoClipper Security Remediation Log
+
+| Phase | Merge Commit | Focus | Status |
+| --- | --- | --- | --- |
+| Phase 0 | `cec37fc` (`f955da1`) | Baseline Repair, Security Tooling & Dead Code Purge | Complete |
+| Phase 1 | `45248d5` (`56dc87c`) | Auth, CSRF, DOM XSS, StaticFiles and CSP Lockdown | Complete |
+| Phase 2 | `e6845d0` (`3bd70a9`) | Path Traversal, Upload Quarantine CDR & Rights Gate | Complete |
+| Phase 3 | `1fd53f3` (`0cbe924`) | Universal Wrapper Enforcement & `.semgrep.yml` | Complete |
+| Phase 4 | `c2a2977` (`4ac9403`) | Secrets, Account Isolation, DB Hardening, Privacy & Runtime Guards | Complete |
+| Pre-Phase-5 Gate | `9971f08` (`9bf29a7`) | Pre-Phase-5 Re-Review, Dead Code Purge & Test Alignment | Complete |
+| Phases 0–4 Grade A Lockdown | Working tree (post-`9971f08`) | Root-cause closure of `C1`, `C2`, `H1`, `H2`, `H3`, `M1`, `M2`, `M3`, `M4`, `L1` | Complete |
+
+## Lockdown Pass Summary (Post-`9971f08`)
+
+- **C1 (Launch Auth Bootstrap & F5 CSRF Recovery):** `webapp.py` mints a single-use 32-byte OTP (`120s` TTL) to user-ACL `data/.launch_otp`; `launch.bat` polls `/health`, consumes & deletes `data/.launch_otp`, and launches `#otp=`; `GET /api/session/csrf` restores CSRF tokens for authenticated sessions after reload (`403` without cookie or on cross-site headers); `app.js` falls back to `/api/session/csrf` when `#otp=` is absent.
+- **C2 (Zero Inline `style=` Attributes):** Extracted all inline `style="..."` attributes from `src/autoclipper/templates/index.html` into CSS classes in `src/autoclipper/static/app.css` while maintaining strict `style-src 'self'` (zero `'unsafe-inline'`).
+- **H1 (UI-to-Backend Schema Alignment):** Added active `account_id` controls (`#accounts-account-id`, `pub-account-id-*`) and `pub-visibility-*` in `index.html` / `app.js`; aligned `executeDirectPublish`, `schedulePost`, `checkCredentialsStatus`, `loadAccountsCredentials`, `saveAccountsCredentials`, and `testAccountConnection` with Phase 4 schemas and `POST /api/publish/confirm-token`.
+- **H2 (Secondary `/api/run` Upload Quarantine & CDR):** Enforced allowlists, disk floor (`507`), streaming byte caps (`413`), magic bytes (`415`), and Pillow EXIF/metadata stripping (`cta_image`) / FFmpeg CDR (`cta_media`) with guaranteed `finally` raw quarantine cleanup.
+- **H3 (`video_id` Path Validation):** Added `resolve_video_dir` (`^[A-Za-z0-9_-]{1,64}$` + `safe_join`) and replaced all raw `resolved_output_dir / video_id` and `resolved_work_dir / video_id` joins across `webapp.py`, `search/api.py`, and `cli.py`.
+- **M1 (True Streaming Cap):** Updated `security/http_client.py:_default_transport` to enforce `max_bytes` incrementally per chunk and close streams immediately on overflow without buffering `list(resp.iter_bytes())`.
+- **M2 (Strict Models, CSP, Middleware & Error Redaction):** Replaced all 15 untyped `dict` endpoints with `_StrictModel` (`extra="forbid"`), set `base-uri 'none'` in `_CSP_HEADER`, tightened `SecurityHardeningMiddleware` multipart bypass to real `multipart/form-data` requests, and redacted `api_oauth_pkce_callback` exceptions behind `request_id`.
+- **M3 (Fail-Closed Defaults & Integrity):** Set `keep_source: false` in `config.yaml`; validated `OneShotOAuthCallbackServer` OAuth `state` via `hmac.compare_digest` inside `do_GET`; failed closed in `verify_who_am_i` when unpinned; added `require_ollama_digest` fail-closed enforcement in `llm.py`; verified bundled binaries fail-closed in `startup_check.py`.
+- **M4 (Panic Containment & Retention Sweep):** Added tracked process termination (`proc.terminate_all_active_processes()`), schedule cancellation, queue lockdown, and all-account OAuth revocation to `/api/admin/panic`; wired `housekeeping.sweep_expired` into lifespan startup and scheduler ticks.
+- **L1 (Repo Hygiene & Dead Code Removal):** Added `SYSTEMDRIVE`/`PROGRAMDATA` to `_SAFE_ENV_KEYS` in `security/proc.py`, updated `.gitignore`, deleted dead `src/autoclipper/diarization.py` and `tests/unit/test_diarization.py` (migrating biometric consent test to `track.py`), and documented remediation history.

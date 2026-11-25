@@ -23,6 +23,7 @@ from autoclipper.cut import cut_segment
 from autoclipper.models import Candidate, FramePlan, Word
 from autoclipper.render import render_clip
 from autoclipper.safety import run
+from autoclipper.security.paths import resolve_video_dir
 from autoclipper.snapping import snap_to_word_boundaries
 from autoclipper.track import plan
 
@@ -156,7 +157,7 @@ def save_caption_edits(
 ) -> Path:
     """Save user-edited word tokens for a clip, persisting changes across restarts."""
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     work_dir.mkdir(parents=True, exist_ok=True)
     edit_file = work_dir / f"caption_edits_{clip_idx}.json"
     edit_file.write_text(json.dumps([w.model_dump() for w in words], indent=2), encoding="utf-8")
@@ -170,7 +171,7 @@ def reset_caption_edits(
 ) -> list[Word]:
     """Delete edited caption store (undo/reset) and return original transcript words."""
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     edit_file = work_dir / f"caption_edits_{clip_idx}.json"
     if edit_file.is_file():
         try:
@@ -190,7 +191,7 @@ def get_clip_words(
 ) -> tuple[list[Word], bool]:
     """Return words for clip and whether custom user edits are currently active."""
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     edit_file = work_dir / f"caption_edits_{clip_idx}.json"
 
     if edit_file.is_file():
@@ -222,8 +223,8 @@ def trim_and_rerender_clip(
     AC: trimmed clip re-renders without re-running upstream stages.
     """
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
-    out_dir = (config.resolved_output_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
+    out_dir = resolve_video_dir(config.resolved_output_dir, video_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if not work_dir.is_dir():
@@ -379,8 +380,8 @@ def rerender_clip_captions(
     AC: switching style re-renders captions only.
     """
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
-    out_dir = (config.resolved_output_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
+    out_dir = resolve_video_dir(config.resolved_output_dir, video_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     cut_file = work_dir / f"cut_{clip_idx}.mp4"
@@ -444,7 +445,7 @@ def save_reframe_override(
 ) -> Path:
     """Persist user-specified crop center and streamer layout override for a clip."""
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     work_dir.mkdir(parents=True, exist_ok=True)
     reframe_file = work_dir / f"reframe_{clip_idx}.json"
     data = {
@@ -466,7 +467,7 @@ def get_reframe_override(
 ) -> dict[str, Any] | None:
     """Retrieve persisted crop center override for a clip if present."""
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     reframe_file = work_dir / f"reframe_{clip_idx}.json"
     if reframe_file.is_file():
         try:
@@ -483,7 +484,7 @@ def reset_reframe_override(
 ) -> bool:
     """Remove user crop center override, returning clip framing to automated face tracking."""
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     reframe_file = work_dir / f"reframe_{clip_idx}.json"
     if reframe_file.is_file():
         try:
@@ -512,8 +513,8 @@ def reframe_and_rerender_clip(
     from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
 
     config = cfg or load_config()
-    work_dir = (config.resolved_work_dir / video_id).resolve()
-    out_dir = (config.resolved_output_dir / video_id).resolve()
+    work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
+    out_dir = resolve_video_dir(config.resolved_output_dir, video_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Persist override

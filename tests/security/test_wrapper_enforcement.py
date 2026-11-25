@@ -207,3 +207,44 @@ def test_llm_prompt_fencing_and_ollama_lockdown(monkeypatch: pytest.MonkeyPatch)
     assert client.generate("hello") == "ok"
     assert sent_payloads and sent_payloads[0].get("tools") == []
     assert hasattr(Config(), "ollama_model_digest"), "Config must define ollama_model_digest"
+
+
+def test_repo_hygiene_ast_no_dead_modules_and_remediation_log() -> None:
+    """L1: Zero dead modules in src/autoclipper, no %SystemDrive% dir, .gitignore hardened, REMEDIATION_LOG.md present."""
+    assert not (REPO_ROOT / "%SystemDrive%").exists(), "Literal %SystemDrive% directory must not exist in repo"
+    gi = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+    for pattern in ("data/*.db*", "data/*.migrated", "data/.launch_otp"):
+        assert pattern in gi, f".gitignore missing {pattern}"
+    assert (REPO_ROOT / "REMEDIATION_LOG.md").is_file(), "REMEDIATION_LOG.md must exist at repo root"
+
+    py_files = [p for p in SRC_ROOT.rglob("*.py") if "__pycache__" not in p.parts]
+    modules = {
+        ".".join(p.relative_to(SRC_ROOT.parent).with_suffix("").parts).removesuffix(".__init__"): p
+        for p in py_files
+    }
+    imported: set[str] = set()
+    for mod, p in modules.items():
+        tree = ast.parse(p.read_text(encoding="utf-8"))
+        base_pkg = mod if p.name == "__init__.py" else mod.rsplit(".", 1)[0]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported.add(alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    pkg = ".".join(base_pkg.split(".")[: -(node.level - 1)]) if node.level > 1 else base_pkg
+                    target = pkg + ("." + node.module if node.module else "")
+                else:
+                    target = node.module or ""
+                if target:
+                    imported.add(target)
+                    for alias in node.names:
+                        imported.add(f"{target}.{alias.name}")
+
+    entry = {"webapp", "cli", "__init__", "__main__", "startup_check", "diagnostics"}
+    dead = [
+        f"{m} ({p})"
+        for m, p in modules.items()
+        if p.stem not in entry and not any(i == m or i.startswith(m + ".") for i in imported)
+    ]
+    assert not dead, f"Dead modules found: {dead}"

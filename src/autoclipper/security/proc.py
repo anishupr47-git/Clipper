@@ -7,8 +7,9 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Any, Iterable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -17,9 +18,15 @@ class SubprocessSecurityError(ValueError):
     """Raised when a subprocess invocation violates list-arg, path, or binary security rules."""
 
 
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[Any], int | None]] = {}
+
+
 _SAFE_ENV_KEYS = frozenset(
     {
         "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "PROGRAMDATA",
         "COMSPEC",
         "WINDIR",
         "TEMP",
@@ -230,6 +237,58 @@ def _redact_cmd_for_logs(exec_cmd: list[str]) -> str:
     return " ".join(redacted)
 
 
+def _kill_process_tree(proc: subprocess.Popen[Any], job_handle: int | None = None) -> None:
+    """Forcefully terminate a child process and its entire process tree (E2, OP2)."""
+    is_windows = sys.platform == "win32"
+    if is_windows:
+        if job_handle:
+            try:
+                ctypes.windll.kernel32.TerminateJobObject(job_handle, 1)
+            except Exception:
+                pass
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except Exception:
+            pass
+    else:
+        try:
+            if hasattr(os, "getpgid") and hasattr(os, "killpg"):
+                pgid = os.getpgid(proc.pid)
+                sig = getattr(signal, "SIGKILL", signal.SIGTERM)
+                os.killpg(pgid, sig)
+            else:
+                proc.kill()
+        except (ProcessLookupError, OSError):
+            pass
+    try:
+        proc.kill()
+    except (ProcessLookupError, OSError):
+        pass
+
+
+def active_process_count() -> int:
+    """Return the number of currently tracked active child processes."""
+    with _ACTIVE_LOCK:
+        return len(_ACTIVE_PROCS)
+
+
+def terminate_all_active_processes() -> int:
+    """Terminate all active tracked child process trees immediately (OP2 emergency panic)."""
+    with _ACTIVE_LOCK:
+        snapshot = list(_ACTIVE_PROCS.items())
+        _ACTIVE_PROCS.clear()
+    killed = 0
+    for _, (proc, job_handle) in snapshot:
+        _kill_process_tree(proc, job_handle)
+        killed += 1
+    return killed
+
+
 def run(
     cmd: list[str],
     timeout: int = 300,
@@ -257,28 +316,13 @@ def run(
         start_new_session=not is_windows,
     )
     job_handle = _attach_win32_job_object(proc.pid)
+    with _ACTIVE_LOCK:
+        _ACTIVE_PROCS[proc.pid] = (proc, job_handle)
 
     try:
         stdout, stderr = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        if is_windows:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        else:
-            try:
-                if hasattr(os, "getpgid") and hasattr(os, "killpg"):
-                    pgid = os.getpgid(proc.pid)
-                    sig = getattr(signal, "SIGKILL", signal.SIGTERM)
-                    os.killpg(pgid, sig)
-                else:
-                    proc.kill()
-            except (ProcessLookupError, OSError):
-                pass
-        proc.kill()
+        _kill_process_tree(proc, job_handle)
         proc.communicate()
         raise subprocess.TimeoutExpired(
             cmd=exec_cmd,
@@ -287,6 +331,8 @@ def run(
             stderr=exc.stderr,
         ) from exc
     finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE_PROCS.pop(proc.pid, None)
         if job_handle and sys.platform == "win32":
             try:
                 ctypes.windll.kernel32.CloseHandle(job_handle)

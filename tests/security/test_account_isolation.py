@@ -148,17 +148,25 @@ def test_whoami_mismatch_and_duplicate_publish_rejected(client: TestClient, tmp_
     assert not ok, "Mismatched who_am_i platform ID must be rejected"
 
 
-# (e) Biometric face/voice run must fail without consent
-def test_biometric_requires_explicit_consent(tmp_path: pathlib.Path):
-    """track.py and diarization.py must refuse biometric processing when consent is not granted."""
-    from autoclipper import diarization, track
+# (e) Biometric face tracking must fail closed without consent
+def test_biometric_requires_explicit_consent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
+    """track.py must refuse biometric processing when consent is not granted."""
+    from autoclipper import db as db_mod
+    from autoclipper import track
+    from autoclipper.config import Config
+
+    orig_get_connection = db_mod.get_connection
+    monkeypatch.setattr(
+        db_mod,
+        "get_connection",
+        lambda db_path=None: orig_get_connection(tmp_path / "jobs.db"),
+    )
 
     assert hasattr(track, "require_biometric_consent"), "track.py must enforce biometric consent"
-    assert hasattr(diarization, "require_biometric_consent"), "diarization.py must enforce biometric consent"
     with pytest.raises(PermissionError):
         track.require_biometric_consent(db_path=tmp_path / "jobs.db")
     with pytest.raises(PermissionError):
-        diarization.require_biometric_consent(db_path=tmp_path / "jobs.db")
+        track.plan(tmp_path / "cut.mp4", Config())
 
 
 # (f) Tampered audit_log row must be caught; startup_check.py and panic endpoint must exist
@@ -369,3 +377,142 @@ def test_privacy_defaults_retention_and_startup_fail_closed(client: TestClient, 
     cookies, headers = _bootstrap_auth(client)
     rc = client.post("/api/consent/biometric", json={"granted": True}, cookies=cookies, headers=headers)
     assert rc.status_code == 200 and rc.json()["granted"] is True
+
+
+def test_config_yaml_keep_source_default_false():
+    """M3: config.yaml must default keep_source to False matching PV6."""
+    from autoclipper.config import load_config
+
+    assert load_config(REPO_ROOT / "config.yaml").keep_source is False
+
+
+def test_oneshot_oauth_callback_rejects_mismatched_state():
+    """M3: OneShotOAuthCallbackServer.do_GET must return 400 and reject code on OAuth state mismatch."""
+    import httpx
+
+    from autoclipper.api_publishers import OneShotOAuthCallbackServer
+
+    srv = OneShotOAuthCallbackServer(expected_state="expected_state_xyz")
+    url = srv.start()
+    try:
+        resp = httpx.get(f"{url}?code=evil_code&state=wrong_state", timeout=5.0)
+        assert resp.status_code == 400
+        code, state = srv.wait_and_close(timeout_s=2.0)
+        assert code is None
+        assert state is None
+    finally:
+        srv.close()
+
+
+def test_verify_who_am_i_fails_closed_when_unpinned(
+    client: TestClient, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """M3: verify_who_am_i must fail closed (403 + audit) whenever expected_platform_id is absent."""
+    from autoclipper.api_publishers import verify_who_am_i
+    from autoclipper.security.secrets_store import SecretsStore
+
+    store = SecretsStore(storage_path=tmp_path / "unpinned.json", use_keyring=False)
+    store.set_account_secret("youtube_shorts", "acct_unpinned", "access_token", "yt_tok")
+    monkeypatch.setattr(
+        "autoclipper.security.http_client.request",
+        lambda *a, **kw: (200, {}, json.dumps({"items": [{"id": "UC_ANY"}]}).encode()),
+    )
+    ok, msg = verify_who_am_i("youtube_shorts", "acct_unpinned", secrets=store)
+    assert not ok
+    assert msg
+
+
+def test_ollama_require_digest_fails_closed_when_unset():
+    """M3: OllamaLLM must fail closed with IntegrityError when require_digest=True and digest is unset."""
+    from autoclipper.config import Config
+    from autoclipper.llm import OllamaLLM
+    from autoclipper.security.http_client import IntegrityError
+
+    assert hasattr(Config(), "require_ollama_digest")
+    llm = OllamaLLM(model="qwen2.5:14b", require_digest=True)
+    with pytest.raises(IntegrityError):
+        llm.verify_model_digest()
+
+
+def test_startup_checks_fail_closed_with_bundled_binary_and_missing_or_corrupt_manifest(tmp_path: pathlib.Path):
+    """M3: Bundled binaries present with missing or corrupted manifest must fail StartupCheckError."""
+    from autoclipper.startup_check import StartupCheckError, verify_bundled_binaries
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "ffmpeg.exe").write_bytes(b"MZfake")
+
+    manifest = tmp_path / "data" / "binary_hashes.json"
+    with pytest.raises(StartupCheckError):
+        verify_bundled_binaries(repo_root=tmp_path, manifest_path=manifest)
+
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text("{corrupt json", encoding="utf-8")
+    with pytest.raises(StartupCheckError):
+        verify_bundled_binaries(repo_root=tmp_path, manifest_path=manifest)
+
+
+def test_panic_kills_active_processes_and_revokes_all_accounts(client: TestClient):
+    """M4: /api/admin/panic kills active child processes and revokes ALL connected accounts even without account_id."""
+    import sys
+    import threading
+    import time
+
+    from autoclipper import db as db_mod
+    from autoclipper.security import proc as proc_mod
+    from autoclipper.security.secrets_store import secrets_store
+
+    store = secrets_store()
+    store.set_account_secret("youtube_shorts", "panic_acct_1", "access_token", "tok_p1")
+    store.set_account_secret("tiktok", "panic_acct_2", "access_token", "tok_p2")
+
+    proc_results: list[object] = []
+
+    def _run_sleeper():
+        res = proc_mod.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=35)
+        proc_results.append(res)
+
+    t = threading.Thread(target=_run_sleeper, daemon=True)
+    t.start()
+
+    # Wait briefly until child is registered
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and not proc_mod.active_process_count():
+        time.sleep(0.05)
+    assert proc_mod.active_process_count() >= 1
+
+    cookies, headers = _bootstrap_auth(client)
+    res = client.post("/api/admin/panic", json={}, cookies=cookies, headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["terminated_processes"] >= 1
+    t.join(timeout=5.0)
+    assert not t.is_alive(), "Active child process was not terminated by panic"
+    assert store.get_account_secret("youtube_shorts", "panic_acct_1", "access_token") is None
+    assert store.get_account_secret("tiktok", "panic_acct_2", "access_token") is None
+
+    conn = db_mod.get_connection()
+    try:
+        db_mod.set_publish_queue_paused(conn, False)
+    finally:
+        conn.close()
+
+
+def test_lifespan_invokes_sweep_expired(monkeypatch: pytest.MonkeyPatch):
+    """M4: App lifespan startup must invoke housekeeping.sweep_expired(max_age_days=30)."""
+    from autoclipper import housekeeping, webapp
+
+    called: list[dict] = []
+
+    def _fake_sweep_expired(work_root, output_dir, **kwargs):
+        called.append({"work_root": work_root, "output_dir": output_dir, **kwargs})
+        return 0
+
+    monkeypatch.setattr(housekeeping, "sweep_expired", _fake_sweep_expired)
+    monkeypatch.setattr("autoclipper.startup_check.run_startup_checks", lambda **kw: ["ok"])
+
+    with TestClient(webapp.app, base_url="http://127.0.0.1:8000"):
+        pass
+
+    assert called, "housekeeping.sweep_expired was not called during app lifespan startup"
+    assert called[0].get("max_age_days") == 30

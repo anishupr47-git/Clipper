@@ -32,6 +32,11 @@ client_secrets.json
 *credentials*.json
 data/schedules.json
 data/tokens.json
+data/*.db*
+data/*.migrated
+data/.launch_otp
+data/connected_accounts.json
+%SystemDrive%/
 
 # Python artifacts
 __pycache__/

@@ -12,6 +12,7 @@ from autoclipper.security.http_client import (
 from autoclipper.security.paths import (
     PathSecurityError,
     ensure_user_only_dir,
+    resolve_video_dir,
     safe_join,
     verify_opened_file,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "verify_outbound_target",
     "PathSecurityError",
     "ensure_user_only_dir",
+    "resolve_video_dir",
     "safe_join",
     "verify_opened_file",
     "SubprocessSecurityError",

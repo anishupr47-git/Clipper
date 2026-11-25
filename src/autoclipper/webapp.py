@@ -46,7 +46,7 @@ from autoclipper.config import Config, load_config
 from autoclipper.job_queue import JobQueue, compute_stage_input_hash
 from autoclipper.scout.api import scout_router
 from autoclipper.search.api import router as ask_router
-from autoclipper.security import SecretScrubFilter, safe_join, verify_token_constant_time
+from autoclipper.security import SecretScrubFilter, resolve_video_dir, safe_join, verify_token_constant_time
 from autoclipper.trim.api import trim_router
 
 logger = logging.getLogger(__name__)
@@ -68,10 +68,27 @@ def _get_config() -> Config:
 # App bootstrap & Security Hardening (Fix Gear Spec v2 §4.6, Phase 4 OP1/DB2)
 # ---------------------------------------------------------------------------
 async def _run_scheduler_loop(interval_s: float = 30.0) -> None:
-    """Safe no-op scheduler background stub (activated in Phase 5.4)."""
+    """Background maintenance loop executing daily PV2 retention sweeps."""
+    from autoclipper import db as db_mod
+
+    last_sweep = time.monotonic()
+    sweep_interval_s = 86400.0
     try:
         while True:
             await asyncio.sleep(interval_s)
+            if time.monotonic() - last_sweep >= sweep_interval_s:
+                try:
+                    cfg = _get_config()
+                    await asyncio.to_thread(
+                        housekeeping.sweep_expired,
+                        cfg.resolved_work_dir,
+                        cfg.resolved_output_dir,
+                        data_dir=db_mod.default_db_path().parent,
+                        max_age_days=30,
+                    )
+                    last_sweep = time.monotonic()
+                except Exception as exc:
+                    logger.warning("Scheduled sweep_expired failed: %s", exc)
     except asyncio.CancelledError:
         return
 
@@ -100,10 +117,25 @@ async def _app_lifespan(_app: FastAPI):
         logger.critical("Startup security self-check failed: %s", exc)
         sys.exit(1)
 
+    try:
+        cfg = _get_config()
+        await asyncio.to_thread(
+            housekeeping.sweep_expired,
+            cfg.resolved_work_dir,
+            cfg.resolved_output_dir,
+            data_dir=db_mod.default_db_path().parent,
+            max_age_days=30,
+        )
+    except Exception as exc:
+        logger.warning("Startup sweep_expired failed: %s", exc)
+
+    _, launch_otp_path = write_launch_otp_file()
+
     sched_task = asyncio.create_task(_run_scheduler_loop(interval_s=30.0))
     try:
         yield
     finally:
+        launch_otp_path.unlink(missing_ok=True)
         sched_task.cancel()
         try:
             await sched_task
@@ -128,9 +160,10 @@ _CONFIRM_USED_JTIS: dict[str, float] = {}
 _AUTH_LOCK = threading.Lock()
 _PENDING_OTPS: dict[str, float] = {}
 _SESSIONS: dict[str, str] = {}
-_OTP_TTL_SECONDS = 300.0
+_OTP_TTL_SECONDS = 120.0
 _MAX_JSON_BYTES = 1_048_576  # 1 MiB cap for JSON API bodies
 _MAX_JSON_DEPTH = 32
+_SESSION_COOKIE_NAME = "autoclipper_session"
 
 _CSP_HEADER = (
     "default-src 'self'; "
@@ -141,15 +174,16 @@ _CSP_HEADER = (
     "connect-src 'self'; "
     "object-src 'none'; "
     "frame-ancestors 'none'; "
-    "base-uri 'self'; "
+    "base-uri 'none'; "
     "form-action 'self'"
 )
 
-_PUBLIC_PATHS = frozenset({"/", "/api/health", "/api/session/bootstrap"})
+_PUBLIC_PATHS = frozenset({"/", "/health", "/api/health", "/api/session/bootstrap"})
+_MULTIPART_UPLOAD_PATHS = frozenset({"/api/run"})
 _ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "testserver"})
 
 
-def issue_bootstrap_otp() -> str:
+def issue_bootstrap_otp(ttl_s: float = _OTP_TTL_SECONDS) -> str:
     """Issue a single-use cryptographic OTP for /api/session/bootstrap."""
     otp = secrets.token_urlsafe(32)
     now = time.monotonic()
@@ -157,8 +191,26 @@ def issue_bootstrap_otp() -> str:
         expired = [k for k, exp in _PENDING_OTPS.items() if exp < now]
         for k in expired:
             _PENDING_OTPS.pop(k, None)
-        _PENDING_OTPS[otp] = now + _OTP_TTL_SECONDS
+        _PENDING_OTPS[otp] = now + ttl_s
     return otp
+
+
+def write_launch_otp_file(data_dir: Path | None = None, ttl_s: float = _OTP_TTL_SECONDS) -> tuple[str, Path]:
+    """Mint a single-use 32-byte bootstrap OTP and write atomically to user-only data/.launch_otp (C1, E4)."""
+    from autoclipper import db as db_mod
+    from autoclipper.security.paths import ensure_user_only_dir
+
+    target_dir = ensure_user_only_dir(data_dir or db_mod.default_db_path().parent)
+    otp = issue_bootstrap_otp(ttl_s=ttl_s)
+    otp_path = safe_join(target_dir, ".launch_otp")
+    tmp_path = safe_join(target_dir, f".launch_otp.{uuid.uuid4().hex}.tmp")
+    tmp_path.write_text(otp, encoding="utf-8")
+    try:
+        os.chmod(tmp_path, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp_path, otp_path)
+    return otp, otp_path
 
 
 def _consume_otp(provided: str | None) -> bool:
@@ -298,8 +350,8 @@ class SecurityHardeningMiddleware:
             c = SimpleCookie()
             try:
                 c.load(raw_cookie)
-                if "clipper_session" in c:
-                    session_id = c["clipper_session"].value
+                if _SESSION_COOKIE_NAME in c:
+                    session_id = c[_SESSION_COOKIE_NAME].value
             except Exception:
                 session_id = None
 
@@ -310,6 +362,9 @@ class SecurityHardeningMiddleware:
             if expected_csrf is None:
                 if is_ws:
                     await send({"type": "websocket.close", "code": 1008})
+                    return
+                if path == "/api/session/csrf":
+                    await self._send_json_error(send, 403, "Session cookie required")
                     return
                 await self._send_json_error(send, 401, "Authentication required")
                 return
@@ -324,7 +379,8 @@ class SecurityHardeningMiddleware:
         if (not is_ws) and path.startswith("/api/") and method in ("POST", "PUT", "PATCH"):
             ct = headers.get(b"content-type", b"").decode("latin-1").lower()
             is_multipart = ct.startswith("multipart/form-data")
-            if not is_multipart and path != "/api/run":
+            is_form_url = ct.startswith("application/x-www-form-urlencoded")
+            if not (is_multipart and path in _MULTIPART_UPLOAD_PATHS):
                 cl_raw = headers.get(b"content-length", b"").decode("latin-1").strip()
                 if cl_raw.isdigit() and int(cl_raw) > _MAX_JSON_BYTES:
                     await self._send_json_error(send, 413, "Payload too large")
@@ -348,7 +404,7 @@ class SecurityHardeningMiddleware:
                         break
 
                 body_bytes = b"".join(chunks)
-                if body_bytes:
+                if body_bytes and not (is_form_url and path in _MULTIPART_UPLOAD_PATHS):
                     if not ct.startswith("application/json"):
                         await self._send_json_error(send, 415, "Unsupported Media Type; application/json required")
                         return
@@ -411,8 +467,13 @@ async def _global_exception_handler(request: Request, exc: Exception) -> JSONRes
     )
 
 
-class SessionBootstrapRequest(BaseModel):
+class _StrictModel(BaseModel):
+    """Base Pydantic request model enforcing extra='forbid' at API boundaries."""
+
     model_config = ConfigDict(extra="forbid")
+
+
+class SessionBootstrapRequest(_StrictModel):
     otp: str
 
 
@@ -429,7 +490,7 @@ async def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) 
 
     resp = JSONResponse({"ok": True, "csrf_token": csrf_token})
     resp.set_cookie(
-        key="clipper_session",
+        key=_SESSION_COOKIE_NAME,
         value=session_id,
         httponly=True,
         samesite="strict",
@@ -437,6 +498,16 @@ async def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) 
         secure=(request.url.scheme == "https"),
     )
     return resp
+
+
+@app.get("/api/session/csrf")
+async def api_session_csrf(request: Request) -> JSONResponse:
+    """Restore in-memory CSRF token for an already-authenticated session cookie after page reload (C1)."""
+    session_id = request.cookies.get(_SESSION_COOKIE_NAME)
+    csrf = _get_session_csrf(session_id)
+    if not csrf:
+        return JSONResponse(status_code=403, content={"error": "Session cookie required"})
+    return JSONResponse({"csrf_token": csrf})
 
 
 app.include_router(ask_router)
@@ -614,7 +685,7 @@ def _run_pipeline(
             pass
         ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=rights_attested)
         video_id = ingested.video_id
-        work_dir = cfg.resolved_work_dir / video_id
+        work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
         work_dir.mkdir(parents=True, exist_ok=True)
         try:
             _QUEUE.record_stage_complete(job_id, "ingest", output_hash=str(ingested.source_path))
@@ -677,7 +748,13 @@ def _run_pipeline(
         # -- Step 5: LLM moment selection + fusion + rerank
         if _is_cancelled(job_id): return
         _job_log(job_id, "Cooking up highlights...")
-        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
+        llm = OllamaLLM(
+            model=cfg.model,
+            num_ctx=cfg.num_ctx,
+            timeout_s=getattr(cfg, "llm_timeout_s", 300.0),
+            expected_digest=getattr(cfg, "ollama_model_digest", None),
+            require_digest=getattr(cfg, "require_ollama_digest", False),
+        )
         try:
             candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks, words=words)
             if _is_cancelled(job_id): return
@@ -959,6 +1036,7 @@ def _run_pipeline(
 # Routes
 # ---------------------------------------------------------------------------
 
+@app.get("/health")
 @app.get("/api/health")
 async def health_check() -> JSONResponse:
     """Lightweight health probe endpoint for launchers and readiness monitors."""
@@ -1001,10 +1079,14 @@ async def api_run(
     """Accept upload or URL and kick off the pipeline in a background thread."""
     from autoclipper.ingest import load_sources_allowlist
     from autoclipper.security.quarantine import (
+        _ALLOWED_CTA_VIDEO_EXTS,
+        _ALLOWED_IMAGE_EXTS,
         check_disk_floor,
+        disarm_image_quarantine,
         probe_and_cdr_quarantine,
         stream_upload_to_quarantine,
         validate_upload_filename,
+        verify_image_magic_bytes,
         verify_magic_bytes,
     )
 
@@ -1027,15 +1109,18 @@ async def api_run(
             max_bytes=cfg.max_upload_bytes,
             ext=ext,
         )
-        verify_magic_bytes(raw_quarantine)
-        disarmed_dir = safe_join(upload_dir, uuid.uuid4().hex)
-        dest = await asyncio.to_thread(
-            probe_and_cdr_quarantine,
-            raw_quarantine,
-            quarantine_dir,
-            disarmed_dir,
-            cfg.max_source_duration_s,
-        )
+        try:
+            verify_magic_bytes(raw_quarantine)
+            disarmed_dir = safe_join(upload_dir, uuid.uuid4().hex)
+            dest = await asyncio.to_thread(
+                probe_and_cdr_quarantine,
+                raw_quarantine,
+                quarantine_dir,
+                disarmed_dir,
+                cfg.max_source_duration_s,
+            )
+        finally:
+            raw_quarantine.unlink(missing_ok=True)
         local_path = dest
         effective_source = str(dest)
     else:
@@ -1052,38 +1137,67 @@ async def api_run(
             if not allowed_channels or not channel_id or channel_id not in allowed_channels:
                 raise HTTPException(403, "Source channel is not approved in sources.yaml")
 
+    # H2: Quarantine and CDR-disarm CTA image/video uploads before creating job
+    cta_image_path: Path | None = None
+    cta_video_path: Path | None = None
+    cta_uploads: list[tuple[UploadFile | None, frozenset[str]]] = [
+        (cta_media, _ALLOWED_IMAGE_EXTS | _ALLOWED_CTA_VIDEO_EXTS),
+        (cta_image, _ALLOWED_IMAGE_EXTS),
+    ]
+    for target_upload, allowed_cta_exts in cta_uploads:
+        if not (target_upload and target_upload.filename):
+            continue
+        safe_cta_name = validate_upload_filename(target_upload.filename, allowed_exts=allowed_cta_exts)
+        cta_ext = Path(safe_cta_name).suffix.lower()
+        check_disk_floor(work_root, cfg.min_free_gb)
+        if cta_ext in _ALLOWED_CTA_VIDEO_EXTS:
+            raw_cta = await stream_upload_to_quarantine(
+                target_upload,
+                quarantine_dir,
+                max_bytes=cfg.max_upload_bytes,
+                ext=cta_ext,
+            )
+            try:
+                verify_magic_bytes(raw_cta)
+                disarmed_cta_dir = safe_join(upload_dir, uuid.uuid4().hex)
+                cta_video_path = await asyncio.to_thread(
+                    probe_and_cdr_quarantine,
+                    raw_cta,
+                    quarantine_dir,
+                    disarmed_cta_dir,
+                    cfg.max_source_duration_s,
+                )
+            finally:
+                raw_cta.unlink(missing_ok=True)
+        else:
+            img_cap = min(getattr(cfg, "max_cta_image_bytes", 20 * 1024 * 1024), cfg.max_upload_bytes)
+            raw_cta = await stream_upload_to_quarantine(
+                target_upload,
+                quarantine_dir,
+                max_bytes=img_cap,
+                ext=cta_ext,
+            )
+            try:
+                verify_image_magic_bytes(raw_cta)
+                disarmed_cta_dir = safe_join(upload_dir, uuid.uuid4().hex)
+                cta_image_path = await asyncio.to_thread(
+                    disarm_image_quarantine,
+                    raw_cta,
+                    disarmed_cta_dir,
+                )
+            finally:
+                raw_cta.unlink(missing_ok=True)
+        break
+
     # Derive a preliminary video_id for job tracking (real id set during ingest)
     preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
     job_id = _new_job(preliminary_id, source=effective_source)
-
-    # Save uploaded brand/logo CTA image or CTA outro MP4 video if provided
-    cta_image_path: Path | None = None
-    cta_video_path: Path | None = None
-    target_upload = cta_media or cta_image
-    if target_upload and target_upload.filename:
-        ext = Path(target_upload.filename).suffix.lower() or ".png"
-        if ext in (".mp4", ".mov", ".webm", ".mkv", ".m4v"):
-            cta_dest = safe_join(upload_dir, f"cta_video_{job_id}{ext}")
-            def _write_cta_vid() -> None:
-                with open(cta_dest, "wb") as f_out:
-                    while True:
-                        chunk = target_upload.file.read(1 << 20)
-                        if not chunk:
-                            break
-                        f_out.write(chunk)
-            await asyncio.to_thread(_write_cta_vid)
-            cta_video_path = cta_dest
-        else:
-            cta_dest = safe_join(upload_dir, f"cta_{job_id}{ext}")
-            def _write_cta_img() -> None:
-                with open(cta_dest, "wb") as f_out:
-                    while True:
-                        chunk = target_upload.file.read(1 << 20)
-                        if not chunk:
-                            break
-                        f_out.write(chunk)
-            await asyncio.to_thread(_write_cta_img)
-            cta_image_path = cta_dest
+    with _JOBS_LOCK:
+        if job_id in _JOBS:
+            if cta_image_path is not None:
+                _JOBS[job_id]["cta_image_path"] = str(cta_image_path)
+            if cta_video_path is not None:
+                _JOBS[job_id]["cta_video_path"] = str(cta_video_path)
 
     # Run pipeline in a thread (not async — it uses blocking subprocess calls)
     t = threading.Thread(
@@ -1121,8 +1235,16 @@ async def api_run(
 @app.get("/api/cta-image/{job_id}")
 async def api_cta_image(job_id: str) -> FileResponse:
     """Serve uploaded CTA brand/logo image for preview beneath the video card."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
+        raise HTTPException(400, "Invalid job_id")
     cfg = _get_config()
-    upload_dir = cfg.resolved_work_dir / "_uploads"
+    upload_dir = safe_join(cfg.resolved_work_dir, "_uploads")
+    with _JOBS_LOCK:
+        stored = (_JOBS.get(job_id) or {}).get("cta_image_path")
+    if stored:
+        cand = Path(stored).resolve()
+        if cand.is_relative_to(upload_dir.resolve()) and cand.is_file():
+            return FileResponse(str(cand))
     matches = list(upload_dir.glob(f"cta_{job_id}.*"))
     if not matches or not matches[0].is_file():
         raise HTTPException(404, "CTA image not found")
@@ -1132,8 +1254,16 @@ async def api_cta_image(job_id: str) -> FileResponse:
 @app.get("/api/cta-video/{job_id}")
 async def api_cta_video(job_id: str) -> FileResponse:
     """Serve uploaded CTA outro MP4 video for preview beneath the video card."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
+        raise HTTPException(400, "Invalid job_id")
     cfg = _get_config()
-    upload_dir = cfg.resolved_work_dir / "_uploads"
+    upload_dir = safe_join(cfg.resolved_work_dir, "_uploads")
+    with _JOBS_LOCK:
+        stored = (_JOBS.get(job_id) or {}).get("cta_video_path")
+    if stored:
+        cand = Path(stored).resolve()
+        if cand.is_relative_to(upload_dir.resolve()) and cand.is_file():
+            return FileResponse(str(cand), media_type="video/mp4")
     matches = list(upload_dir.glob(f"cta_video_{job_id}.*"))
     if not matches or not matches[0].is_file():
         raise HTTPException(404, "CTA video not found")
@@ -1210,8 +1340,10 @@ async def api_job_resume(job_id: str) -> JSONResponse:
 @app.get("/api/clip/{video_id}/{idx}")
 async def api_clip(video_id: str, idx: int) -> FileResponse:
     """Stream the rendered clip MP4."""
+    if idx < 0:
+        raise HTTPException(400, "Invalid clip index")
     cfg = _get_config()
-    p = cfg.resolved_output_dir / video_id / f"clip_{idx}.mp4"
+    p = safe_join(resolve_video_dir(cfg.resolved_output_dir, video_id), f"clip_{idx}.mp4")
     if not p.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
     return FileResponse(str(p), media_type="video/mp4")
@@ -1220,12 +1352,14 @@ async def api_clip(video_id: str, idx: int) -> FileResponse:
 @app.get("/api/thumb/{video_id}/{idx}")
 async def api_thumb(video_id: str, idx: int) -> FileResponse:
     """Return individual clip cover thumbnail JPEG, contact-sheet JPEG, or 404."""
+    if idx < 0:
+        raise HTTPException(400, "Invalid clip index")
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    clip_thumb = out_dir / f"thumbnail_{idx}.jpg"
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    clip_thumb = safe_join(out_dir, f"thumbnail_{idx}.jpg")
     if clip_thumb.is_file():
         return FileResponse(str(clip_thumb), media_type="image/jpeg")
-    sheet = out_dir / "contact_sheet.jpg"
+    sheet = safe_join(out_dir, "contact_sheet.jpg")
     if sheet.is_file():
         return FileResponse(str(sheet), media_type="image/jpeg")
     raise HTTPException(404, "thumbnail not ready")
@@ -1235,7 +1369,7 @@ async def api_thumb(video_id: str, idx: int) -> FileResponse:
 async def api_meta(video_id: str) -> JSONResponse:
     """Return upload_metadata.json for copy-paste."""
     cfg = _get_config()
-    p = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    p = safe_join(resolve_video_dir(cfg.resolved_output_dir, video_id), "upload_metadata.json")
     if not p.is_file():
         raise HTTPException(404, "metadata not ready")
     raw = await asyncio.to_thread(p.read_text, encoding="utf-8")
@@ -1253,7 +1387,7 @@ async def api_search(q: str, video_id: str | None = None, top: int = 5) -> JSONR
     work_base = cfg.resolved_work_dir
 
     if video_id:
-        target_dirs = [work_base / video_id]
+        target_dirs = [resolve_video_dir(work_base, video_id)]
     else:
         target_dirs = [d for d in work_base.iterdir() if d.is_dir()] if work_base.exists() else []
 
@@ -1266,10 +1400,9 @@ async def api_search(q: str, video_id: str | None = None, top: int = 5) -> JSONR
     return JSONResponse({"ok": True, "query": q, "hits": [h.to_dict() for h in hits]})
 
 
-class TrimRequest(BaseModel):
+class TrimRequest(_StrictModel):
     """Payload for surgical clip trim re-render."""
 
-    model_config = ConfigDict(extra="forbid")
     start: float
     end: float
 
@@ -1279,17 +1412,21 @@ async def api_clip_waveform(video_id: str, idx: int) -> JSONResponse:
     """Return normalized audio waveform peaks for the clip."""
     from autoclipper.editor import compute_waveform_peaks
 
+    if idx < 0:
+        raise HTTPException(400, "Invalid clip index")
     cfg = _get_config()
-    p = cfg.resolved_output_dir / video_id / f"clip_{idx}.mp4"
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
+    p = safe_join(out_dir, f"clip_{idx}.mp4")
     if not p.is_file():
-        p = cfg.resolved_work_dir / video_id / f"clip_{idx}.mp4"
+        p = safe_join(work_dir, f"clip_{idx}.mp4")
         if not p.is_file():
-            p = cfg.resolved_work_dir / video_id / f"cut_{idx}.mp4"
+            p = safe_join(work_dir, f"cut_{idx}.mp4")
 
     if not p.is_file():
         raise HTTPException(404, f"Clip media not found for {video_id} index {idx}")
 
-    peaks = compute_waveform_peaks(p, num_points=100, work_dir=cfg.resolved_work_dir / video_id)
+    peaks = compute_waveform_peaks(p, num_points=100, work_dir=work_dir)
     return JSONResponse({"video_id": video_id, "idx": idx, "peaks": peaks})
 
 
@@ -1299,6 +1436,7 @@ async def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONRespon
     from autoclipper.editor import trim_and_rerender_clip
 
     cfg = _get_config()
+    resolve_video_dir(cfg.resolved_output_dir, video_id)
     try:
         out_p = trim_and_rerender_clip(
             video_id=video_id,
@@ -1320,15 +1458,13 @@ async def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONRespon
         raise HTTPException(500, "Clip trim re-render failed")
 
 
-class CaptionWordItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class CaptionWordItem(_StrictModel):
     w: str
     s: float
     e: float
 
 
-class CaptionEditRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class CaptionEditRequest(_StrictModel):
     words: list[CaptionWordItem]
 
 
@@ -1338,7 +1474,8 @@ async def api_clip_captions(video_id: str, idx: int) -> JSONResponse:
     from autoclipper.editor import get_clip_words
 
     cfg = _get_config()
-    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    meta_json = safe_join(out_dir, "upload_metadata.json")
     start_t, end_t = None, None
     if meta_json.is_file():
         try:
@@ -1365,11 +1502,12 @@ async def api_clip_save_captions(video_id: str, idx: int, req: CaptionEditReques
     from autoclipper.models import Word
 
     cfg = _get_config()
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     words = [Word(w=item.w, s=item.s, e=item.e) for item in req.words]
     save_caption_edits(video_id, idx, words, cfg=cfg)
 
     # Re-render with new captions
-    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    meta_json = safe_join(out_dir, "upload_metadata.json")
     start_t, end_t = 0.0, 30.0
     if meta_json.is_file():
         try:
@@ -1397,9 +1535,10 @@ async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
     from autoclipper.editor import reset_caption_edits, trim_and_rerender_clip
 
     cfg = _get_config()
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     reset_caption_edits(video_id, idx, cfg=cfg)
 
-    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    meta_json = safe_join(out_dir, "upload_metadata.json")
     start_t, end_t = 0.0, 30.0
     if meta_json.is_file():
         try:
@@ -1420,13 +1559,11 @@ async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
     return JSONResponse({"ok": True, "video_id": video_id, "idx": idx, "output_path": str(out_p)})
 
 
-class CaptionStyleRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class CaptionStyleRequest(_StrictModel):
     style: str
 
 
-class ReframeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ReframeRequest(_StrictModel):
     video_id: str = ""
     idx: int = 0
     cx: float = 0.5
@@ -1497,7 +1634,7 @@ def _execute_reframe(video_id: str, idx: int, req: ReframeRequest) -> dict[str, 
         "corner": req.corner,
     }
 
-    work_dir = (cfg.resolved_work_dir / video_id).resolve()
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
     if work_dir.is_dir():
         framing_file = work_dir / f"framing_{idx}.json"
         try:
@@ -1505,7 +1642,7 @@ def _execute_reframe(video_id: str, idx: int, req: ReframeRequest) -> dict[str, 
         except Exception:
             pass
 
-    out_dir = (cfg.resolved_output_dir / video_id).resolve()
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     meta_json = out_dir / "upload_metadata.json"
     if meta_json.is_file():
         try:
@@ -1565,6 +1702,7 @@ async def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
     from autoclipper.editor import get_reframe_override
 
     cfg = _get_config()
+    resolve_video_dir(cfg.resolved_output_dir, video_id)
     override = get_reframe_override(video_id, idx, cfg=cfg)
     return JSONResponse({
         "video_id": video_id,
@@ -1610,9 +1748,10 @@ async def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
     from autoclipper.editor import reset_reframe_override, trim_and_rerender_clip
 
     cfg = _get_config()
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     reset_reframe_override(video_id, idx, cfg=cfg)
 
-    meta_json = cfg.resolved_output_dir / video_id / "upload_metadata.json"
+    meta_json = safe_join(out_dir, "upload_metadata.json")
     start_t, end_t = 0.0, 30.0
     if meta_json.is_file():
         try:
@@ -1638,16 +1777,14 @@ async def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
 # ==============================================================================
 
 
-class PanelSpec(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class PanelSpec(_StrictModel):
     src: tuple[float, float, float, float]
     dst: tuple[float, float, float, float]
     fit: str = "contain"
     focus: tuple[float, float] = (0.5, 0.5)
 
 
-class FramingRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class FramingRequest(_StrictModel):
     canvas: tuple[int, int] = (1080, 1920)
     backdrop: dict[str, Any] = {"type": "blur", "brightness": -0.06}
     panels: list[PanelSpec]
@@ -1657,14 +1794,11 @@ class FramingRequest(BaseModel):
 
 
 def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict[str, Any]:
-    import re
     import time
 
     from autoclipper import panel_model as pm
     from autoclipper.render import render_clip
 
-    if not re.match(r"^[A-Za-z0-9_-]{1,64}$", video_id):
-        raise HTTPException(422, "Invalid video_id format")
     if idx < 0:
         raise HTTPException(422, "Invalid clip index")
     if len(req.panels) > 4:
@@ -1676,8 +1810,8 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
     cw, ch = req.canvas[0], req.canvas[1]
     sw, sh = 1920, 1080  # standard base; probe actual source if available
 
-    work_dir = (cfg.resolved_work_dir / video_id).resolve()
-    cut_file = work_dir / f"cut_{idx}.mp4"
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
+    cut_file = safe_join(work_dir, f"cut_{idx}.mp4")
     if cut_file.is_file():
         try:
             import cv2
@@ -1748,7 +1882,7 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
 
     # Store framing JSON
     work_dir.mkdir(parents=True, exist_ok=True)
-    out_dir = (cfg.resolved_output_dir / video_id).resolve()
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     (work_dir / f"framing_{idx}.json").write_text(json.dumps(framing_obj, indent=2), encoding="utf-8")
@@ -1869,8 +2003,8 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
 async def api_get_clip_framing(video_id: str, idx: int) -> JSONResponse:
     """Retrieve current panel model framing specification for a clip."""
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    work_dir = cfg.resolved_work_dir / video_id
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
 
     framing_file = out_dir / f"framing_{idx}.json"
     if not framing_file.is_file():
@@ -1914,8 +2048,8 @@ async def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) ->
 async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
     """Trigger re-render of clip using its stored panel framing specification."""
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    work_dir = cfg.resolved_work_dir / video_id
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
 
     framing_file = out_dir / f"framing_{idx}.json"
     if not framing_file.is_file():
@@ -1946,8 +2080,7 @@ async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
 # ==============================================================================
 
 
-class OverlayPreviewRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class OverlayPreviewRequest(_StrictModel):
     id: str = "b1"
     type: str = "banner"
     text: str = ""
@@ -2029,8 +2162,7 @@ async def api_preset_get(name: str) -> JSONResponse:
     return JSONResponse(preset.model_dump())
 
 
-class PresetImportRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class PresetImportRequest(_StrictModel):
     preset_data: dict[str, Any]
 
 
@@ -2080,8 +2212,7 @@ async def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> J
         raise HTTPException(500, "Caption style switch failed")
 
 
-class ManualClipRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ManualClipRequest(_StrictModel):
     source: str
     start: float
     end: float
@@ -2097,8 +2228,8 @@ async def api_clip_subtitles(video_id: str, idx: int, format: str = "srt") -> Fi
     from autoclipper.subtitles import export_srt, export_vtt
 
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    work_dir = cfg.resolved_work_dir / video_id
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
 
     fmt = format.lower().strip()
     if fmt == "ass":
@@ -2154,8 +2285,8 @@ async def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
     try:
         ingested = ingest(req.source, cfg, unlisted_ok=True)
         video_id = ingested.video_id
-        work_dir = cfg.resolved_work_dir / video_id
-        out_dir = cfg.resolved_output_dir / video_id
+        work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
+        out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
         work_dir.mkdir(parents=True, exist_ok=True)
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -2244,6 +2375,7 @@ async def api_cancel(job_id: str) -> JSONResponse:
 async def api_mark_posted(video_id: str) -> JSONResponse:
     """Start the 48-hour cleanup grace buffer."""
     cfg = _get_config()
+    resolve_video_dir(cfg.resolved_output_dir, video_id)
     housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
     return JSONResponse({"ok": True, "video_id": video_id})
 
@@ -2270,7 +2402,11 @@ async def api_clear() -> JSONResponse:
     # 2. Unload Ollama model from VRAM immediately
     try:
         from autoclipper.llm import OllamaLLM
-        llm = OllamaLLM(model=cfg.model)
+        llm = OllamaLLM(
+            model=cfg.model,
+            expected_digest=getattr(cfg, "ollama_model_digest", None),
+            require_digest=getattr(cfg, "require_ollama_digest", False),
+        )
         llm.unload()
     except Exception as e:
         logger.debug("Ollama unload during clear call: %s", e)
@@ -2400,20 +2536,37 @@ async def api_setup_diag() -> JSONResponse:
     return JSONResponse(json.loads(sanitized))
 
 
+class CommandParseRequest(_StrictModel):
+    prompt: str = ""
+
+
+class BatchEnqueueRequest(_StrictModel):
+    target: str = ""
+    sources: list[str] | None = None
+    preset: str | None = None
+    max_items: int = 50
+
+
 @app.post("/api/commands/parse")
-async def api_commands_parse(payload: dict[str, Any]) -> JSONResponse:
+async def api_commands_parse(req: CommandParseRequest) -> JSONResponse:
     """Parse natural language video editing instruction into validated action list."""
     from autoclipper.commands import parse_command
     from autoclipper.llm import OllamaLLM
 
-    prompt = str(payload.get("prompt", "")).strip()
+    prompt = req.prompt.strip()
     if not prompt:
         raise HTTPException(400, "Empty prompt")
 
     cfg = _get_config()
     llm = None
     try:
-        llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
+        llm = OllamaLLM(
+            model=cfg.model,
+            num_ctx=cfg.num_ctx,
+            timeout_s=getattr(cfg, "llm_timeout_s", 300.0),
+            expected_digest=getattr(cfg, "ollama_model_digest", None),
+            require_digest=getattr(cfg, "require_ollama_digest", False),
+        )
     except Exception:
         pass
 
@@ -2426,22 +2579,22 @@ async def api_commands_parse(payload: dict[str, Any]) -> JSONResponse:
 
 
 @app.post("/api/batch")
-async def api_batch_enqueue(payload: dict[str, Any]) -> JSONResponse:
+async def api_batch_enqueue(req: BatchEnqueueRequest) -> JSONResponse:
     """Enqueue a playlist, directory of videos, or batch list of URLs into SQLite queue."""
     from autoclipper.batch import enqueue_batch, expand_batch_input
 
-    target = str(payload.get("target", "")).strip()
-    sources = payload.get("sources")
-    preset = payload.get("preset")
+    target = req.target.strip()
+    sources = req.sources
+    preset = req.preset
 
     if not target and not sources:
         raise HTTPException(400, "Provide 'target' (playlist URL/folder/file) or 'sources' list.")
 
     cfg = _get_config()
-    if sources and isinstance(sources, list):
+    if sources:
         items = [str(s).strip() for s in sources if str(s).strip()]
     else:
-        items = expand_batch_input(target, max_items=int(payload.get("max_items", 50)))
+        items = expand_batch_input(target, max_items=req.max_items)
 
     if not items:
         raise HTTPException(400, f"No valid video sources found in target: {target}")
@@ -2535,17 +2688,109 @@ def verify_and_consume_confirm_token(
     return True
 
 
+class PublishCredentialsSetRequest(_StrictModel):
+    account_id: str = ""
+    platform: str = ""
+    access_token: str = ""
+    platform_account_id: str | None = None
+    expected_platform_id: str | None = None
+
+
+class PublishCredentialsTestRequest(_StrictModel):
+    account_id: str = ""
+    platform: str = ""
+
+
+class AccountDisconnectRequest(_StrictModel):
+    account_id: str = ""
+    platform: str = ""
+
+
+class OAuthPkceStartRequest(_StrictModel):
+    account_id: str = ""
+    platform: str = ""
+    auth_url: str = ""
+    token_url: str = ""
+    client_id: str = ""
+    redirect_uri: str = "http://127.0.0.1:8000/api/oauth/pkce/callback"
+    scope: str = ""
+
+
+class OAuthPkceCallbackRequest(_StrictModel):
+    code: str = ""
+    state: str = ""
+
+
+class PublishAssistRequest(_StrictModel):
+    platform: str = "youtube"
+
+
+class MarkPostedRequest(_StrictModel):
+    platform: str = "manual"
+    account_id: str = "manual"
+
+
+class PublishConfirmTokenRequest(_StrictModel):
+    account_id: str = ""
+    video_id: str = ""
+    idx: int = 0
+    job_id: str = ""
+    content_hash: str = ""
+
+
+class PublishDirectRequest(_StrictModel):
+    platform: str = ""
+    account_id: str = ""
+    dry_run: bool = False
+    confirm_token: str | None = None
+    visibility: str = "private"
+    first_publish_confirmed: bool = False
+    confirmed: bool = False
+
+
+class ScheduleAddRequest(_StrictModel):
+    video_id: str = ""
+    account_id: str = ""
+    clip_idx: int = 0
+    platforms: list[str] = ["youtube_shorts"]
+    scheduled_time: str = ""
+    title: str = ""
+    caption: str = ""
+    hashtags: list[str] = []
+
+
+class BiometricConsentRequest(_StrictModel):
+    granted: bool = False
+    details: str = ""
+
+
+class AdminWipeRequest(_StrictModel):
+    account_id: str = "admin"
+    confirm_token: str | None = None
+
+
+class AdminPanicRequest(_StrictModel):
+    account_id: str = ""
+
+
 @app.get("/api/publish/credentials")
 async def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
     """Return per-account status of configured API credentials without leaking tokens (S1, A4)."""
     from autoclipper.publisher import Platform
     from autoclipper.security.secrets_store import secrets_store
 
+    store = secrets_store()
     acct = account_id.strip()
     if not acct:
-        return JSONResponse({"ok": True, "accounts": {}, "message": "Provide account_id for per-account status."})
+        known_accounts: dict[str, list[str]] = {}
+        for plat_name, acct_name in store.list_connected_accounts():
+            known_accounts.setdefault(acct_name, []).append(plat_name)
+        return JSONResponse({
+            "ok": True,
+            "accounts": known_accounts,
+            "message": "Provide account_id for per-account status.",
+        })
 
-    store = secrets_store()
     yt = bool(store.get_account_secret(Platform.YOUTUBE_SHORTS.value, acct, "access_token"))
     tt = bool(store.get_account_secret(Platform.TIKTOK.value, acct, "access_token"))
     ig = bool(
@@ -2564,35 +2809,35 @@ async def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
 
 
 @app.post("/api/publish/credentials")
-async def api_publish_credentials_set(payload: dict[str, str]) -> JSONResponse:
+async def api_publish_credentials_set(req: PublishCredentialsSetRequest) -> JSONResponse:
     """Store per-account API credentials exclusively in SecretsStore (S1, A1, A4)."""
     from autoclipper.publisher import get_platform_enum
     from autoclipper.security.secrets_store import secrets_store
 
-    account_id = str(payload.get("account_id", "")).strip()
-    platform_raw = str(payload.get("platform", "")).strip()
-    access_token = str(payload.get("access_token", "")).strip()
+    account_id = req.account_id.strip()
+    platform_raw = req.platform.strip()
+    access_token = req.access_token.strip()
     if not account_id or not platform_raw or not access_token:
         raise HTTPException(400, "platform, account_id, and access_token are required")
 
     plat = get_platform_enum(platform_raw).value
     store = secrets_store()
     store.set_account_secret(plat, account_id, "access_token", access_token)
-    if payload.get("platform_account_id"):
-        store.set_account_secret(plat, account_id, "account_id", str(payload["platform_account_id"]).strip())
-    if payload.get("expected_platform_id"):
-        store.set_account_secret(plat, account_id, "expected_platform_id", str(payload["expected_platform_id"]).strip())
+    if req.platform_account_id:
+        store.set_account_secret(plat, account_id, "account_id", req.platform_account_id.strip())
+    if req.expected_platform_id:
+        store.set_account_secret(plat, account_id, "expected_platform_id", req.expected_platform_id.strip())
     return JSONResponse({"ok": True, "platform": plat, "account_id": account_id})
 
 
 @app.post("/api/publish/credentials/test")
-async def api_publish_credentials_test(payload: dict[str, str]) -> JSONResponse:
+async def api_publish_credentials_test(req: PublishCredentialsTestRequest) -> JSONResponse:
     """Verify configured credentials for an explicit (platform, account_id)."""
     from autoclipper.publisher import get_platform_enum
     from autoclipper.security.secrets_store import secrets_store
 
-    account_id = str(payload.get("account_id", "")).strip()
-    platform_raw = str(payload.get("platform", "")).strip()
+    account_id = req.account_id.strip()
+    platform_raw = req.platform.strip()
     if not account_id or not platform_raw:
         raise HTTPException(400, "platform and account_id are required")
 
@@ -2605,14 +2850,14 @@ async def api_publish_credentials_test(payload: dict[str, str]) -> JSONResponse:
 
 
 @app.post("/api/accounts/disconnect")
-async def api_accounts_disconnect(payload: dict[str, str]) -> JSONResponse:
+async def api_accounts_disconnect(req: AccountDisconnectRequest) -> JSONResponse:
     """Cancel scheduled posts for account_id, revoke OAuth tokens, and delete secrets (A5)."""
     from autoclipper.api_publishers import revoke_and_delete_account_tokens
     from autoclipper.publisher import get_platform_enum
     from autoclipper.scheduler import SchedulerQueue
 
-    account_id = str(payload.get("account_id", "")).strip()
-    platform_raw = str(payload.get("platform", "")).strip()
+    account_id = req.account_id.strip()
+    platform_raw = req.platform.strip()
     if not account_id or not platform_raw:
         raise HTTPException(400, "platform and account_id are required")
 
@@ -2628,18 +2873,18 @@ async def api_accounts_disconnect(payload: dict[str, str]) -> JSONResponse:
 
 
 @app.post("/api/oauth/pkce/start")
-async def api_oauth_pkce_start(payload: dict[str, str]) -> JSONResponse:
+async def api_oauth_pkce_start(req: OAuthPkceStartRequest) -> JSONResponse:
     """Initiate OAuth 2.0 Authorization Code + PKCE session (S3)."""
     from autoclipper.api_publishers import create_pkce_session
     from autoclipper.publisher import get_platform_enum
 
-    account_id = str(payload.get("account_id", "")).strip()
-    platform_raw = str(payload.get("platform", "")).strip()
-    auth_url = str(payload.get("auth_url", "")).strip()
-    token_url = str(payload.get("token_url", "")).strip()
-    client_id = str(payload.get("client_id", "")).strip()
-    redirect_uri = str(payload.get("redirect_uri", "http://127.0.0.1:8000/api/oauth/pkce/callback")).strip()
-    scope = str(payload.get("scope", "")).strip()
+    account_id = req.account_id.strip()
+    platform_raw = req.platform.strip()
+    auth_url = req.auth_url.strip()
+    token_url = req.token_url.strip()
+    client_id = req.client_id.strip()
+    redirect_uri = req.redirect_uri.strip()
+    scope = req.scope.strip()
     if not all([account_id, platform_raw, auth_url, token_url, client_id]):
         raise HTTPException(400, "platform, account_id, auth_url, token_url, and client_id are required")
 
@@ -2657,19 +2902,29 @@ async def api_oauth_pkce_start(payload: dict[str, str]) -> JSONResponse:
 
 
 @app.post("/api/oauth/pkce/callback")
-async def api_oauth_pkce_callback(payload: dict[str, str]) -> JSONResponse:
+async def api_oauth_pkce_callback(req: OAuthPkceCallbackRequest) -> JSONResponse:
     """Complete single-use OAuth 2.0 PKCE code exchange into SecretsStore (S3)."""
     from autoclipper.api_publishers import exchange_pkce_code
 
-    code = str(payload.get("code", "")).strip()
-    state = str(payload.get("state", "")).strip()
+    code = req.code.strip()
+    state = req.state.strip()
     try:
         res = exchange_pkce_code(code=code, state=state)
         return JSONResponse(res)
     except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(502, str(exc)) from exc
+        req_id = uuid.uuid4().hex[:12]
+        logger.warning("OAuth PKCE callback validation failed [%s]: %s", req_id, exc)
+        return JSONResponse(
+            status_code=400,
+            content={"error": "oauth_callback_failed", "request_id": req_id},
+        )
+    except Exception:
+        req_id = uuid.uuid4().hex[:12]
+        logger.exception("OAuth PKCE callback failed [%s]", req_id)
+        return JSONResponse(
+            status_code=502,
+            content={"error": "oauth_callback_failed", "request_id": req_id},
+        )
 
 
 @app.post("/api/publish/{video_id}/{idx}/reveal")
@@ -2677,11 +2932,10 @@ async def api_publish_reveal(video_id: str, idx: int) -> JSONResponse:
     """Reveal clip file in the local OS file manager (Windows Explorer / Finder)."""
     import sys
 
-    from autoclipper.security.paths import safe_join
     from autoclipper.security.proc import resolve_binary, spawn_detached
 
     cfg = _get_config()
-    clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
+    clip_path = safe_join(resolve_video_dir(cfg.resolved_output_dir, video_id), f"clip_{idx}.mp4")
     if not clip_path.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
 
@@ -2706,15 +2960,15 @@ async def api_publish_reveal(video_id: str, idx: int) -> JSONResponse:
 
 
 @app.post("/api/publish/{video_id}/{idx}/assist")
-async def api_publish_assist(video_id: str, idx: int, payload: dict[str, Any] | None = None) -> JSONResponse:
+async def api_publish_assist(video_id: str, idx: int, req: PublishAssistRequest | None = None) -> JSONResponse:
     """Assisted Manual Upload (Fix Gear Spec v2 §4.9 Tier 0):
     Returns studio link, safe zones, metadata bundle, and pre-formatted clipboard text."""
     import yaml
 
-    platform_key = (payload.get("platform") if payload else "youtube") or "youtube"
+    platform_key = (req.platform if req else "youtube") or "youtube"
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    clip_path = out_dir / f"clip_{idx}.mp4"
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    clip_path = safe_join(out_dir, f"clip_{idx}.mp4")
     if not clip_path.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
 
@@ -2776,18 +3030,19 @@ async def api_publish_assist(video_id: str, idx: int, payload: dict[str, Any] | 
 
 
 @app.post("/api/clips/{video_id}/{idx}/mark-posted")
-async def api_post_clip_mark_posted(video_id: str, idx: int, payload: dict[str, Any] | None = None) -> JSONResponse:
+async def api_post_clip_mark_posted(video_id: str, idx: int, req: MarkPostedRequest | None = None) -> JSONResponse:
     """Record posted marker and append to hash-chained SQLite audit_log (DB3)."""
     from autoclipper import db as db_mod
 
     cfg = _get_config()
-    platform = (payload.get("platform") if payload else "manual") or "manual"
-    account_id = str((payload or {}).get("account_id", "manual")).strip() or "manual"
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    platform = (req.platform if req else "manual") or "manual"
+    account_id = (req.account_id if req else "manual").strip() or "manual"
     housekeeping.mark_posted(cfg.resolved_output_dir, video_id)
 
     conn = db_mod.get_connection()
     try:
-        clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
+        clip_path = safe_join(out_dir, f"clip_{idx}.mp4")
         c_hash = _file_sha256(clip_path) if clip_path.is_file() else hashlib.sha256(f"{video_id}:{idx}".encode()).hexdigest()
         db_mod.append_audit_event(
             conn,
@@ -2809,8 +3064,8 @@ async def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
     from autoclipper.publisher import create_quick_post_pack
 
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    clip_path = out_dir / f"clip_{idx}.mp4"
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    clip_path = safe_join(out_dir, f"clip_{idx}.mp4")
     if not clip_path.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
 
@@ -2842,30 +3097,30 @@ async def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
             caption=f"Clip #{idx + 1}",
         )
 
-    pack_dir = out_dir / "quick_post_packs"
+    pack_dir = safe_join(out_dir, "quick_post_packs")
     pack = create_quick_post_pack(clip_path, meta, output_dir=pack_dir)
     return JSONResponse({"ok": True, "pack": pack})
 
 
 @app.post("/api/publish/confirm-token")
-async def api_publish_confirm_token(payload: dict[str, Any]) -> JSONResponse:
+async def api_publish_confirm_token(req: PublishConfirmTokenRequest) -> JSONResponse:
     """Mint a one-time HMAC confirm token bound to (job_id, account_id, content_hash, expires_at) (A3)."""
-    account_id = str(payload.get("account_id", "")).strip()
+    account_id = req.account_id.strip()
     if not account_id:
         raise HTTPException(400, "Explicit account_id is required")
 
-    video_id = str(payload.get("video_id", "")).strip()
+    video_id = req.video_id.strip()
     if video_id:
-        idx = int(payload.get("idx", 0))
+        idx = req.idx
         cfg = _get_config()
-        clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
+        clip_path = safe_join(resolve_video_dir(cfg.resolved_output_dir, video_id), f"clip_{idx}.mp4")
         if not clip_path.is_file():
             raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
         job_id = f"{video_id}:{idx}"
         content_hash = _file_sha256(clip_path)
     else:
-        job_id = str(payload.get("job_id", "")).strip()
-        content_hash = str(payload.get("content_hash", "")).strip()
+        job_id = req.job_id.strip()
+        content_hash = req.content_hash.strip()
         if not job_id or not content_hash:
             raise HTTPException(400, "video_id or (job_id, content_hash) is required")
 
@@ -2874,18 +3129,18 @@ async def api_publish_confirm_token(payload: dict[str, Any]) -> JSONResponse:
 
 
 @app.post("/api/publish/direct/{video_id}/{idx}")
-async def api_publish_direct(video_id: str, idx: int, payload: dict[str, Any]) -> JSONResponse:
+async def api_publish_direct(video_id: str, idx: int, req: PublishDirectRequest) -> JSONResponse:
     """Publish clip directly to selected platform via official API with full A1-A8 & DB3 guards."""
     from autoclipper import db as db_mod
     from autoclipper.api_publishers import publish_clip, verify_who_am_i
     from autoclipper.models import Meta
 
-    platform = str(payload.get("platform", "")).lower().strip()
-    account_id = str(payload.get("account_id", "")).strip()
-    dry_run = bool(payload.get("dry_run", False))
-    confirm_token = payload.get("confirm_token")
-    visibility = "public" if str(payload.get("visibility", "private")).lower() == "public" else "private"
-    first_publish_confirmed = bool(payload.get("first_publish_confirmed", False))
+    platform = req.platform.lower().strip()
+    account_id = req.account_id.strip()
+    dry_run = req.dry_run
+    confirm_token = req.confirm_token
+    visibility = "public" if req.visibility.lower() == "public" else "private"
+    first_publish_confirmed = req.first_publish_confirmed
 
     if not account_id:
         raise HTTPException(400, "Explicit account_id is required (A1)")
@@ -2893,7 +3148,8 @@ async def api_publish_direct(video_id: str, idx: int, payload: dict[str, Any]) -
         raise HTTPException(400, "platform is required")
 
     cfg = _get_config()
-    clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
+    out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
+    clip_path = safe_join(out_dir, f"clip_{idx}.mp4")
     if not clip_path.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
 
@@ -2909,7 +3165,7 @@ async def api_publish_direct(video_id: str, idx: int, payload: dict[str, Any]) -
 
         if not dry_run:
             if not verify_and_consume_confirm_token(
-                confirm_token if isinstance(confirm_token, str) else None,
+                confirm_token,
                 job_id=job_id,
                 account_id=account_id,
                 content_hash=content_hash,
@@ -2947,7 +3203,6 @@ async def api_publish_direct(video_id: str, idx: int, payload: dict[str, Any]) -
         else:
             idem_key = ""
 
-        out_dir = safe_join(cfg.resolved_output_dir, video_id)
         meta_path = out_dir / "upload_metadata.json"
         meta = None
         if meta_path.is_file():
@@ -3014,18 +3269,18 @@ async def api_schedules_list(status: str | None = None, platform: str | None = N
 
 
 @app.post("/api/schedules")
-async def api_schedules_add(payload: dict[str, Any]) -> JSONResponse:
+async def api_schedules_add(req: ScheduleAddRequest) -> JSONResponse:
     """Schedule a clip for publication across platforms bound to an explicit account_id (A1)."""
     from autoclipper.scheduler import SchedulerQueue
 
-    video_id = str(payload.get("video_id", "")).strip()
-    account_id = str(payload.get("account_id", "")).strip()
-    clip_idx = int(payload.get("clip_idx", 0))
-    platforms = payload.get("platforms", ["youtube_shorts"])
-    scheduled_time = str(payload.get("scheduled_time", "")).strip()
-    title = str(payload.get("title", "")).strip()
-    caption = str(payload.get("caption", "")).strip()
-    hashtags = payload.get("hashtags", [])
+    video_id = req.video_id.strip()
+    account_id = req.account_id.strip()
+    clip_idx = req.clip_idx
+    platforms = req.platforms
+    scheduled_time = req.scheduled_time.strip()
+    title = req.title.strip()
+    caption = req.caption.strip()
+    hashtags = req.hashtags
 
     if not account_id:
         raise HTTPException(400, "Explicit account_id is required (A1)")
@@ -3033,7 +3288,7 @@ async def api_schedules_add(payload: dict[str, Any]) -> JSONResponse:
         raise HTTPException(400, "Missing video_id or scheduled_time")
 
     cfg = _get_config()
-    clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{clip_idx}.mp4")
+    clip_path = safe_join(resolve_video_dir(cfg.resolved_output_dir, video_id), f"clip_{clip_idx}.mp4")
 
     queue = SchedulerQueue()
     item = queue.schedule_clip(
@@ -3061,12 +3316,12 @@ async def api_schedules_delete(item_id: str) -> JSONResponse:
 
 
 @app.post("/api/consent/biometric")
-async def api_consent_biometric(payload: dict[str, Any]) -> JSONResponse:
+async def api_consent_biometric(req: BiometricConsentRequest) -> JSONResponse:
     """Record explicit user consent for biometric face/voice processing (PV1)."""
     from autoclipper import db as db_mod
 
-    granted = bool(payload.get("granted", False))
-    details = str(payload.get("details", ""))[:200]
+    granted = req.granted
+    details = req.details[:200]
     conn = db_mod.get_connection()
     try:
         db_mod.set_biometric_consent(conn, granted, consent_type="biometric", details=details)
@@ -3083,16 +3338,16 @@ async def api_consent_biometric(payload: dict[str, Any]) -> JSONResponse:
 
 
 @app.post("/api/admin/wipe-all-data")
-async def api_admin_wipe_all_data(payload: dict[str, Any]) -> JSONResponse:
+async def api_admin_wipe_all_data(req: AdminWipeRequest) -> JSONResponse:
     """Wipe jobs, caches, DB rows, and keyring tokens after HMAC confirmation (PV6)."""
     from autoclipper import db as db_mod
     from autoclipper.api_publishers import revoke_and_delete_account_tokens
     from autoclipper.publisher import Platform
 
-    account_id = str(payload.get("account_id", "admin")).strip() or "admin"
-    confirm_token = payload.get("confirm_token")
+    account_id = req.account_id.strip() or "admin"
+    confirm_token = req.confirm_token
     if not verify_and_consume_confirm_token(
-        confirm_token if isinstance(confirm_token, str) else None,
+        confirm_token,
         job_id="wipe-all-data",
         account_id=account_id,
         content_hash="wipe-all-data",
@@ -3132,14 +3387,19 @@ async def api_admin_wipe_all_data(payload: dict[str, Any]) -> JSONResponse:
 
 
 @app.post("/api/admin/panic")
-async def api_admin_panic(payload: dict[str, Any] | None = None) -> JSONResponse:
-    """Emergency Lockdown: pause queue, rotate secrets, revoke tokens, log CRITICAL (OP2)."""
+async def api_admin_panic(req: AdminPanicRequest | None = None) -> JSONResponse:
+    """Emergency Lockdown: kill active subprocesses, pause queue, cancel schedules, rotate secrets, revoke all tokens (OP2)."""
     global SESSION_TOKEN, _CONFIRM_HMAC_KEY
     from autoclipper import db as db_mod
     from autoclipper.api_publishers import revoke_and_delete_account_tokens
     from autoclipper.publisher import Platform
+    from autoclipper.scheduler import SchedulerQueue
+    from autoclipper.security import proc as proc_mod
+    from autoclipper.security.secrets_store import secrets_store
 
     logger.critical("EMERGENCY LOCKDOWN TRIGGERED via /api/admin/panic")
+
+    killed_procs = proc_mod.terminate_all_active_processes()
 
     with _AUTH_LOCK:
         SESSION_TOKEN = secrets.token_urlsafe(32)
@@ -3148,13 +3408,23 @@ async def api_admin_panic(payload: dict[str, Any] | None = None) -> JSONResponse
         _PENDING_OTPS.clear()
         _CONFIRM_USED_JTIS.clear()
 
-    acct = str((payload or {}).get("account_id", "")).strip()
+    acct = (req.account_id if req else "").strip()
+    store = secrets_store()
+    targets: set[tuple[str, str]] = set(store.list_connected_accounts())
     if acct:
         for plat in Platform:
-            revoke_and_delete_account_tokens(plat.value, acct)
+            targets.add((plat.value, acct))
 
     conn = db_mod.get_connection()
     try:
+        for row in conn.execute("SELECT DISTINCT account_id, platform FROM account_publish_state").fetchall():
+            if row["account_id"] and row["platform"]:
+                targets.add((str(row["platform"]), str(row["account_id"])))
+        for row in conn.execute("SELECT DISTINCT account_id FROM scheduled_posts WHERE account_id != ''").fetchall():
+            a_id = str(row["account_id"])
+            for plat in Platform:
+                targets.add((plat.value, a_id))
+
         db_mod.set_publish_queue_paused(conn, True)
         db_mod.append_audit_event(
             conn,
@@ -3166,7 +3436,21 @@ async def api_admin_panic(payload: dict[str, Any] | None = None) -> JSONResponse
     finally:
         conn.close()
 
-    return JSONResponse({"ok": True, "lockdown": True, "publish_queue_paused": True})
+    cancelled_schedules = SchedulerQueue().cancel_all_active()
+
+    revoked_count = 0
+    for plat_name, acct_id in sorted(targets):
+        revoke_and_delete_account_tokens(plat_name, acct_id, secrets=store)
+        revoked_count += 1
+
+    return JSONResponse({
+        "ok": True,
+        "lockdown": True,
+        "publish_queue_paused": True,
+        "terminated_processes": killed_procs,
+        "cancelled_schedules": cancelled_schedules,
+        "revoked_accounts": revoked_count,
+    })
 
 
 if __name__ == "__main__":

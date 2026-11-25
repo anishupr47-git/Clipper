@@ -7,6 +7,8 @@ import stat
 from pathlib import Path
 from typing import IO
 
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
 
 class PathSecurityError(ValueError):
     """Raised when a path violates containment, device, symlink, or naming rules."""
@@ -134,3 +136,15 @@ def ensure_user_only_dir(path: Path | str) -> Path:
     except OSError:
         pass
     return p
+
+
+def resolve_video_dir(base_dir: Path | str, video_id: str) -> Path:
+    """Validate video_id against ^[A-Za-z0-9_-]{1,64}$ and join safely inside base_dir (H3)."""
+    from fastapi import HTTPException
+
+    if not isinstance(video_id, str) or not _VIDEO_ID_RE.fullmatch(video_id):
+        raise HTTPException(400, "Invalid video_id format")
+    try:
+        return safe_join(base_dir, video_id)
+    except PathSecurityError as exc:
+        raise HTTPException(400, "Invalid video_id path") from exc

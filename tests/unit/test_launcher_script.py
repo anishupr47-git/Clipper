@@ -26,9 +26,11 @@ def test_launch_bat_readiness_poller_and_foreground_server():
     repo_root = Path(__file__).resolve().parent.parent.parent
     content = (repo_root / "launch.bat").read_text(encoding="utf-8")
 
-    # Readiness poller present
+    # Readiness poller present (reads & deletes one-time OTP, opens #otp= fragment)
     assert "Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health'" in content
-    assert "Start-Process 'http://127.0.0.1:8000'" in content
+    assert "data\\.launch_otp" in content
+    assert "http://127.0.0.1:8000/#otp=" in content
+    assert "Start-Process" in content
 
     # Foreground uvicorn execution at end of script
     lines = content.splitlines()

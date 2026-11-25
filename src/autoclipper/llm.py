@@ -30,6 +30,7 @@ class OllamaLLM:
         host: str | None = None,
         allow_remote_https: bool = False,
         expected_digest: str | None = None,
+        require_digest: bool = False,
     ) -> None:
         self.model = model
         self.allow_remote_https = allow_remote_https
@@ -37,10 +38,23 @@ class OllamaLLM:
         self.num_ctx = num_ctx
         self.timeout_s = timeout_s
         self.expected_digest = expected_digest.strip().lower() if expected_digest else None
+        self.require_digest = bool(require_digest)
+        self._warned_unpinned = False
 
     def verify_model_digest(self) -> None:
-        """Verify pinned Ollama model digest when configured (M3, fail closed on mismatch)."""
+        """Verify pinned Ollama model digest when configured or required (M3, fail closed)."""
         if not self.expected_digest:
+            if self.require_digest:
+                raise IntegrityError(
+                    f"Ollama model digest pinning required for {self.model!r}; set ollama_model_digest in config.yaml"
+                )
+            if not self._warned_unpinned:
+                self._warned_unpinned = True
+                logger.warning(
+                    "Ollama model %r is running without a pinned ollama_model_digest (local dev mode); "
+                    "set ollama_model_digest and require_ollama_digest=true in config.yaml to enforce M3 integrity.",
+                    self.model,
+                )
             return
         status, _, body = http_client.request_local_ollama(
             "GET",

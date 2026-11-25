@@ -199,8 +199,19 @@ class OneShotOAuthCallbackServer:
             def do_GET(self) -> None:
                 parsed = urllib.parse.urlparse(self.path)
                 qs = urllib.parse.parse_qs(parsed.query)
-                outer.received_code = (qs.get("code") or [None])[0]
-                outer.received_state = (qs.get("state") or [None])[0]
+                code = (qs.get("code") or [None])[0]
+                state = (qs.get("state") or [None])[0]
+                if not state or not hmac.compare_digest(state, outer.expected_state):
+                    outer.received_code = None
+                    outer.received_state = None
+                    self.send_response(400)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(b"Invalid OAuth state.")
+                    outer._done.set()
+                    return
+                outer.received_code = code
+                outer.received_state = state
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
                 self.end_headers()
@@ -283,6 +294,9 @@ def verify_who_am_i(
         return False, f"Missing access_token for {plat}:{acct}"
 
     expected_id = store.get_account_secret(plat, acct, "expected_platform_id")
+    if not expected_id or not expected_id.strip():
+        logger.warning("who_am_i_rejected: reason=unpinned_expected_platform_id platform=%s account_id=%s", plat, acct)
+        return False, f"Missing expected_platform_id binding for {plat}:{acct} (A2 fail-closed)"
     headers = {"Authorization": f"Bearer {access_token}"}
 
     if plat_enum == Platform.YOUTUBE_SHORTS:
@@ -327,9 +341,8 @@ def verify_who_am_i(
     if not actual_id:
         return False, "who_am_i response did not include platform account id"
 
-    if expected_id:
-        if not hmac.compare_digest(actual_id, expected_id):
-            return False, f"Account identity mismatch for {plat}:{acct}"
+    if not hmac.compare_digest(actual_id, expected_id):
+        return False, f"Account identity mismatch for {plat}:{acct}"
 
     return True, actual_id
 
