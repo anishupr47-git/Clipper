@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict
 from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
 from autoclipper.job_queue import JobQueue, compute_stage_input_hash
+from autoclipper.presets import Preset
 from autoclipper.scout.api import scout_router
 from autoclipper.search.api import router as ask_router
 from autoclipper.security import SecretScrubFilter, resolve_video_dir, safe_join, verify_token_constant_time
@@ -1198,6 +1199,10 @@ async def api_run(
                 _JOBS[job_id]["cta_image_path"] = str(cta_image_path)
             if cta_video_path is not None:
                 _JOBS[job_id]["cta_video_path"] = str(cta_video_path)
+    if cta_image_path is not None:
+        _QUEUE.record_artifact(job_id, "upload", "cta_image", cta_image_path)
+    if cta_video_path is not None:
+        _QUEUE.record_artifact(job_id, "upload", "cta_video", cta_video_path)
 
     # Run pipeline in a thread (not async — it uses blocking subprocess calls)
     t = threading.Thread(
@@ -1232,42 +1237,44 @@ async def api_run(
     return JSONResponse({"job_id": job_id, "status": "running"})
 
 
-@app.get("/api/cta-image/{job_id}")
-async def api_cta_image(job_id: str) -> FileResponse:
-    """Serve uploaded CTA brand/logo image for preview beneath the video card."""
+def _resolve_cta_asset(job_id: str, job_key: str, artifact_type: str, legacy_prefix: str, not_found_msg: str) -> Path:
+    """Resolve a quarantined CTA asset from _JOBS or persisted SQLite artifacts via safe_join."""
+    from autoclipper.security.paths import PathSecurityError
+
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
         raise HTTPException(400, "Invalid job_id")
     cfg = _get_config()
     upload_dir = safe_join(cfg.resolved_work_dir, "_uploads")
     with _JOBS_LOCK:
-        stored = (_JOBS.get(job_id) or {}).get("cta_image_path")
+        stored = (_JOBS.get(job_id) or {}).get(job_key)
+    if not stored:
+        stored = _QUEUE.get_artifact_path(job_id, artifact_type)
     if stored:
-        cand = Path(stored).resolve()
-        if cand.is_relative_to(upload_dir.resolve()) and cand.is_file():
-            return FileResponse(str(cand))
-    matches = list(upload_dir.glob(f"cta_{job_id}.*"))
-    if not matches or not matches[0].is_file():
-        raise HTTPException(404, "CTA image not found")
-    return FileResponse(str(matches[0]))
+        try:
+            rel = Path(stored).resolve().relative_to(upload_dir.resolve())
+            cand = safe_join(upload_dir, *rel.parts)
+            if cand.is_file():
+                return cand
+        except (ValueError, PathSecurityError):
+            pass
+    matches = list(upload_dir.glob(f"{legacy_prefix}_{job_id}.*"))
+    if matches and matches[0].is_file():
+        return safe_join(upload_dir, matches[0].name)
+    raise HTTPException(404, not_found_msg)
+
+
+@app.get("/api/cta-image/{job_id}")
+async def api_cta_image(job_id: str) -> FileResponse:
+    """Serve uploaded CTA brand/logo image for preview beneath the video card."""
+    cand = _resolve_cta_asset(job_id, "cta_image_path", "cta_image", "cta", "CTA image not found")
+    return FileResponse(str(cand))
 
 
 @app.get("/api/cta-video/{job_id}")
 async def api_cta_video(job_id: str) -> FileResponse:
     """Serve uploaded CTA outro MP4 video for preview beneath the video card."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
-        raise HTTPException(400, "Invalid job_id")
-    cfg = _get_config()
-    upload_dir = safe_join(cfg.resolved_work_dir, "_uploads")
-    with _JOBS_LOCK:
-        stored = (_JOBS.get(job_id) or {}).get("cta_video_path")
-    if stored:
-        cand = Path(stored).resolve()
-        if cand.is_relative_to(upload_dir.resolve()) and cand.is_file():
-            return FileResponse(str(cand), media_type="video/mp4")
-    matches = list(upload_dir.glob(f"cta_video_{job_id}.*"))
-    if not matches or not matches[0].is_file():
-        raise HTTPException(404, "CTA video not found")
-    return FileResponse(str(matches[0]), media_type="video/mp4")
+    cand = _resolve_cta_asset(job_id, "cta_video_path", "cta_video", "cta_video", "CTA video not found")
+    return FileResponse(str(cand), media_type="video/mp4")
 
 
 @app.get("/api/status/{job_id}")
@@ -2163,16 +2170,16 @@ async def api_preset_get(name: str) -> JSONResponse:
 
 
 class PresetImportRequest(_StrictModel):
-    preset_data: dict[str, Any]
+    preset_data: Preset
 
 
 @app.post("/api/preset/import")
 async def api_preset_import(req: PresetImportRequest) -> JSONResponse:
     """Import and persist a shared brand kit preset."""
-    from autoclipper.presets import Preset, _resolve_presets_dir, export_preset
+    from autoclipper.presets import _resolve_presets_dir, export_preset
 
     try:
-        preset = Preset(**req.preset_data)
+        preset = req.preset_data
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", preset.name):
             raise HTTPException(400, "Invalid preset name")
         dest_dir = _resolve_presets_dir()
@@ -2811,6 +2818,7 @@ async def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
 @app.post("/api/publish/credentials")
 async def api_publish_credentials_set(req: PublishCredentialsSetRequest) -> JSONResponse:
     """Store per-account API credentials exclusively in SecretsStore (S1, A1, A4)."""
+    from autoclipper.api_publishers import resolve_platform_identity
     from autoclipper.publisher import get_platform_enum
     from autoclipper.security.secrets_store import secrets_store
 
@@ -2821,13 +2829,22 @@ async def api_publish_credentials_set(req: PublishCredentialsSetRequest) -> JSON
         raise HTTPException(400, "platform, account_id, and access_token are required")
 
     plat = get_platform_enum(platform_raw).value
+    expected_id = (req.expected_platform_id or "").strip()
+    if not expected_id:
+        ok_id, resolved_or_err = resolve_platform_identity(plat, access_token)
+        if not ok_id:
+            raise HTTPException(
+                400,
+                f"Could not resolve platform identity for {plat}; provide expected_platform_id ({resolved_or_err})",
+            )
+        expected_id = resolved_or_err
+
     store = secrets_store()
     store.set_account_secret(plat, account_id, "access_token", access_token)
     if req.platform_account_id:
         store.set_account_secret(plat, account_id, "account_id", req.platform_account_id.strip())
-    if req.expected_platform_id:
-        store.set_account_secret(plat, account_id, "expected_platform_id", req.expected_platform_id.strip())
-    return JSONResponse({"ok": True, "platform": plat, "account_id": account_id})
+    store.set_account_secret(plat, account_id, "expected_platform_id", expected_id)
+    return JSONResponse({"ok": True, "platform": plat, "account_id": account_id, "expected_platform_id": expected_id})
 
 
 @app.post("/api/publish/credentials/test")

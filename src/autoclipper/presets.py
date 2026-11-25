@@ -11,7 +11,7 @@ import json
 import logging
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from autoclipper.config import Config, load_config
 
@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 class Preset(BaseModel):
     """Declarative specification of styling, framing, branding, and platform layout."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     label: str

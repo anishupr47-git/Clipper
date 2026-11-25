@@ -786,6 +786,16 @@ def live_cmd(
     console.print("[dim]Use POST /api/live/mark to trigger instant highlight clips.[/dim]")
 
 
+def _resolve_cli_video_dir(base_dir: Path, video_id: str) -> Path:
+    from fastapi import HTTPException
+
+    try:
+        return resolve_video_dir(base_dir, video_id)
+    except HTTPException as exc:
+        console.print(f"[red]Error: Invalid video_id '{video_id}': {exc.detail}[/red]")
+        raise typer.Exit(code=1) from exc
+
+
 @app.command(name="search")
 def search_cmd(
     query: str = typer.Argument(..., help="Search query or topic phrase (e.g. 'RTX 5090 benchmarks')"),
@@ -804,7 +814,7 @@ def search_cmd(
     indexed_vids = 0
 
     if video_id:
-        target_dirs = [work_base / video_id]
+        target_dirs = [_resolve_cli_video_dir(work_base, video_id)]
     else:
         target_dirs = [d for d in work_base.iterdir() if d.is_dir()] if work_base.exists() else []
 
@@ -859,7 +869,7 @@ def ask_cmd(
 
     cfg = load_config(config)
     work_base = cfg.resolved_work_dir
-    vid_dir = work_base / video_id
+    vid_dir = _resolve_cli_video_dir(work_base, video_id)
     index_dir = vid_dir / "search_index"
 
     embedder = OllamaEmbedder(profile="nomic-embed-text")

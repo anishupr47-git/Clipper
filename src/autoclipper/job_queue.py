@@ -404,6 +404,15 @@ class JobQueue:
                     (job_id, stage_name, artifact_type, str(p), size, content_hash, now),
                 )
 
+    def get_artifact_path(self, job_id: str, artifact_type: str) -> str | None:
+        """Return the most recent persisted file_path for a job artifact."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT file_path FROM artifacts WHERE job_id = ? AND artifact_type = ? ORDER BY id DESC LIMIT 1",
+                (job_id, artifact_type),
+            ).fetchone()
+            return str(row["file_path"]) if row and row["file_path"] else None
+
     def record_clip(
         self,
         job_id: str,

@@ -2028,19 +2028,36 @@ async function saveAccountsCredentials() {
   const accountId = getActiveAccountId();
   const entries = [];
   const yt = document.getElementById('input-yt-token').value.trim();
+  const ytExpected = (document.getElementById('input-yt-expected-id')?.value || '').trim();
   const tt = document.getElementById('input-tt-token').value.trim();
+  const ttExpected = (document.getElementById('input-tt-expected-id')?.value || '').trim();
   const ig = document.getElementById('input-ig-token').value.trim();
   const igAcc = document.getElementById('input-ig-account').value.trim();
+  const igExpected = (document.getElementById('input-ig-expected-id')?.value || '').trim();
   const x = document.getElementById('input-x-token').value.trim();
+  const xExpected = (document.getElementById('input-x-expected-id')?.value || '').trim();
 
-  if (yt) entries.push({ platform: 'youtube_shorts', account_id: accountId, access_token: yt });
-  if (tt) entries.push({ platform: 'tiktok', account_id: accountId, access_token: tt });
+  if (yt) {
+    const ytEntry = { platform: 'youtube_shorts', account_id: accountId, access_token: yt };
+    if (ytExpected) ytEntry.expected_platform_id = ytExpected;
+    entries.push(ytEntry);
+  }
+  if (tt) {
+    const ttEntry = { platform: 'tiktok', account_id: accountId, access_token: tt };
+    if (ttExpected) ttEntry.expected_platform_id = ttExpected;
+    entries.push(ttEntry);
+  }
   if (ig) {
     const igEntry = { platform: 'instagram_reels', account_id: accountId, access_token: ig };
     if (igAcc) igEntry.platform_account_id = igAcc;
+    if (igExpected) igEntry.expected_platform_id = igExpected;
     entries.push(igEntry);
   }
-  if (x) entries.push({ platform: 'x', account_id: accountId, access_token: x });
+  if (x) {
+    const xEntry = { platform: 'x', account_id: accountId, access_token: x };
+    if (xExpected) xEntry.expected_platform_id = xExpected;
+    entries.push(xEntry);
+  }
 
   if (!entries.length) {
     _setStatusSpan(fb, 'Enter at least one platform token to save.', '#ef4444');
@@ -2065,10 +2082,14 @@ async function saveAccountsCredentials() {
     loadAccountsCredentials();
     checkCredentialsStatus();
     document.getElementById('input-yt-token').value = '';
+    if (document.getElementById('input-yt-expected-id')) document.getElementById('input-yt-expected-id').value = '';
     document.getElementById('input-tt-token').value = '';
+    if (document.getElementById('input-tt-expected-id')) document.getElementById('input-tt-expected-id').value = '';
     document.getElementById('input-ig-token').value = '';
     document.getElementById('input-ig-account').value = '';
+    if (document.getElementById('input-ig-expected-id')) document.getElementById('input-ig-expected-id').value = '';
     document.getElementById('input-x-token').value = '';
+    if (document.getElementById('input-x-expected-id')) document.getElementById('input-x-expected-id').value = '';
   } catch (e) {
     _setStatusSpan(fb, `Error: ${e.message}`, '#ef4444');
   }
