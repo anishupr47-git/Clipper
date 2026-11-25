@@ -8,18 +8,17 @@ Governed by V3_PLAN.md §4.0 Step 5 and Phase 1A Task 1.5.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import shlex
-import shutil
 import sys
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
 from autoclipper.safety import run as safe_run
+from autoclipper.security.http_client import MODEL_ASSET_HOSTS, IntegrityError, http_client
+from autoclipper.security.proc import resolve_binary
 from autoclipper.setup.plan import ActionItem, ActionStatus, SetupActionPlan
 
 logger = logging.getLogger(__name__)
@@ -123,55 +122,34 @@ class SetupExecutor:
         expected_sha256: str = "",
         chunk_size: int = 65536,
     ) -> bool:
-        """Stream HTTPS download to .part file, verify SHA-256, and atomically rename."""
+        """Stream HTTPS download to .part file, verify SHA-256 (fail closed), and atomically rename."""
         self.validate_download_url(url)
         dest = Path(dest_path).resolve()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        part_path = dest.with_suffix(dest.suffix + ".part")
 
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "AutoClipper-Setup/1.0"},
-        )
-
-        hasher = hashlib.sha256()
-        bytes_read = 0
+        def _on_progress(bytes_read: int, total_len: int) -> None:
+            if total_len > 0:
+                pct = round((bytes_read / total_len) * 100, 1)
+                self._emit("download_progress", {
+                    "dest": str(dest),
+                    "bytes": bytes_read,
+                    "total": total_len,
+                    "percent": pct,
+                })
 
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp, open(part_path, "wb") as f:
-                total_len = int(resp.headers.get("Content-Length", 0))
-                while True:
-                    chunk = resp.read(chunk_size)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    hasher.update(chunk)
-                    bytes_read += len(chunk)
-                    if total_len > 0:
-                        pct = round((bytes_read / total_len) * 100, 1)
-                        self._emit("download_progress", {
-                            "dest": str(dest),
-                            "bytes": bytes_read,
-                            "total": total_len,
-                            "percent": pct,
-                        })
-
-            computed_sha = hasher.hexdigest().lower()
-            if expected_sha256 and computed_sha != expected_sha256.lower():
-                part_path.unlink(missing_ok=True)
-                raise ValueError(
-                    f"SHA-256 checksum mismatch for {dest.name}: "
-                    f"expected {expected_sha256}, got {computed_sha}"
-                )
-
-            # Atomic replace
-            if dest.is_file():
-                dest.unlink()
-            part_path.rename(dest)
+            http_client.download_verified(
+                url,
+                dest,
+                expected_sha256=expected_sha256,
+                headers={"User-Agent": "AutoClipper-Setup/1.0"},
+                extra_allowed_hosts=MODEL_ASSET_HOSTS | ALLOWLISTED_DOWNLOAD_DOMAINS,
+                on_progress=_on_progress,
+            )
             return True
-
+        except IntegrityError:
+            raise
         except Exception as e:
-            part_path.unlink(missing_ok=True)
+            dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
             logger.error("Download failed for %s: %s", url, e)
             raise
 
@@ -271,7 +249,7 @@ class SetupExecutor:
                         cmd_args = [sys.executable, "-m", "autoclipper"] + cmd_args[1:]
                     elif cmd_args[0] in ("python", "python3"):
                         cmd_args = [sys.executable] + cmd_args[1:]
-                    elif not shutil.which(cmd_args[0]):
+                    elif not resolve_binary(cmd_args[0]):
                         venv_bin = Path(sys.executable).parent
                         cand = venv_bin / cmd_args[0]
                         cand_exe = venv_bin / f"{cmd_args[0]}.exe"

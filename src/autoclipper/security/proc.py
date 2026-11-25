@@ -236,7 +236,8 @@ def run(
     cwd: Path | str | None = None,
     *,
     extra_env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
+    text: bool = True,
+) -> subprocess.CompletedProcess:
     """Execute a subprocess safely with list-only args, minimal env, Job Object binding, and tree kill."""
     exec_cmd = prepare_command(cmd)
     logger.debug("Executing command: %s", _redact_cmd_for_logs(exec_cmd))
@@ -244,17 +245,19 @@ def run(
     is_windows = sys.platform == "win32"
     safe_env = build_safe_env(extra_env)
 
-    proc = subprocess.Popen(
-        exec_cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        errors="replace",
-        cwd=cwd,
-        env=safe_env,
-        start_new_session=not is_windows,
-    )
+    popen_kwargs: dict[str, object] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": text,
+        "cwd": cwd,
+        "env": safe_env,
+        "start_new_session": not is_windows,
+    }
+    if text:
+        popen_kwargs["errors"] = "replace"
+
+    proc = subprocess.Popen(exec_cmd, **popen_kwargs)  # type: ignore[arg-type]
     job_handle = _attach_win32_job_object(proc.pid)
 
     try:
@@ -298,3 +301,18 @@ def run(
         stdout=stdout,
         stderr=stderr,
     )
+
+
+def spawn_detached(cmd: Sequence[str]) -> int:
+    """Launch a validated non-blocking GUI helper (e.g. file manager) with safe env."""
+    exec_cmd = prepare_command(cmd)
+    safe_env = build_safe_env()
+    proc = subprocess.Popen(
+        exec_cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=safe_env,
+        start_new_session=True,
+    )
+    return int(proc.pid)

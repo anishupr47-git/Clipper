@@ -8,15 +8,15 @@ Governed by PLAN.md §6.4, MODULES.md §2.8, and Phase 3 Task 3.4.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from autoclipper.captions import generate_ass
 from autoclipper.models import Word
+from autoclipper.security.http_client import SUBTITLE_CDN_HOSTS, http_client
 
 logger = logging.getLogger(__name__)
 
@@ -135,14 +135,17 @@ def fetch_subtitles_from_info(info: dict[str, Any]) -> list[Word] | None:
     json3_entry = next((s for s in en_candidates if s.get("ext") == "json3"), None)
     if json3_entry and json3_entry.get("url"):
         try:
-            resp = httpx.get(
+            status, _, body = http_client.request(
+                "GET",
                 json3_entry["url"],
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-                timeout=15.0,
-                follow_redirects=True,
+                timeout_s=15.0,
+                max_bytes=1024 * 1024,
+                max_redirects=0,
+                extra_allowed_hosts=SUBTITLE_CDN_HOSTS,
             )
-            if resp.status_code == 200:
-                data = resp.json()
+            if status == 200:
+                data = json.loads(body.decode("utf-8"))
                 words = parse_json3_timedtext(data)
                 if words:
                     logger.info("Successfully parsed %d words from YouTube json3 subtitles", len(words))
@@ -154,14 +157,17 @@ def fetch_subtitles_from_info(info: dict[str, Any]) -> list[Word] | None:
     vtt_entry = next((s for s in en_candidates if s.get("ext") == "vtt"), None)
     if vtt_entry and vtt_entry.get("url"):
         try:
-            resp = httpx.get(
+            status, _, body = http_client.request(
+                "GET",
                 vtt_entry["url"],
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-                timeout=15.0,
-                follow_redirects=True,
+                timeout_s=15.0,
+                max_bytes=1024 * 1024,
+                max_redirects=0,
+                extra_allowed_hosts=SUBTITLE_CDN_HOSTS,
             )
-            if resp.status_code == 200:
-                words = parse_vtt_timestamps(resp.text)
+            if status == 200:
+                words = parse_vtt_timestamps(body.decode("utf-8", errors="replace"))
                 if words:
                     logger.info("Successfully parsed %d words from YouTube WebVTT subtitles", len(words))
                     return words

@@ -18,7 +18,6 @@ import hashlib
 import json
 import logging
 import re
-import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -100,7 +99,9 @@ def measure_spatial_ssim(
         "-",
     ]
 
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    from autoclipper.security.proc import run as safe_run
+
+    res = safe_run(cmd, timeout=120)
     out = res.stderr
 
     # Look for SSIM summary: All:0.9986... or Y:0.99...
@@ -132,7 +133,9 @@ def check_temporal_accuracy(
         "-of", "json",
         str(clip_path),
     ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    from autoclipper.security.proc import run as safe_run
+
+    res = safe_run(cmd, timeout=60)
     if res.returncode != 0:
         return False, 0, 0.0, f"ffprobe failed: {res.stderr}"
 
@@ -164,7 +167,9 @@ def check_av_sync(clip_path: Path | str) -> tuple[bool, float, str]:
         "-of", "json",
         str(clip_path),
     ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    from autoclipper.security.proc import run as safe_run
+
+    res = safe_run(cmd, timeout=60)
     if res.returncode != 0:
         return False, 0.0, f"ffprobe failed: {res.stderr}"
 

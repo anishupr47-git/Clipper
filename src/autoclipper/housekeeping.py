@@ -11,7 +11,6 @@ import logging
 import multiprocessing as mp
 import os
 import shutil
-import subprocess
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
@@ -27,16 +26,21 @@ logger = logging.getLogger(__name__)
 def vram_used_mb() -> int | None:
     """Query current GPU VRAM utilization in MB via nvidia-smi."""
     try:
-        res = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-            capture_output=True,
-            text=True,
-            check=True,
+        from autoclipper.security.proc import resolve_binary
+        from autoclipper.security.proc import run as safe_run
+
+        smi = resolve_binary("nvidia-smi")
+        if not smi:
+            return None
+        res = safe_run(
+            [str(smi), "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
             timeout=5,
         )
+        if res.returncode != 0:
+            return None
         first_line = res.stdout.strip().splitlines()[0]
         return int(first_line.strip())
-    except (FileNotFoundError, subprocess.SubprocessError, ValueError, IndexError, OSError) as exc:
+    except (FileNotFoundError, ValueError, IndexError, OSError) as exc:
         logger.debug("nvidia-smi query unavailable: %s", exc)
         return None
 

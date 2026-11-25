@@ -2454,23 +2454,30 @@ async def api_publish_credentials_test(payload: dict[str, str]) -> JSONResponse:
 @app.post("/api/publish/{video_id}/{idx}/reveal")
 async def api_publish_reveal(video_id: str, idx: int) -> JSONResponse:
     """Reveal clip file in the local OS file manager (Windows Explorer / Finder)."""
-    import subprocess
     import sys
 
+    from autoclipper.security.paths import safe_join
+    from autoclipper.security.proc import resolve_binary, spawn_detached
+
     cfg = _get_config()
-    out_dir = cfg.resolved_output_dir / video_id
-    clip_path = out_dir / f"clip_{idx}.mp4"
+    clip_path = safe_join(cfg.resolved_output_dir, video_id, f"clip_{idx}.mp4")
     if not clip_path.is_file():
         raise HTTPException(404, f"clip_{idx}.mp4 not found for {video_id}")
 
     resolved_path = str(clip_path.resolve())
     try:
         if sys.platform == "win32":
-            subprocess.Popen(["explorer.exe", f"/select,{resolved_path}"])
+            explorer = resolve_binary("explorer.exe")
+            if explorer:
+                spawn_detached([str(explorer), f"/select,{resolved_path}"])
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", resolved_path])
+            opener = resolve_binary("open")
+            if opener:
+                spawn_detached([str(opener), "-R", resolved_path])
         else:
-            subprocess.Popen(["xdg-open", str(clip_path.resolve().parent)])
+            xdg = resolve_binary("xdg-open")
+            if xdg:
+                spawn_detached([str(xdg), str(clip_path.resolve().parent)])
     except Exception as exc:
         logger.warning("Failed to launch file explorer: %s", exc)
 

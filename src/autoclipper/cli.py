@@ -927,7 +927,6 @@ def shortcut_cmd(
     start_menu: bool = typer.Option(True, "--start-menu/--no-start-menu", help="Create shortcut in Windows Start Menu"),
 ) -> None:
     """Create Windows Desktop and Start Menu shortcuts for AutoClipper."""
-    import subprocess
 
     repo_root = Path(__file__).resolve().parent.parent.parent
     ps1_script = repo_root / "scripts" / "install_shortcut.ps1"
@@ -948,7 +947,9 @@ def shortcut_cmd(
         "true" if start_menu else "false",
     ]
 
-    res = subprocess.run(cmd, check=False)
+    from autoclipper.security.proc import run as safe_run
+
+    res = safe_run(cmd, timeout=60)
     if res.returncode != 0:
         raise typer.Exit(code=res.returncode)
 

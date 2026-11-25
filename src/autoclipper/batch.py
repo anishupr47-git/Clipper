@@ -9,8 +9,6 @@ import logging
 from pathlib import Path
 from typing import Any, Callable
 
-import yt_dlp
-
 from autoclipper.config import Config
 from autoclipper.job_queue import JobQueue
 
@@ -41,26 +39,56 @@ def is_batch_input(target: str | Path) -> bool:
 
 def extract_playlist_urls(playlist_url: str, max_items: int = 50) -> list[str]:
     """Extract individual video URLs from a YouTube playlist without downloading media."""
+    import json
+    import re
+    import sys
+    from urllib.parse import parse_qs, urlparse
+
+    from autoclipper.security.proc import run as safe_run
+
     clean_url = playlist_url.strip()
-    opts = {
-        "extract_flat": True,
-        "quiet": True,
-        "no_warnings": True,
-    }
+    parsed = urlparse(clean_url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme.lower() != "https" or host not in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+        return []
+    list_ids = parse_qs(parsed.query).get("list")
+    if not list_ids or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", list_ids[0]):
+        return []
+    canonical_playlist = f"https://www.youtube.com/playlist?list={list_ids[0]}"
+
+    cmd = [
+        sys.executable,
+        "-m",
+        "yt_dlp",
+        "--ignore-config",
+        "--flat-playlist",
+        "--dump-single-json",
+        "--restrict-filenames",
+        "--no-exec",
+        "--no-plugin-dirs",
+        "--downloader",
+        "dash,m3u8:native",
+        "--use-extractors",
+        "youtube,-generic",
+        "--",
+        canonical_playlist,
+    ]
     video_urls: list[str] = []
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(clean_url, download=False)
-            if info and "entries" in info:
-                for entry in info["entries"]:
-                    if not entry:
-                        continue
-                    vid_id = entry.get("id")
-                    url = entry.get("url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else None)
-                    if url:
-                        video_urls.append(url)
-                    if len(video_urls) >= max_items:
-                        break
+        proc = safe_run(cmd, timeout=60)
+        if proc.returncode != 0:
+            return []
+        info = json.loads(proc.stdout)
+        if info and "entries" in info:
+            for entry in info["entries"]:
+                if not entry:
+                    continue
+                vid_id = entry.get("id")
+                url = entry.get("url") or (f"https://www.youtube.com/watch?v={vid_id}" if vid_id else None)
+                if url:
+                    video_urls.append(url)
+                if len(video_urls) >= max_items:
+                    break
     except Exception as exc:
         logger.warning("Failed to extract playlist entries from %s: %s", playlist_url, exc)
     return video_urls

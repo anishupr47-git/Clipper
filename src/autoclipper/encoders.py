@@ -8,7 +8,6 @@ Governed by V3_PLAN.md §4.2 and Phase 1B Task 1.8.
 from __future__ import annotations
 
 import logging
-import subprocess
 import sys
 import tempfile
 import time
@@ -42,11 +41,10 @@ class BaseVideoEncoder(ABC):
     def available(self) -> bool:
         """Check if this encoder is available in the local FFmpeg installation."""
         try:
-            res = subprocess.run(
+            from autoclipper.security.proc import run as safe_run
+
+            res = safe_run(
                 ["ffmpeg", "-nostdin", "-encoders"],
-                capture_output=True,
-                text=True,
-                check=False,
                 timeout=5,
             )
             return self.name in res.stdout

@@ -37,8 +37,12 @@ REASON_FIRST_SCHEMA = {
 
 
 def sanitize_transcript_text(text: str) -> str:
-    """Strip transcript delimiters to prevent prompt boundary injection."""
+    """Strip/escape transcript delimiters and XML brackets to prevent prompt boundary injection (L1)."""
+    import html
+
     sanitized = text.replace("<<<TRANSCRIPT", "").replace("TRANSCRIPT>>>", "")
+    sanitized = sanitized.replace("<<<", "").replace(">>>", "")
+    sanitized = html.escape(sanitized, quote=True)
     return re.sub(r"\s+", " ", sanitized).strip()
 
 
@@ -201,7 +205,7 @@ def extract_candidates(
         "- Choose start_id and end_id from the transcript.\n"
         f"- Duration should prefer {int(cfg.min_dur)}-{int(cfg.max_dur)} seconds (minimum {int(cfg.min_dur)}s, maximum {int(cfg.max_dur)}s).\n"
         "- Give your reason FIRST before IDs and score (scale 1-10).\n\n"
-        f"<<<TRANSCRIPT\n{transcript_block}\nTRANSCRIPT>>>\n"
+        f"<transcript>\n{transcript_block}\n</transcript>\n"
     )
 
     try:

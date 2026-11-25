@@ -5,13 +5,11 @@ VRAM, Ollama, Deno, disk space, sources allowlist, and model assets.
 Governed by PLAN.md §6.16.
 """
 
+import json
 import logging
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
-import httpx
 import yaml
 from rich.console import Console
 from rich.table import Table
@@ -19,13 +17,16 @@ from rich.table import Table
 from autoclipper.config import Config, load_config
 from autoclipper.encoders import Libx264Encoder, get_encoder, list_available_encoders
 from autoclipper.housekeeping import free_gb, vram_used_mb
+from autoclipper.security.http_client import http_client
+from autoclipper.security.proc import resolve_binary
+from autoclipper.security.proc import run as safe_run
 
 logger = logging.getLogger(__name__)
 
-# Canonical asset relative paths
+# Canonical asset relative paths with immutable SHA-256 digests (M1, P3)
 REQUIRED_ASSETS = {
-    Path("fonts/Montserrat-ExtraBold.ttf"): None,
-    Path("models/face_detection_yunet_2023mar.onnx"): None,
+    Path("fonts/Montserrat-ExtraBold.ttf"): "d3ac6a843d3ba6d5cafd44cf39e437055c8aed7e261010f595f57d3c7b3e2c1b",
+    Path("models/face_detection_yunet_2023mar.onnx"): "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
 }
 
 
@@ -40,15 +41,13 @@ def check_python_version() -> tuple[bool, str]:
 
 def check_ffmpeg(smoke_test: bool = True) -> tuple[bool, str]:
     """Verify FFmpeg with libass support and at least one working H.264 video encoder."""
-    if not shutil.which("ffmpeg"):
+    ffmpeg_bin = resolve_binary("ffmpeg")
+    if not ffmpeg_bin:
         return False, "FFmpeg binary not found on PATH"
 
     try:
-        filters = subprocess.run(
-            ["ffmpeg", "-nostdin", "-filters"],
-            capture_output=True,
-            text=True,
-            check=False,
+        filters = safe_run(
+            [str(ffmpeg_bin), "-nostdin", "-filters"],
             timeout=5,
         ).stdout
 
@@ -111,26 +110,31 @@ def check_gpu_vram(baseline_limit_mb: int = 2000) -> tuple[bool, str]:
 def check_ollama(model_name: str = "qwen2.5:14b") -> tuple[bool, str]:
     """Verify Ollama is reachable on localhost and primary model is pulled."""
     try:
-        resp = httpx.get("http://127.0.0.1:11434/api/tags", timeout=3.0)
-        if resp.status_code == 200:
-            data = resp.json()
+        status, _, body = http_client.request_local_ollama(
+            "GET",
+            "http://127.0.0.1:11434/api/tags",
+            timeout_s=3.0,
+        )
+        if status == 200:
+            data = json.loads(body.decode("utf-8"))
             models = [m.get("name", "") for m in data.get("models", [])]
             # Match model name prefix (e.g. qwen2.5:14b or qwen2.5:14b-instruct)
             found = any(m.startswith(model_name.split(":")[0]) for m in models)
             if found:
                 return True, f"Ollama operational, model '{model_name}' available"
             return True, f"Ollama operational, but model '{model_name}' not yet pulled (Run: ollama pull {model_name})"
-        return False, f"Ollama returned HTTP status {resp.status_code}"
+        return False, f"Ollama returned HTTP status {status}"
     except Exception as exc:
         return False, f"Cannot reach Ollama at 127.0.0.1:11434 ({exc})"
 
 
 def check_deno() -> tuple[bool, str]:
     """Verify Deno JavaScript runtime is available on PATH for yt-dlp."""
-    if not shutil.which("deno"):
+    deno_bin = resolve_binary("deno")
+    if not deno_bin:
         return False, "Deno binary not found on PATH (Required for YouTube webplayer tokens)"
     try:
-        res = subprocess.run(["deno", "--version"], capture_output=True, text=True, timeout=5)
+        res = safe_run([str(deno_bin), "--version"], timeout=5)
         first = res.stdout.strip().splitlines()[0] if res.stdout else "Deno detected"
         return True, first
     except Exception as exc:

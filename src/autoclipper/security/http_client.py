@@ -1,10 +1,13 @@
 """Single outbound HTTP wrapper with host allowlist, DNS pinning, and byte limits (SECURITY.md N7, L1, D3, R5)."""
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import os
 import socket
+from pathlib import Path
 from typing import Any, Callable, Iterable
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse, urlunparse
 
 import httpx
 
@@ -13,21 +16,57 @@ class HTTPPolicyError(ValueError):
     """Raised when an outbound HTTP request violates host, DNS/IP, scheme, redirect, or byte policies."""
 
 
-ALLOWED_OUTBOUND_HOSTS = frozenset(
+class IntegrityError(ValueError):
+    """Raised when a downloaded artifact fails SHA-256 integrity verification or lacks a digest."""
+
+
+SUBTITLE_CDN_HOSTS = frozenset(
     {
-        "api.twitch.tv",
-        "id.twitch.tv",
+        "googlevideo.com",
+        "youtube.com",
+        "twitch.tv",
+        "ttvnw.net",
+        "akamaized.net",
+    }
+)
+
+PUBLISHING_API_HOSTS = frozenset(
+    {
         "www.googleapis.com",
         "youtube.googleapis.com",
         "oauth2.googleapis.com",
         "open.tiktokapis.com",
+        "open-upload.tiktokapis.com",
+        "upload.tiktokapis.com",
         "graph.facebook.com",
+        "rupload.facebook.com",
+        "graph.instagram.com",
         "api.twitter.com",
         "api.x.com",
         "upload.twitter.com",
-        "huggingface.co",
+    }
+)
+
+MODEL_ASSET_HOSTS = frozenset(
+    {
         "github.com",
+        "api.github.com",
         "objects.githubusercontent.com",
+        "raw.githubusercontent.com",
+        "huggingface.co",
+        "cdn-lfs.huggingface.co",
+        "cdn-lfs-us-1.huggingface.co",
+        "ollama.com",
+        "www.gyan.dev",
+    }
+)
+
+ALLOWED_OUTBOUND_HOSTS = frozenset(
+    {
+        "api.twitch.tv",
+        "id.twitch.tv",
+        *PUBLISHING_API_HOSTS,
+        *MODEL_ASSET_HOSTS,
     }
 )
 
@@ -117,6 +156,9 @@ def _default_transport(
     headers: dict[str, str],
     body: bytes | dict[str, Any] | None,
     timeout_s: float,
+    *,
+    form_data: dict[str, Any] | None = None,
+    files: dict[str, Any] | None = None,
 ) -> tuple[int, dict[str, str], Iterable[bytes]]:
     parsed = urlparse(url)
     port = parsed.port or 443
@@ -130,7 +172,13 @@ def _default_transport(
         "headers": req_headers,
         "extensions": {"sni_hostname": parsed.hostname},
     }
-    if isinstance(body, dict):
+    if files is not None:
+        req_kwargs["files"] = files
+        if form_data is not None:
+            req_kwargs["data"] = form_data
+    elif form_data is not None:
+        req_kwargs["data"] = form_data
+    elif isinstance(body, dict):
         req_kwargs["json"] = body
     elif body is not None:
         req_kwargs["content"] = body
@@ -142,6 +190,15 @@ def _default_transport(
             return resp.status_code, resp_headers, chunks
 
 
+def _append_query_params(url: str, params: dict[str, Any] | None) -> str:
+    if not params:
+        return url
+    parsed = urlparse(url)
+    qs = urlencode(params)
+    new_query = f"{parsed.query}&{qs}" if parsed.query else qs
+    return urlunparse(parsed._replace(query=new_query))
+
+
 class HardenedHTTPClient:
     """Single outbound HTTP gateway enforcing allowlist, DNS pinning, redirect cap, and byte ceiling."""
 
@@ -151,8 +208,11 @@ class HardenedHTTPClient:
         url: str,
         *,
         headers: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
         content: bytes | None = None,
+        form_data: dict[str, Any] | None = None,
+        files: dict[str, Any] | None = None,
         timeout_s: float = 15.0,
         max_bytes: int = 10 * 1024 * 1024,
         max_redirects: int = 3,
@@ -166,7 +226,7 @@ class HardenedHTTPClient:
             raise HTTPPolicyError("max_bytes must be positive")
 
         tx = transport or _default_transport
-        current_url = url
+        current_url = _append_query_params(url, params)
         req_headers = dict(headers or {})
         body: bytes | dict[str, Any] | None = json_body if json_body is not None else content
 
@@ -176,14 +236,26 @@ class HardenedHTTPClient:
                 resolver=resolver,
                 extra_allowed_hosts=extra_allowed_hosts,
             )
-            status, resp_headers, chunk_iter = tx(
-                method,
-                current_url,
-                pinned_ip,
-                req_headers,
-                body,
-                timeout_s,
-            )
+            if form_data is not None or files is not None:
+                status, resp_headers, chunk_iter = tx(
+                    method,
+                    current_url,
+                    pinned_ip,
+                    req_headers,
+                    body,
+                    timeout_s,
+                    form_data=form_data,
+                    files=files,
+                )
+            else:
+                status, resp_headers, chunk_iter = tx(
+                    method,
+                    current_url,
+                    pinned_ip,
+                    req_headers,
+                    body,
+                    timeout_s,
+                )
 
             # Threat R5: Stream byte counter guards against missing or spoofed Content-Length.
             buf = bytearray()
@@ -207,6 +279,83 @@ class HardenedHTTPClient:
             return status, resp_headers, bytes(buf)
 
         raise HTTPPolicyError("Exceeded max redirects")
+
+    def request_local_ollama(
+        self,
+        method: str,
+        url: str,
+        *,
+        json_body: dict[str, Any] | None = None,
+        timeout_s: float = 15.0,
+        max_bytes: int = 10 * 1024 * 1024,
+        allow_remote_https: bool = False,
+    ) -> tuple[int, dict[str, str], bytes]:
+        """Execute a strictly loopback (or opted-in HTTPS) Ollama HTTP request."""
+        validated_url = validate_ollama_url(url, allow_remote_https=allow_remote_https)
+        req_kwargs: dict[str, Any] = {}
+        if json_body is not None:
+            req_kwargs["json"] = json_body
+
+        with httpx.Client(follow_redirects=False, timeout=timeout_s) as client:
+            with client.stream(method, validated_url, **req_kwargs) as resp:
+                buf = bytearray()
+                for chunk in resp.iter_bytes():
+                    if len(buf) + len(chunk) > max_bytes:
+                        raise HTTPPolicyError(f"Ollama response exceeded {max_bytes}-byte cap")
+                    buf.extend(chunk)
+                return resp.status_code, dict(resp.headers), bytes(buf)
+
+    def download_verified(
+        self,
+        url: str,
+        dest_path: Path | str,
+        *,
+        expected_sha256: str,
+        headers: dict[str, str] | None = None,
+        timeout_s: float = 30.0,
+        max_bytes: int = 512 * 1024 * 1024,
+        max_redirects: int = 3,
+        extra_allowed_hosts: Iterable[str] = MODEL_ASSET_HOSTS,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> str:
+        """Download an allowlisted artifact, verify SHA-256 before committing to disk, and atomically rename."""
+        digest_norm = (expected_sha256 or "").strip().lower()
+        if len(digest_norm) != 64 or any(c not in "0123456789abcdef" for c in digest_norm):
+            raise IntegrityError(f"Missing or invalid expected SHA-256 digest: {expected_sha256!r}")
+
+        status, resp_headers, data = self.request(
+            "GET",
+            url,
+            headers=headers,
+            timeout_s=timeout_s,
+            max_bytes=max_bytes,
+            max_redirects=max_redirects,
+            extra_allowed_hosts=extra_allowed_hosts,
+        )
+        if status != 200:
+            raise HTTPPolicyError(f"Download failed with HTTP {status} for {url}")
+
+        dest = Path(dest_path).resolve()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part_path = dest.with_suffix(dest.suffix + ".part")
+
+        hasher = hashlib.sha256()
+        hasher.update(data)
+        computed_sha = hasher.hexdigest().lower()
+
+        if on_progress is not None:
+            total_len = int(resp_headers.get("content-length") or resp_headers.get("Content-Length") or len(data))
+            on_progress(len(data), total_len)
+
+        if computed_sha != digest_norm:
+            part_path.unlink(missing_ok=True)
+            raise IntegrityError(
+                f"SHA-256 checksum mismatch for {dest.name}: expected {digest_norm}, got {computed_sha}"
+            )
+
+        part_path.write_bytes(data)
+        os.replace(part_path, dest)
+        return computed_sha
 
 
 http_client = HardenedHTTPClient()

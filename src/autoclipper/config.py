@@ -28,6 +28,7 @@ class Config(BaseSettings):
 
     config_version: int = 2
     model: str = "qwen2.5:14b"
+    ollama_model_digest: str | None = None
     num_ctx: int = 8192
     llm_timeout_s: float = 300.0
     min_dur: float = 25.0
