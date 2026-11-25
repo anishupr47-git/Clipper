@@ -215,13 +215,16 @@ def test_pkce_oauth_single_use_and_secrets_store(tmp_path: pathlib.Path, monkeyp
     state = sess["state"]
 
     store = SecretsStore(storage_path=tmp_path / "pkce_sec.json", use_keyring=False)
-    monkeypatch.setattr(
-        "autoclipper.security.http_client.request",
-        lambda m, u, **kw: (200, {}, json.dumps({"access_token": "tok_pkce", "refresh_token": "ref_pkce"}).encode()),
-    )
+    def _fake_pkce_http(method, url, **kw):
+        if "oauth2.googleapis.com" in url:
+            return (200, {}, json.dumps({"access_token": "tok_pkce", "refresh_token": "ref_pkce"}).encode())
+        return (200, {}, json.dumps({"items": [{"id": "UC_PKCE_1"}]}).encode())
+
+    monkeypatch.setattr("autoclipper.security.http_client.request", _fake_pkce_http)
     res = exchange_pkce_code(code="auth_code_1", state=state, secrets_client=store)
     assert res["ok"] is True
     assert store.get_account_secret("youtube_shorts", "acct_pkce_1", "access_token") == "tok_pkce"
+    assert store.get_account_secret("youtube_shorts", "acct_pkce_1", "expected_platform_id") == "UC_PKCE_1"
 
     # Single-use: replay must fail
     with pytest.raises(ValueError):

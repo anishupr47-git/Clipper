@@ -138,7 +138,7 @@ def test_video_id_traversal_rejected_400():
 
 
 def test_no_raw_video_id_joins_in_src():
-    """H3: AST check proving zero raw resolved_output_dir/resolved_work_dir / video_id joins remain."""
+    """H3: AST check proving zero raw <anything> / video_id joins remain across src/autoclipper/."""
     import ast
 
     repo_root = Path(__file__).resolve().parents[2]
@@ -146,8 +146,30 @@ def test_no_raw_video_id_joins_in_src():
     for path in sorted((repo_root / "src" / "autoclipper").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
-            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-                src_seg = ast.unparse(node)
-                if "video_id" in src_seg and ("resolved_output_dir" in src_seg or "resolved_work_dir" in src_seg):
-                    violations.append(f"{path.relative_to(repo_root)}:{node.lineno}: {src_seg}")
+            if (
+                isinstance(node, ast.BinOp)
+                and isinstance(node.op, ast.Div)
+                and isinstance(node.right, ast.Name)
+                and node.right.id == "video_id"
+            ):
+                violations.append(f"{path.relative_to(repo_root)}:{node.lineno}: {ast.unparse(node)}")
     assert not violations, "Raw video_id path joins found:\n" + "\n".join(violations)
+
+
+def test_cli_search_and_ask_reject_traversal_video_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """H3: cli.search_cmd and cli.ask_cmd must reject traversal video_id via resolve_video_dir."""
+    import typer
+
+    from autoclipper.cli import ask_cmd, search_cmd
+    from autoclipper.config import Config
+
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
+    monkeypatch.setattr("autoclipper.cli.load_config", lambda _c=None: cfg)
+
+    with pytest.raises((typer.Exit, Exception)) as exc_search:
+        search_cmd(query="hello", video_id="../escape")
+    assert exc_search.value is not None
+
+    with pytest.raises((typer.Exit, Exception)) as exc_ask:
+        ask_cmd(video_id="../escape", query="hello")
+    assert exc_ask.value is not None

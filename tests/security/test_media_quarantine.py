@@ -395,3 +395,65 @@ def test_cta_image_disarm_strips_exif_and_text_chunks(client: TestClient, tmp_pa
     q_dir = cfg.resolved_work_dir / "quarantine"
     if q_dir.exists():
         assert list(q_dir.iterdir()) == []
+
+
+def test_preset_import_rejects_extra_keys_with_422(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """N3: Preset(extra='forbid') must reject unknown extra keys inside preset_data with 422."""
+    cookies, headers = _bootstrap_auth(client)
+    presets_dir = tmp_path / "presets"
+    presets_dir.mkdir()
+    monkeypatch.setattr("autoclipper.presets._resolve_presets_dir", lambda: presets_dir)
+
+    res = client.post(
+        "/api/preset/import",
+        cookies=cookies,
+        headers=headers,
+        json={
+            "preset_data": {
+                "name": "valid_kit",
+                "label": "Valid Kit",
+                "unexpected_evil_key": "injected",
+            }
+        },
+    )
+    assert res.status_code == 422, f"Expected 422 for extra key in preset_data, got {res.status_code}: {res.text}"
+    assert not (presets_dir / "valid_kit.json").exists()
+
+
+def test_cta_image_and_video_served_after_jobs_cleared(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """N3/H2: api_cta_image and api_cta_video must serve quarantined <upload_dir>/<uuid>/<uuid>.* even after _JOBS reset."""
+    import uuid
+
+    from autoclipper import webapp as webapp_mod
+    from autoclipper.job_queue import JobQueue
+
+    cookies, headers = _bootstrap_auth(client)
+    cfg = Config(app_home=tmp_path, work_dir=tmp_path / "work", output_dir=tmp_path / "output")
+    monkeypatch.setattr("autoclipper.webapp._get_config", lambda: cfg)
+
+    q = JobQueue(db_path=cfg.resolved_work_dir / "jobs.db")
+    monkeypatch.setattr(webapp_mod, "_QUEUE", q)
+
+    upload_dir = cfg.resolved_work_dir / "_uploads"
+    img_dir = upload_dir / uuid.uuid4().hex
+    vid_dir = upload_dir / uuid.uuid4().hex
+    img_dir.mkdir(parents=True)
+    vid_dir.mkdir(parents=True)
+    img_path = img_dir / f"{uuid.uuid4().hex}.png"
+    vid_path = vid_dir / f"{uuid.uuid4().hex}.mp4"
+    img_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+    vid_path.write_bytes(_valid_mp4_header())
+
+    job_id = webapp_mod._new_job("cta_restart_vid", source="local.mp4")
+    q.record_artifact(job_id, "upload", "cta_image", img_path)
+    q.record_artifact(job_id, "upload", "cta_video", vid_path)
+
+    # Simulate cold server restart by clearing in-memory _JOBS
+    with webapp_mod._JOBS_LOCK:
+        webapp_mod._JOBS.clear()
+
+    r_img = client.get(f"/api/cta-image/{job_id}", cookies=cookies, headers=headers)
+    assert r_img.status_code == 200, f"Expected 200 for CTA image after restart, got {r_img.status_code}: {r_img.text}"
+
+    r_vid = client.get(f"/api/cta-video/{job_id}", cookies=cookies, headers=headers)
+    assert r_vid.status_code == 200, f"Expected 200 for CTA video after restart, got {r_vid.status_code}: {r_vid.text}"

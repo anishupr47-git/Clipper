@@ -178,11 +178,16 @@ def exchange_pkce_code(
 
     plat = entry["platform"]
     acct = entry["account_id"]
+    ok_id, resolved_id = resolve_platform_identity(plat, access_token)
+    if not ok_id:
+        raise RuntimeError(f"OAuth identity resolution failed (A2 fail-closed): {resolved_id}")
+
     store.set_account_secret(plat, acct, "access_token", access_token)
     if token_data.get("refresh_token"):
         store.set_account_secret(plat, acct, "refresh_token", str(token_data["refresh_token"]))
+    store.set_account_secret(plat, acct, "expected_platform_id", resolved_id)
 
-    return {"ok": True, "platform": plat, "account_id": acct}
+    return {"ok": True, "platform": plat, "account_id": acct, "expected_platform_id": resolved_id}
 
 
 class OneShotOAuthCallbackServer:
@@ -275,30 +280,18 @@ class PublishResult:
         }
 
 
-def verify_who_am_i(
+def resolve_platform_identity(
     platform: Platform | str,
-    account_id: str,
-    *,
-    secrets: SecretsStore | None = None,
-) -> tuple[bool, str | None]:
-    """Verify live platform account identity matches stored expected_platform_id (A2)."""
+    access_token: str,
+) -> tuple[bool, str]:
+    """Query live platform user-info/channel endpoint and return (True, platform_id) or (False, error)."""
     plat_enum = get_platform_enum(platform)
     plat = plat_enum.value
-    acct = account_id.strip()
-    if not acct:
-        return False, "Missing account_id"
+    tok = access_token.strip()
+    if not tok:
+        return False, f"Missing access_token for {plat}"
 
-    store = secrets or secrets_store()
-    access_token = store.get_account_secret(plat, acct, "access_token")
-    if not access_token:
-        return False, f"Missing access_token for {plat}:{acct}"
-
-    expected_id = store.get_account_secret(plat, acct, "expected_platform_id")
-    if not expected_id or not expected_id.strip():
-        logger.warning("who_am_i_rejected: reason=unpinned_expected_platform_id platform=%s account_id=%s", plat, acct)
-        return False, f"Missing expected_platform_id binding for {plat}:{acct} (A2 fail-closed)"
-    headers = {"Authorization": f"Bearer {access_token}"}
-
+    headers = {"Authorization": f"Bearer {tok}"}
     if plat_enum == Platform.YOUTUBE_SHORTS:
         url = "https://www.googleapis.com/youtube/v3/channels?part=id&mine=true"
     elif plat_enum == Platform.TIKTOK:
@@ -340,11 +333,40 @@ def verify_who_am_i(
 
     if not actual_id:
         return False, "who_am_i response did not include platform account id"
+    return True, actual_id
 
-    if not hmac.compare_digest(actual_id, expected_id):
+
+def verify_who_am_i(
+    platform: Platform | str,
+    account_id: str,
+    *,
+    secrets: SecretsStore | None = None,
+) -> tuple[bool, str | None]:
+    """Verify live platform account identity matches stored expected_platform_id (A2)."""
+    plat_enum = get_platform_enum(platform)
+    plat = plat_enum.value
+    acct = account_id.strip()
+    if not acct:
+        return False, "Missing account_id"
+
+    store = secrets or secrets_store()
+    access_token = store.get_account_secret(plat, acct, "access_token")
+    if not access_token:
+        return False, f"Missing access_token for {plat}:{acct}"
+
+    expected_id = store.get_account_secret(plat, acct, "expected_platform_id")
+    if not expected_id or not expected_id.strip():
+        logger.warning("who_am_i_rejected: reason=unpinned_expected_platform_id platform=%s account_id=%s", plat, acct)
+        return False, f"Missing expected_platform_id binding for {plat}:{acct} (A2 fail-closed)"
+
+    ok, actual_or_err = resolve_platform_identity(plat_enum, access_token)
+    if not ok:
+        return False, actual_or_err
+
+    if not hmac.compare_digest(actual_or_err, expected_id):
         return False, f"Account identity mismatch for {plat}:{acct}"
 
-    return True, actual_id
+    return True, actual_or_err
 
 
 def revoke_and_delete_account_tokens(

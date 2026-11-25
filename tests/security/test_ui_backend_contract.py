@@ -55,6 +55,12 @@ def test_app_js_and_index_html_use_phase4_account_and_publish_schemas():
     assert "/api/publish/credentials?account_id=" in js
     assert "YOUTUBE_ACCESS_TOKEN" not in js
 
+    # A2 expected_platform_id inputs in Accounts modal & saveAccountsCredentials
+    assert "expected_platform_id" in js
+    for elem_id in ("input-yt-expected-id", "input-tt-expected-id", "input-ig-expected-id", "input-x-expected-id"):
+        assert elem_id in html
+        assert elem_id in js
+
 
 def test_ui_payload_contract_end_to_end(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     """H1: Exact payloads constructed by app.js pass end-to-end against real FastAPI Phase 4 routes."""
@@ -77,19 +83,31 @@ def test_ui_payload_contract_end_to_end(client: TestClient, monkeypatch: pytest.
     vid_dir.mkdir(parents=True, exist_ok=True)
     (vid_dir / "clip_0.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64)
 
-    # 1. saveAccountsCredentials payload shape
+    # Mock platform HTTP calls (who_am_i + resumable upload) BEFORE saving credentials
+    live_channel_id = "UC_CONTRACT_1"
+
+    def fake_yt_http(method, url, **kwargs):
+        if "channels" in url:
+            return (200, {}, json.dumps({"items": [{"id": live_channel_id}]}).encode())
+        if "uploadType=resumable" in url:
+            return (200, {"Location": "https://www.googleapis.com/upload/yt/contract"}, b"")
+        return (200, {}, json.dumps({"id": "yt_contract_99"}).encode())
+
+    monkeypatch.setattr("autoclipper.security.http_client.request", fake_yt_http)
+
+    # 1. saveAccountsCredentials payload shape WITHOUT manual expected_platform_id backdoor
     r_set = client.post(
         "/api/publish/credentials",
         json={
             "platform": "youtube_shorts",
             "account_id": "contract_acct_1",
             "access_token": "tok_contract_yt",
-            "expected_platform_id": "UC_CONTRACT_1",
         },
         cookies=cookies,
         headers=headers,
     )
     assert r_set.status_code == 200, r_set.text
+    assert secrets_store().get_account_secret("youtube_shorts", "contract_acct_1", "expected_platform_id") == "UC_CONTRACT_1"
 
     # 2. checkCredentialsStatus / loadAccountsCredentials query shape
     r_stat = client.get("/api/publish/credentials?account_id=contract_acct_1", cookies=cookies, headers=headers)
@@ -108,15 +126,6 @@ def test_ui_payload_contract_end_to_end(client: TestClient, monkeypatch: pytest.
     assert r_test.status_code == 200, r_test.text
 
     # 4. executeDirectPublish: confirm-token -> direct publish
-    def fake_yt_http(method, url, **kwargs):
-        if "channels" in url:
-            return (200, {}, json.dumps({"items": [{"id": "UC_CONTRACT_1"}]}).encode())
-        if "uploadType=resumable" in url:
-            return (200, {"Location": "https://www.googleapis.com/upload/yt/contract"}, b"")
-        return (200, {}, json.dumps({"id": "yt_contract_99"}).encode())
-
-    monkeypatch.setattr("autoclipper.security.http_client.request", fake_yt_http)
-
     r_tok = client.post(
         "/api/publish/confirm-token",
         json={"video_id": "contract_vid_1", "idx": 0, "account_id": "contract_acct_1"},
@@ -142,6 +151,30 @@ def test_ui_payload_contract_end_to_end(client: TestClient, monkeypatch: pytest.
     assert r_pub.status_code == 200, r_pub.text
     assert r_pub.json()["success"] is True
 
+    # 4b. Subsequent account mismatch must still trigger 403 from verify_who_am_i
+    live_channel_id = "UC_WRONG_HIJACKED"
+    r_tok_mismatch = client.post(
+        "/api/publish/confirm-token",
+        json={"video_id": "contract_vid_1", "idx": 0, "account_id": "contract_acct_1"},
+        cookies=cookies,
+        headers=headers,
+    )
+    assert r_tok_mismatch.status_code == 200
+    r_pub_mismatch = client.post(
+        "/api/publish/direct/contract_vid_1/0",
+        json={
+            "account_id": "contract_acct_1",
+            "platform": "youtube_shorts",
+            "dry_run": False,
+            "confirm_token": r_tok_mismatch.json()["confirm_token"],
+            "first_publish_confirmed": True,
+            "visibility": "private",
+        },
+        cookies=cookies,
+        headers=headers,
+    )
+    assert r_pub_mismatch.status_code == 403, f"Expected 403 on who_am_i mismatch, got {r_pub_mismatch.status_code}: {r_pub_mismatch.text}"
+
     # 5. schedulePost payload shape
     r_sched = client.post(
         "/api/schedules",
@@ -162,3 +195,45 @@ def test_ui_payload_contract_end_to_end(client: TestClient, monkeypatch: pytest.
     client.delete(f"/api/schedules/{sched_id}", cookies=cookies, headers=headers)
     secrets_store().delete_account_secret("youtube_shorts", "contract_acct_1", "access_token")
     secrets_store().delete_account_secret("youtube_shorts", "contract_acct_1", "expected_platform_id")
+
+
+def test_pkce_and_credentials_pin_expected_platform_id_and_fail_closed(
+    client: TestClient, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A2: PKCE exchange and manual credentials must resolve & pin expected_platform_id, failing closed on lookup failure."""
+    from autoclipper.api_publishers import create_pkce_session, exchange_pkce_code
+    from autoclipper.security.secrets_store import SecretsStore
+
+    store = SecretsStore(storage_path=tmp_path / "pkce_pin.json", use_keyring=False)
+    sess = create_pkce_session(
+        "youtube_shorts",
+        "acct_pkce_pin",
+        auth_url="https://accounts.google.com/o/oauth2/v2/auth",
+        token_url="https://oauth2.googleapis.com/token",
+        client_id="cid_pin",
+        redirect_uri="http://127.0.0.1:12345/callback",
+    )
+
+    def _fail_whoami(method, url, **kwargs):
+        if "oauth2.googleapis.com" in url:
+            return (200, {}, json.dumps({"access_token": "tok_unpinned"}).encode())
+        return (500, {}, b"error")
+
+    monkeypatch.setattr("autoclipper.security.http_client.request", _fail_whoami)
+    with pytest.raises(RuntimeError):
+        exchange_pkce_code(code="c1", state=sess["state"], secrets_client=store)
+    assert store.get_account_secret("youtube_shorts", "acct_pkce_pin", "access_token") is None
+
+    # Manual credentials without expected_platform_id must also fail closed if who_am_i fails
+    cookies, headers = _bootstrap_auth(client)
+    r_fail = client.post(
+        "/api/publish/credentials",
+        json={
+            "platform": "youtube_shorts",
+            "account_id": "acct_manual_fail",
+            "access_token": "tok_bad",
+        },
+        cookies=cookies,
+        headers=headers,
+    )
+    assert r_fail.status_code == 400
