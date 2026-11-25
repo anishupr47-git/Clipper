@@ -466,6 +466,24 @@ def _run_pipeline(
                         logger.warning("Failed to render CTA overlay: %s", c_err)
 
                 clip_dur = round(cand.end - cand.start, 1)
+                # Persist CTA metadata so subsequent crop/reframe/banner/trim re-renders keep video & text CTA
+                cta_meta_payload = {
+                    "cta_video_path": str(cta_video_path) if cta_video_path and Path(cta_video_path).is_file() else None,
+                    "cta_video_mode": cta_video_mode,
+                    "cta_audio_mode": cta_audio_mode,
+                    "cta_visibility": cta_visibility,
+                    "cta_rgba_path": str(cta_png_path) if cta_png_path and Path(cta_png_path).is_file() else None,
+                    "banner_visibility": banner_visibility if banner_style != "none" else "none",
+                    "banner_rgba_path": str(banner_png_path) if banner_png_path and Path(banner_png_path).is_file() else None,
+                }
+                try:
+                    (work_dir / f"cta_meta_{idx}.json").write_text(
+                        json.dumps(cta_meta_payload, indent=2),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+
                 render_clip(
                     cut_file,
                     ass_file,
@@ -1338,12 +1356,42 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
     if req.rerender:
         t0 = time.perf_counter()
         source_media = cut_file if cut_file.is_file() else (work_dir / "source.mp4")
-        ass_file = work_dir / f"subtitles_{idx}.ass"
+        ass_file = work_dir / f"captions_{idx}.ass"
+        if not ass_file.is_file():
+            ass_file = work_dir / f"subtitles_{idx}.ass"
         if not ass_file.is_file():
             ass_file = work_dir / "subtitles.ass"
 
-        banner_overlay_p = None
-        banner_vis = "hook"
+        # Restore persisted CTA video/text & banner metadata so crop/banner re-renders keep CTA intact
+        cta_meta: dict[str, Any] = {}
+        cta_meta_file = work_dir / f"cta_meta_{idx}.json"
+        if cta_meta_file.is_file():
+            try:
+                cta_meta = json.loads(cta_meta_file.read_text(encoding="utf-8"))
+            except Exception:
+                cta_meta = {}
+
+        banner_overlay_p = (
+            Path(cta_meta["banner_rgba_path"])
+            if cta_meta.get("banner_rgba_path") and Path(cta_meta["banner_rgba_path"]).is_file()
+            else (work_dir / f"banner_{idx}.png" if (work_dir / f"banner_{idx}.png").is_file() else None)
+        )
+        banner_vis = cta_meta.get("banner_visibility", "hook")
+
+        cta_rgba_p = (
+            Path(cta_meta["cta_rgba_path"])
+            if cta_meta.get("cta_rgba_path") and Path(cta_meta["cta_rgba_path"]).is_file()
+            else (work_dir / f"cta_{idx}.png" if (work_dir / f"cta_{idx}.png").is_file() else None)
+        )
+        cta_vid_p = (
+            Path(cta_meta["cta_video_path"])
+            if cta_meta.get("cta_video_path") and Path(cta_meta["cta_video_path"]).is_file()
+            else None
+        )
+        cta_vis = cta_meta.get("cta_visibility", "end")
+        cta_vid_mode = cta_meta.get("cta_video_mode", "stacked_below")
+        cta_aud_mode = cta_meta.get("cta_audio_mode", "mute")
+
         target_overlays = req.overlays
         if not target_overlays and (work_dir / f"framing_{idx}.json").is_file():
             try:
@@ -1388,6 +1436,11 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
             streamer_config=framing_obj,
             banner_rgba=banner_overlay_p,
             banner_visibility=banner_vis,
+            cta_rgba=cta_rgba_p,
+            cta_visibility=cta_vis,
+            cta_video_path=cta_vid_p,
+            cta_video_mode=cta_vid_mode,
+            cta_audio_mode=cta_aud_mode,
         )
         render_time_s = round(time.perf_counter() - t0, 2)
 

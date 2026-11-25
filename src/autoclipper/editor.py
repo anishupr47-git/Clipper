@@ -313,9 +313,22 @@ def trim_and_rerender_clip(
     work_clip_p = work_dir / f"clip_{clip_idx}.mp4"
     clip_dur = round(snapped_end - snapped_start, 1)
 
-    # Preserve banner/CTA overlays if present
+    # Preserve banner/CTA overlays and CTA video metadata if present
+    cta_meta: dict[str, Any] = {}
+    cta_meta_file = work_dir / f"cta_meta_{clip_idx}.json"
+    if cta_meta_file.is_file():
+        try:
+            cta_meta = json.loads(cta_meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            cta_meta = {}
+
     banner_p = work_dir / f"banner_{clip_idx}.png"
     cta_p = work_dir / f"cta_{clip_idx}.png"
+    cta_vid_p = (
+        Path(cta_meta["cta_video_path"])
+        if cta_meta.get("cta_video_path") and Path(cta_meta["cta_video_path"]).is_file()
+        else None
+    )
 
     render_clip(
         cut_path=cut_file,
@@ -324,8 +337,13 @@ def trim_and_rerender_clip(
         cfg=config,
         plan=frame_plan,
         banner_rgba=banner_p if banner_p.is_file() else None,
+        banner_visibility=cta_meta.get("banner_visibility", "hook"),
         cta_rgba=cta_p if cta_p.is_file() else None,
+        cta_visibility=cta_meta.get("cta_visibility", "end"),
         clip_duration=clip_dur,
+        cta_video_path=cta_vid_p,
+        cta_video_mode=cta_meta.get("cta_video_mode", "stacked_below"),
+        cta_audio_mode=cta_meta.get("cta_audio_mode", "mute"),
         aspect_ratio="9:16",
     )
 
@@ -546,6 +564,22 @@ def reframe_and_rerender_clip(
             pan_y=float(cy),
         )
 
+    # Preserve CTA video/banner metadata across reframing
+    cta_meta: dict[str, Any] = {}
+    cta_meta_file = work_dir / f"cta_meta_{clip_idx}.json"
+    if cta_meta_file.is_file():
+        try:
+            cta_meta = json.loads(cta_meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            cta_meta = {}
+    banner_p = work_dir / f"banner_{clip_idx}.png"
+    cta_p = work_dir / f"cta_{clip_idx}.png"
+    cta_vid_p = (
+        Path(cta_meta["cta_video_path"])
+        if cta_meta.get("cta_video_path") and Path(cta_meta["cta_video_path"]).is_file()
+        else None
+    )
+
     # 6. Render only this clip with precision overrides
     render_clip(
         cut_path=cut_file,
@@ -553,6 +587,13 @@ def reframe_and_rerender_clip(
         out_path=work_clip_p,
         cfg=config,
         plan=frame_plan,
+        banner_rgba=banner_p if banner_p.is_file() else None,
+        banner_visibility=cta_meta.get("banner_visibility", "hook"),
+        cta_rgba=cta_p if cta_p.is_file() else None,
+        cta_visibility=cta_meta.get("cta_visibility", "end"),
+        cta_video_path=cta_vid_p,
+        cta_video_mode=cta_meta.get("cta_video_mode", "stacked_below"),
+        cta_audio_mode=cta_meta.get("cta_audio_mode", "mute"),
         aspect_ratio="9:16",
         crop_center_x=cx,
         streamer_config=streamer_cfg,

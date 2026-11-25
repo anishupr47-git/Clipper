@@ -1265,10 +1265,17 @@ function renderClipCard(clip, vid) {
       ctaBox.style.display = 'flex';
       const ctaTxtEl = document.getElementById(`cta-text-${i}`);
       const ctaImgEl = document.getElementById(`cta-img-${i}`);
+      const ctaVidEl = document.getElementById(`cta-vid-${i}`);
       if (clip.has_cta_video) {
-        ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text} | Outro Video (.MP4) Attached` : 'Outro Video (.MP4) Attached';
+        const modeLabel = (clip.cta_video_mode === 'append') ? 'Outro Bumper (.MP4)' : 'Stacked Split-Screen (.MP4)';
+        ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text} | ${modeLabel}` : `${modeLabel} Attached`;
         if (ctaImgEl) ctaImgEl.style.display = 'none';
+        if (ctaVidEl && clip.job_id) {
+          ctaVidEl.src = `/api/cta-video/${clip.job_id}`;
+          ctaVidEl.style.display = 'inline-block';
+        }
       } else {
+        if (ctaVidEl) ctaVidEl.style.display = 'none';
         if (ctaTxtEl) ctaTxtEl.textContent = clip.cta_text ? `CTA: ${clip.cta_text}` : 'Brand Badge Attached';
         if (ctaImgEl) {
           if (clip.has_cta_image && clip.job_id) {
@@ -1344,6 +1351,7 @@ function createClipCards(count) {
         <div class="clip-cta-box" id="cta-box-${i}" style="display:none;margin-top:8px;padding:6px 10px;background:var(--surface-putty);border:1px solid var(--border-hairline);border-radius:4px;align-items:center;justify-content:space-between;gap:8px;">
           <div style="display:flex;align-items:center;gap:8px;overflow:hidden;">
             <img id="cta-img-${i}" src="" style="display:none;height:22px;width:auto;border-radius:2px;object-fit:contain;">
+            <video id="cta-vid-${i}" muted loop autoplay playsinline style="display:none;height:24px;width:36px;border-radius:2px;object-fit:cover;background:#000;"></video>
             <span id="cta-text-${i}" style="font-size:11px;color:#aaa;font-weight:700;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
           </div>
           <button class="btn-sm" id="copy-cta-btn-${i}" style="padding:4px 8px;font-size:10px;" onclick="copyCTA(${i})">Copy CTA</button>

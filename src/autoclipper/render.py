@@ -159,6 +159,28 @@ def verify_output(
     return VerifyResult(ok=len(errors) == 0, errors=errors)
 
 
+def _media_has_audio(path: Path | str) -> bool:
+    """Probe whether a media file contains at least one audio stream."""
+    p = Path(path).resolve()
+    if not p.is_file():
+        return False
+    try:
+        res = run(
+            [
+                "ffprobe",
+                "-v", "error",
+                "-select_streams", "a",
+                "-show_entries", "stream=codec_type",
+                "-of", "csv=p=0",
+                str(p),
+            ],
+            timeout=15,
+        )
+        return res.returncode == 0 and bool(res.stdout and res.stdout.strip())
+    except Exception:
+        return False
+
+
 def normalize_cta_video(
     cta_video_path: Path | str,
     work_dir: Path,
@@ -173,29 +195,44 @@ def normalize_cta_video(
         return target
 
     if aspect_ratio == "16:9":
-        crop_scale = f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:black,fps=30"
-    elif aspect_ratio == "1:1":
-        crop_scale = f"crop=min(iw\\,ih):min(iw\\,ih):(iw-ow)/2:(ih-oh)/2,scale={tw}:{th}:flags=lanczos,fps=30"
-    elif aspect_ratio == "4:5":
-        crop_scale = f"crop=ih*4/5:ih:(iw-ow)/2:0,scale={tw}:{th}:flags=lanczos,fps=30"
+        crop_scale = f"scale={tw}:{th}:force_original_aspect_ratio=decrease,pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p,fps=30"
     else:
-        crop_scale = f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={tw}:{th}:flags=lanczos,fps=30"
+        crop_scale = f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th}:(iw-ow)/2:(ih-oh)/2,setsar=1,format=yuv420p,fps=30"
 
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-i", str(p),
-        "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-        "-vf", crop_scale,
-        "-c:v", "libx264",
-        "-preset", "veryfast",
-        "-c:a", "aac",
-        "-ar", "48000",
-        "-ac", "2",
-        "-b:a", "192k",
-        "-shortest",
-        str(target),
-    ]
+    has_audio = _media_has_audio(p)
+    if has_audio:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i", str(p),
+            "-vf", crop_scale,
+            "-af", "aresample=48000",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-c:a", "aac",
+            "-ar", "48000",
+            "-ac", "2",
+            "-b:a", "192k",
+            str(target),
+        ]
+    else:
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-i", str(p),
+            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+            "-vf", crop_scale,
+            "-map", "0:v:0",
+            "-map", "1:a:0",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-c:a", "aac",
+            "-ar", "48000",
+            "-ac", "2",
+            "-b:a", "192k",
+            "-shortest",
+            str(target),
+        ]
     res = run(cmd, timeout=120, cwd=work_dir)
     if res.returncode != 0:
         logger.warning("Failed to normalize CTA video %s: %s", p, res.stderr)
@@ -244,8 +281,26 @@ def _build_filter_complex(
     else:
         cx_expr = "(iw-ow)/2"
 
+    # Always reserve input index 1 for stacked CTA video when active so audio mix knows exact index 1.
+    cta_input_idx: int | None = None
+    if has_stacked_cta and cta_video_path:
+        cta_v_p = Path(cta_video_path).resolve()
+        extra_inputs.extend(["-stream_loop", "-1", "-i", str(cta_v_p)])
+        cta_input_idx = next_idx
+        next_idx += 1
+
+    # Detect whether streamer_config represents FULL_FIT (16:9 centered with blurred top/bottom margins)
+    is_full_fit_cfg = False
     if streamer_config is not None:
-        from autoclipper.streamer_framing import StreamerLayout, build_streamer_filtergraph
+        if isinstance(streamer_config, dict):
+            panels_cfg = streamer_config.get("panels", [])
+            is_full_fit_cfg = len(panels_cfg) == 1 and str(panels_cfg[0].get("fit", "")).lower() == "contain"
+        else:
+            st_layout = getattr(streamer_config, "layout", None)
+            is_full_fit_cfg = st_layout in ("FULL_FIT", "full_fit") or getattr(st_layout, "value", None) == "full_fit"
+
+    if streamer_config is not None:
+        from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout, build_streamer_filtergraph
         from autoclipper.framing import build_full_fit_filtergraph
 
         if (isinstance(streamer_config, dict) and "panels" in streamer_config) or hasattr(streamer_config, "panels"):
@@ -296,27 +351,36 @@ def _build_filter_complex(
                 if base_graph.endswith("[v]"):
                     base_graph = base_graph[:-3] + f"[{curr_label}]"
                 fc_parts.append(base_graph)
-    elif has_stacked_cta:
-        cta_v_p = Path(cta_video_path).resolve()  # type: ignore[arg-type]
-        extra_inputs.extend(["-stream_loop", "-1", "-i", str(cta_v_p)])
-        cta_input_idx = next_idx
-        next_idx += 1
-
+    elif has_stacked_cta and cta_input_idx is not None:
         if aspect_ratio == "9:16":
-            top_filter = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:1080:flags=lanczos"
-            bot_filter = "scale=1080:840:force_original_aspect_ratio=increase,crop=1080:840:(iw-ow)/2:(ih-oh)/2"
+            top_filter = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:1080:flags=lanczos,setsar=1"
+            bot_filter = "scale=1080:840:force_original_aspect_ratio=increase,crop=1080:840:(iw-ow)/2:(ih-oh)/2,setsar=1"
             fc_parts.append(
                 f"[0:v]{top_filter}[top_v]; "
-                f"[{cta_input_idx}:v]{bot_filter}[bot_v]; "
-                f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
+                f"[{cta_input_idx}:v]{bot_filter}[cta_v]; "
+                f"[top_v][cta_v]vstack=inputs=2[{curr_label}]"
             )
-        else:
-            top_filter = f"crop=min(iw\\,ih*4/3):min(iw*3/4\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:810:flags=lanczos"
-            bot_filter = "scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540:(iw-ow)/2:(ih-oh)/2"
+        elif aspect_ratio == "4:5":
+            top_filter = f"crop=min(iw\\,ih*4/3):min(iw*3/4\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:810:flags=lanczos,setsar=1"
+            bot_filter = "scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540:(iw-ow)/2:(ih-oh)/2,setsar=1"
             fc_parts.append(
                 f"[0:v]{top_filter}[top_v]; "
-                f"[{cta_input_idx}:v]{bot_filter}[bot_v]; "
-                f"[top_v][bot_v]vstack=inputs=2[{curr_label}]"
+                f"[{cta_input_idx}:v]{bot_filter}[cta_v]; "
+                f"[top_v][cta_v]vstack=inputs=2[{curr_label}]"
+            )
+        elif aspect_ratio == "1:1":
+            top_filter = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:640:force_original_aspect_ratio=decrease,pad=1080:640:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+            bot_filter = "scale=1080:440:force_original_aspect_ratio=increase,crop=1080:440:(iw-ow)/2:(ih-oh)/2,setsar=1"
+            fc_parts.append(
+                f"[0:v]{top_filter}[top_v]; "
+                f"[{cta_input_idx}:v]{bot_filter}[cta_v]; "
+                f"[top_v][cta_v]vstack=inputs=2[{curr_label}]"
+            )
+        else:  # 16:9 widescreen PiP CTA
+            fc_parts.append(
+                f"[0:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[base_v]; "
+                f"[{cta_input_idx}:v]scale=480:270:force_original_aspect_ratio=increase,crop=480:270:(iw-ow)/2:(ih-oh)/2,setsar=1[cta_v]; "
+                f"[base_v][cta_v]overlay=main_w-overlay_w-40:main_h-overlay_h-40:shortest=1[{curr_label}]"
             )
     else:
         # Check if auto punch-in / zoom is active (Task 3.7)
@@ -340,6 +404,34 @@ def _build_filter_complex(
         else:
             crop_scale = f"crop=ih*9/16:ih:{cx_expr}:0,scale={target_w}:{target_h}:flags=lanczos"
         fc_parts.append(f"[0:v]{crop_scale}[{curr_label}]")
+
+    # Composite stacked CTA video even when streamer_config (FULL_FIT / DUAL_STACK / full-screen manual crop) is active!
+    if streamer_config is not None and has_stacked_cta and cta_input_idx is not None:
+        stacked_label = "curr_cta_vid"
+        if aspect_ratio == "16:9":
+            fc_parts.append(
+                f"[{cta_input_idx}:v]scale=480:270:force_original_aspect_ratio=increase,crop=480:270:(iw-ow)/2:(ih-oh)/2,setsar=1[cta_v]; "
+                f"[{curr_label}][cta_v]overlay=main_w-overlay_w-40:main_h-overlay_h-40:shortest=1[{stacked_label}]"
+            )
+        elif is_full_fit_cfg:
+            # FULL_FIT leaves bottom blurred padding free below the uncropped 16:9 panel (y=1220..1828 on 9:16)
+            cta_w = target_w
+            cta_h = 608 if aspect_ratio == "9:16" else (460 if aspect_ratio == "4:5" else 360)
+            cta_y = target_h - cta_h - (92 if aspect_ratio == "9:16" else 40)
+            fc_parts.append(
+                f"[{cta_input_idx}:v]scale={cta_w}:{cta_h}:force_original_aspect_ratio=increase,crop={cta_w}:{cta_h}:(iw-ow)/2:(ih-oh)/2,setsar=1[cta_v]; "
+                f"[{curr_label}][cta_v]overlay=0:{cta_y}:shortest=1[{stacked_label}]"
+            )
+        else:
+            # Full-screen cover / dual-stack: reserve top section for full video and stack CTA video cleanly underneath
+            top_h = int(round(target_h * 0.625 / 2.0) * 2)  # 1200 on 1920, 844 on 1350
+            bot_h = target_h - top_h
+            fc_parts.append(
+                f"[{curr_label}]scale={target_w}:{top_h}:force_original_aspect_ratio=increase,crop={target_w}:{top_h}:(iw-ow)/2:(ih-oh)/4,setsar=1[top_v]; "
+                f"[{cta_input_idx}:v]scale={target_w}:{bot_h}:force_original_aspect_ratio=increase,crop={target_w}:{bot_h}:(iw-ow)/2:(ih-oh)/2,setsar=1[cta_v]; "
+                f"[top_v][cta_v]vstack=inputs=2[{stacked_label}]"
+            )
+        curr_label = stacked_label
 
     banner_p = Path(banner_rgba).resolve() if banner_rgba and Path(banner_rgba).is_file() else None
     cta_p = Path(cta_rgba).resolve() if cta_rgba and Path(cta_rgba).is_file() else None
@@ -482,18 +574,34 @@ def _append_outro_cta(
 
     enc = encoder if encoder is not None else get_encoder(vcodec)
     enc_args = enc.ffmpeg_args(quality=quality)
+    main_has_audio = _media_has_audio(out_p)
+    cta_has_audio = _media_has_audio(norm_cta)
+
+    if main_has_audio and cta_has_audio:
+        concat_fc = (
+            "[0:v]setsar=1,fps=30,format=yuv420p[v0]; "
+            "[1:v]setsar=1,fps=30,format=yuv420p[v1]; "
+            "[0:a]aresample=48000,aformat=channel_layouts=stereo[a0]; "
+            "[1:a]aresample=48000,aformat=channel_layouts=stereo[a1]; "
+            "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]"
+        )
+        map_args = ["-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+    else:
+        concat_fc = (
+            "[0:v]setsar=1,fps=30,format=yuv420p[v0]; "
+            "[1:v]setsar=1,fps=30,format=yuv420p[v1]; "
+            "[v0][v1]concat=n=2:v=1:a=0[v]"
+        )
+        map_args = ["-map", "[v]", "-an"]
 
     concat_cmd = [
         "ffmpeg",
         "-y",
         "-i", str(out_p),
         "-i", str(norm_cta),
-        "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
-        "-map", "[v]",
-        "-map", "[a]",
+        "-filter_complex", concat_fc,
         *enc_args,
-        "-c:a", "aac",
-        "-b:a", "192k",
+        *map_args,
         "-movflags", "+faststart",
         str(temp_combined),
     ]
@@ -571,11 +679,10 @@ def render_clip(
     )
 
     # 2. Check if CTA video stacked mode is active
-    has_stacked_cta = (
+    has_stacked_cta = bool(
         cta_video_path
         and Path(cta_video_path).is_file()
         and cta_video_mode in ("stacked_below", "stacked")
-        and aspect_ratio in ("9:16", "4:5")
     )
 
     computed_plan_cx = (sum(plan.cx) / len(plan.cx)) if (plan and getattr(plan, "cx", None)) else None
@@ -606,7 +713,25 @@ def render_clip(
         in_w=in_w,
         in_h=in_h,
     )
-    video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
+
+    mix_cta_audio = (
+        has_stacked_cta
+        and cta_video_path is not None
+        and cta_audio_mode == "mix"
+        and _media_has_audio(cta_video_path)
+    )
+    if mix_cta_audio:
+        full_fc = (
+            f"{full_fc}; "
+            f"[0:a]{audio_filter}[a_main]; "
+            f"[1:a]aresample=48000,volume=0.125[a_cta]; "
+            f"[a_main][a_cta]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+        )
+        video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "[aout]"]
+        audio_cmd_args: list[str] = []
+    else:
+        video_filter_args = [*extra_inputs, "-filter_complex", full_fc, "-map", "[vout]", "-map", "0:a?"]
+        audio_cmd_args = ["-af", audio_filter]
 
     # 3. Resolve active encoder and encode
     quality = getattr(cfg, "encoder_preset", "balanced")
@@ -624,7 +749,7 @@ def render_clip(
         "-y",
         "-i", str(cut_p),
         *video_filter_args,
-        "-af", audio_filter,
+        *audio_cmd_args,
         *enc_args,
         "-r", "30",
         "-c:a", "aac",
