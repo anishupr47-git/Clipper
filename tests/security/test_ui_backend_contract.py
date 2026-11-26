@@ -237,3 +237,86 @@ def test_pkce_and_credentials_pin_expected_platform_id_and_fail_closed(
         headers=headers,
     )
     assert r_fail.status_code == 400
+
+
+def test_rights_attestation_ui_contract_fail_closed_and_audit_log(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """X1: Studio UI must have unchecked #rights-attested checkbox, app.js wires it, and /api/run audits attested URLs."""
+    import re
+
+    from autoclipper import db as db_mod
+
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    js = APP_JS.read_text(encoding="utf-8")
+
+    # 1. index.html contains unchecked #rights-attested checkbox inside URL ingest controls, no inline style=/on*=
+    m = re.search(r'<input\b[^>]*\bid=["\']rights-attested["\'][^>]*>', html, re.I)
+    assert m is not None, "Missing #rights-attested input in index.html"
+    tag = m.group(0)
+    assert re.search(r'\btype=["\']checkbox["\']', tag, re.I), f"#rights-attested must be type=checkbox: {tag}"
+    assert not re.search(r'\bchecked\b', tag, re.I), f"#rights-attested must be unchecked by default: {tag}"
+    assert not re.search(r'\b(style|on[a-z]+)\s*=', tag, re.I), f"Inline style/on* forbidden on #rights-attested: {tag}"
+
+    # 2. app.js reads #rights-attested and appends rights_attested to /api/run FormData
+    assert "rights-attested" in js, "app.js must reference #rights-attested"
+    assert "rights_attested" in js, "app.js must append rights_attested to FormData"
+
+    # 3. Backend /api/run fail-closed (403) when unchecked/omitted, 200 + audit_log when checked
+    monkeypatch.setattr("autoclipper.webapp._ensure_queue_worker", lambda: None)
+    cookies, headers = _bootstrap_auth(client)
+
+    conn = db_mod.get_connection()
+    try:
+        before_rows = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM audit_log WHERE event_type = 'rights_attested'"
+        ).fetchone()["cnt"]
+    finally:
+        conn.close()
+
+    unapproved_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+    # Omitted rights_attested -> fail-closed 403
+    r_omitted = client.post(
+        "/api/run",
+        data={"source": unapproved_url, "channel_id": "UC_UNAPPROVED_X1"},
+        cookies=cookies,
+        headers=headers,
+    )
+    assert r_omitted.status_code == 403, f"Expected 403 when omitted, got {r_omitted.status_code}: {r_omitted.text}"
+
+    # Explicit rights_attested=false -> fail-closed 403
+    r_false = client.post(
+        "/api/run",
+        data={"source": unapproved_url, "channel_id": "UC_UNAPPROVED_X1", "rights_attested": "false"},
+        cookies=cookies,
+        headers=headers,
+    )
+    assert r_false.status_code == 403, f"Expected 403 when false, got {r_false.status_code}: {r_false.text}"
+
+    # Explicit rights_attested=true -> 200 queued + audit_log entry
+    r_true = client.post(
+        "/api/run",
+        data={"source": unapproved_url, "channel_id": "UC_UNAPPROVED_X1", "rights_attested": "true"},
+        cookies=cookies,
+        headers=headers,
+    )
+    assert r_true.status_code == 200, f"Expected 200 when rights_attested=true, got {r_true.status_code}: {r_true.text}"
+    body = r_true.json()
+    assert body.get("status") == "queued"
+    assert body.get("job_id")
+
+    conn = db_mod.get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT event_type, account_id, job_id, content_hash FROM audit_log "
+            "WHERE event_type = 'rights_attested' ORDER BY id DESC"
+        ).fetchall()
+        assert len(rows) == before_rows + 1, f"Expected new rights_attested audit_log row, got {len(rows)} vs {before_rows}"
+        latest = rows[0]
+        assert latest["event_type"] == "rights_attested"
+        assert latest["job_id"] == body["job_id"]
+        assert len(latest["content_hash"]) == 64
+        assert db_mod.verify_audit_chain(conn) is True
+    finally:
+        conn.close()
