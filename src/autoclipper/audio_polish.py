@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from autoclipper.models import Word
-from autoclipper.security.proc import run
+from autoclipper.security.proc import launch_sandboxed
 from autoclipper.snapping import is_mid_word
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ def measure_loudness(
         "null",
         "-",
     ]
-    res = run(cmd, timeout=timeout)
+    res = launch_sandboxed(cmd, p.parent, timeout=timeout, read_paths=[p.parent])
     return parse_loudness_output(res.stderr)
 
 

@@ -10,8 +10,7 @@ Governed by V3_PLAN.md Phase 6, Task 6.6.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -19,6 +18,7 @@ import sys
 import time
 from typing import Any
 
+from autoclipper.security.proc import resolve_binary, run as safe_run
 from scripts.bundle_windows import build_portable_bundle, sha256_file
 
 SEMVER_REGEX = re.compile(
@@ -48,19 +48,92 @@ def get_pyproject_version(root_dir: Path) -> str:
 
 
 def generate_sha256sums(dist_dir: Path, output_file: Path | None = None) -> Path:
-    """Generate a standard SHA256SUMS.txt file for all artifacts in dist_dir."""
+    """Generate a deterministic SHA256SUMS file for all artifacts in dist_dir (SC1/SC2)."""
     dist = Path(dist_dir).resolve()
-    out_file = output_file or (dist / "SHA256SUMS.txt")
+    out_file = output_file or (dist / "SHA256SUMS")
 
     entries: list[str] = []
-    # Collect all release artifacts excluding checksum files
+    # Collect all release artifacts excluding checksum and release note files
     for p in sorted(dist.iterdir()):
-        if p.is_file() and p.name not in {"SHA256SUMS.txt", "SHA256SUMS", "RELEASE_NOTES.md"}:
+        if p.is_file() and p.name not in {"SHA256SUMS", "SHA256SUMS.txt", "RELEASE_NOTES.md"}:
             digest = sha256_file(p)
             entries.append(f"{digest}  {p.name}")
 
     out_file.write_text("\n".join(entries) + "\n", encoding="utf-8")
     return out_file
+
+
+def sign_release_artifacts(
+    dist_dir: Path,
+    *,
+    cert_thumbprint: str | None = None,
+    apple_identity: str | None = None,
+    require_signature: bool = False,
+) -> list[str]:
+    """Sign release artifacts via Windows signtool.exe or macOS codesign/notarytool (SC2)."""
+    signed: list[str] = []
+    thumbprint = (cert_thumbprint or os.getenv("AUTOCLIPPER_SIGN_CERT_THUMBPRINT", "")).strip()
+    mac_id = (apple_identity or os.getenv("AUTOCLIPPER_APPLE_SIGN_IDENTITY", "")).strip()
+
+    if sys.platform == "win32":
+        if not thumbprint:
+            if require_signature:
+                raise RuntimeError(
+                    "Code signing required (--require-signature) but AUTOCLIPPER_SIGN_CERT_THUMBPRINT is not set"
+                )
+            return signed
+        signtool = resolve_binary("signtool")
+        if signtool is None:
+            raise RuntimeError("signtool.exe not found on PATH; cannot sign Windows release artifacts")
+        targets = [p for p in sorted(dist_dir.iterdir()) if p.is_file() and p.suffix.lower() in {".exe", ".msi", ".msix"}]
+        for target in targets:
+            res = safe_run(
+                [
+                    str(signtool),
+                    "sign",
+                    "/fd",
+                    "SHA256",
+                    "/sha1",
+                    thumbprint,
+                    "/tr",
+                    "http://timestamp.digicert.com",
+                    "/td",
+                    "SHA256",
+                    str(target),
+                ],
+                timeout=120,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"signtool failed for {target.name}: {res.stderr}")
+            signed.append(target.name)
+        return signed
+
+    if sys.platform == "darwin":
+        if not mac_id:
+            if require_signature:
+                raise RuntimeError(
+                    "Code signing required (--require-signature) but AUTOCLIPPER_APPLE_SIGN_IDENTITY is not set"
+                )
+            return signed
+        codesign = resolve_binary("codesign")
+        if codesign is None:
+            raise RuntimeError("codesign not found; cannot sign macOS release artifacts")
+        targets = [p for p in sorted(dist_dir.iterdir()) if p.is_file() and p.suffix.lower() in {".dmg", ".pkg", ".app"}]
+        for target in targets:
+            res = safe_run(
+                [str(codesign), "--force", "--options", "runtime", "--sign", mac_id, str(target)],
+                timeout=120,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"codesign failed for {target.name}: {res.stderr}")
+            signed.append(target.name)
+        return signed
+
+    if require_signature and not (thumbprint or mac_id):
+        raise RuntimeError(
+            "Code signing required (--require-signature) but no signing credentials are configured"
+        )
+    return signed
 
 
 def verify_release_readiness(
@@ -118,8 +191,12 @@ def build_release_distribution(
     dist_dir: Path | str = "dist",
     skip_tests: bool = False,
     dry_run: bool = False,
+    sign: bool = False,
+    require_signature: bool = False,
+    cert_thumbprint: str | None = None,
+    checksums_only: bool = False,
 ) -> dict[str, Any]:
-    """Orchestrate end-to-end release packaging, bundle creation, and checksum hashing."""
+    """Orchestrate end-to-end release packaging, signing, bundle creation, and checksum hashing."""
     root = Path(root_dir).resolve()
     dist = Path(dist_dir).resolve()
     dist.mkdir(parents=True, exist_ok=True)
@@ -128,11 +205,33 @@ def build_release_distribution(
     if not validate_semver(version):
         raise ValueError(f"Version '{version}' is not valid SemVer 2.0.0")
 
+    if checksums_only:
+        if sign or require_signature:
+            sign_release_artifacts(
+                dist,
+                cert_thumbprint=cert_thumbprint,
+                require_signature=require_signature,
+            )
+        checksums_file = generate_sha256sums(dist)
+        return {
+            "version": version,
+            "dry_run": False,
+            "bundle_path": None,
+            "checksums_path": str(checksums_file),
+            "release_notes_path": None,
+        }
+
     ok, errors = verify_release_readiness(root, run_tests=not skip_tests)
     if not ok:
         raise RuntimeError(f"Release readiness check failed: {'; '.join(errors)}")
 
     if dry_run:
+        if require_signature:
+            sign_release_artifacts(
+                dist,
+                cert_thumbprint=cert_thumbprint,
+                require_signature=True,
+            )
         return {
             "version": version,
             "dry_run": True,
@@ -140,6 +239,13 @@ def build_release_distribution(
             "artifacts": [],
             "checksums_path": None,
         }
+
+    if sign or require_signature:
+        sign_release_artifacts(
+            dist,
+            cert_thumbprint=cert_thumbprint,
+            require_signature=require_signature,
+        )
 
     # 1. Build Windows Portable Bundle
     bundle_zip = build_portable_bundle(root, dist, version=version)
@@ -157,7 +263,7 @@ def build_release_distribution(
         f"- **SHA-256 Checksum:** `{sha256_file(bundle_zip)}`\n\n"
         f"### Verification\n"
         f"```bash\n"
-        f"sha256sum -c SHA256SUMS.txt\n"
+        f"sha256sum -c SHA256SUMS\n"
         f"```\n\n"
         f"### Highlights\n"
         f"- 100% Local processing: zero telemetry, zero cloud APIs.\n"
@@ -182,6 +288,10 @@ def main() -> int:
     parser.add_argument("--dist-dir", default="dist", help="Target distribution directory")
     parser.add_argument("--skip-tests", action="store_true", help="Skip running pytest suite")
     parser.add_argument("--dry-run", action="store_true", help="Verify release readiness without building artifacts")
+    parser.add_argument("--sign", action="store_true", help="Sign release artifacts when credentials are available")
+    parser.add_argument("--require-signature", action="store_true", help="Fail closed if signing credentials are absent")
+    parser.add_argument("--cert-thumbprint", default=None, help="Windows Authenticode certificate SHA-1 thumbprint")
+    parser.add_argument("--checksums-only", action="store_true", help="Only sign (if requested) and generate dist/SHA256SUMS")
 
     args = parser.parse_args()
 
@@ -193,6 +303,10 @@ def main() -> int:
             dist_dir=args.dist_dir,
             skip_tests=args.skip_tests,
             dry_run=args.dry_run,
+            sign=args.sign,
+            require_signature=args.require_signature,
+            cert_thumbprint=args.cert_thumbprint,
+            checksums_only=args.checksums_only,
         )
         if res.get("dry_run"):
             print(f"✨ Release readiness check PASSED for version v{res['version']} (Dry Run)!")

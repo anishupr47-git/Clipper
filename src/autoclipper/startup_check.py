@@ -155,8 +155,18 @@ def run_startup_checks(
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for startup self-check; exits non-zero on failure."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="AutoClipper startup security self-check")
+    parser.add_argument(
+        "--host",
+        default=os.getenv("AUTOCLIPPER_HOST", "127.0.0.1"),
+        help="Intended bind host to validate against loopback/container policy",
+    )
+    args = parser.parse_args(argv)
+
     try:
-        checks = run_startup_checks()
+        checks = run_startup_checks(host=args.host)
         logger.info("Startup security checks passed: %s", ", ".join(checks))
         return 0
     except Exception as exc:

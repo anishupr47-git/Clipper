@@ -45,7 +45,7 @@ def test_cut_forced_30fps_flag(tmp_path: Path):
     source.write_bytes(b"data")
     cand = Candidate(start=10.0, end=20.0, text="test", reason="r", llm=0.8)
 
-    with patch("autoclipper.cut.run") as mock_run:
+    with patch("autoclipper.cut.launch_sandboxed") as mock_run:
         mock_run.return_value.returncode = 0
         cut_segment(source, tmp_path, cand, clip_idx=0, source_duration=100.0)
         cmd = mock_run.call_args[0][0]
@@ -58,7 +58,7 @@ def test_cut_crf12_reencode(tmp_path: Path):
     source.write_bytes(b"data")
     cand = Candidate(start=10.0, end=20.0, text="test", reason="r", llm=0.8)
 
-    with patch("autoclipper.cut.run") as mock_run:
+    with patch("autoclipper.cut.launch_sandboxed") as mock_run:
         mock_run.side_effect = [
             type("R", (), {"returncode": 1, "stderr": "keyframe"})(),
             type("R", (), {"returncode": 0, "stderr": ""})(),
@@ -81,7 +81,7 @@ def test_cut_subprocess_call(tmp_path: Path):
     source.write_bytes(b"data")
     cand = Candidate(start=10.0, end=20.0, text="test", reason="r", llm=0.8)
 
-    with patch("autoclipper.cut.run") as mock_run:
+    with patch("autoclipper.cut.launch_sandboxed") as mock_run:
         mock_run.return_value.returncode = 0
         res_path = cut_segment(source, tmp_path, cand, clip_idx=1, source_duration=100.0)
         assert res_path == tmp_path / "cut_1.mp4"

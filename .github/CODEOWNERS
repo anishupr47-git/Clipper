@@ -1,0 +1,10 @@
+# Security-critical paths require explicit code-owner review before merge (SC3).
+/.github/                     @AnishUpreti
+/pyproject.toml               @AnishUpreti
+/requirements.lock            @AnishUpreti
+/launch.bat                   @AnishUpreti
+/SECURITY.md                  @AnishUpreti
+/security/accepted.md         @AnishUpreti
+/src/autoclipper/security/    @AnishUpreti
+/src/autoclipper/setup/executor.py @AnishUpreti
+/.semgrep.yml                 @AnishUpreti

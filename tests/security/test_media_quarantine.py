@@ -122,6 +122,7 @@ def test_upload_bad_magic_bytes_returns_415_without_subprocess(
         raise AssertionError("Subprocess must not be spawned on bad magic bytes")
 
     monkeypatch.setattr("autoclipper.security.proc.run", _fail_if_called)
+    monkeypatch.setattr("autoclipper.security.proc.launch_sandboxed", _fail_if_called)
 
     res = client.post(
         "/api/run",
@@ -168,6 +169,7 @@ def test_upload_ffprobe_failure_returns_422_no_stderr_leak(
         return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr=secret_stderr)
 
     monkeypatch.setattr("autoclipper.security.proc.run", _mock_proc_run)
+    monkeypatch.setattr("autoclipper.security.proc.launch_sandboxed", _mock_proc_run)
 
     res = client.post(
         "/api/run",
@@ -209,6 +211,7 @@ def test_upload_cdr_ffmpeg_failure_returns_422_no_stderr_leak(
         return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr=secret_ffmpeg_stderr)
 
     monkeypatch.setattr("autoclipper.security.proc.run", _mock_proc_run)
+    monkeypatch.setattr("autoclipper.security.proc.launch_sandboxed", _mock_proc_run)
 
     res = client.post(
         "/api/run",
