@@ -10,13 +10,13 @@ from typing import Any
 import typer
 from rich.console import Console
 
-from autoclipper import doctor, housekeeping
+from autoclipper import diagnostics, housekeeping
 from autoclipper.candidates import extract_candidates
 from autoclipper.captions import generate_ass
 from autoclipper.config import load_config
 from autoclipper.cut import cut_segment
 from autoclipper.features import add_features
-from autoclipper.heatmap import peaks
+from autoclipper.framing_engine import plan
 from autoclipper.hooks import make_meta
 from autoclipper.ingest import ingest
 from autoclipper.llm import OllamaLLM
@@ -27,7 +27,6 @@ from autoclipper.rerank import rerank
 from autoclipper.safety import validate_video_id
 from autoclipper.security.paths import resolve_video_dir
 from autoclipper.textindex import build_sentences
-from autoclipper.track import plan
 from autoclipper.transcribe import transcribe
 
 app = typer.Typer(
@@ -44,7 +43,7 @@ def doctor_cmd(
 ) -> None:
     """Run pre-flight environment diagnostics."""
     cfg = load_config(config)
-    success = doctor.diagnose(cfg)
+    success = diagnostics.diagnose(cfg)
     if not success:
         raise typer.Exit(code=1)
 
@@ -112,144 +111,44 @@ def run(
         )
         return
 
-    # Step 0: Startup sweep
-    housekeeping.sweep(
-        work_root=cfg.resolved_work_dir,
-        output_dir=cfg.resolved_output_dir,
-        min_free_gb=cfg.min_free_gb,
-        grace_hours=cfg.posted_grace_hours,
+    from autoclipper.pipeline import PipelineHooks, PipelineOptions, run_pipeline
+
+    opts = PipelineOptions(
+        source=url_or_path,
+        cfg=cfg,
+        top_n=top,
+        channel_id=source,
+        unlisted_ok=unlisted_ok,
+        aspect_ratio=aspect_ratio,
+        caption_style=caption_style,
+        banner_style=banner_style,
+        cta_text=cta_text,
+        cta_video_path=cta_video,
+        crf=crf,
     )
-
-    # Step 1: Ingestion
-    console.print("[dim]Step 1: Ingesting video source...[/dim]")
-    ingested = ingest(url_or_path, cfg, source_name=source, unlisted_ok=unlisted_ok)
-    video_id = ingested.video_id
-    work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
-    work_dir.mkdir(parents=True, exist_ok=True)
-
-    # Step 2: Heatmap peaks
-    console.print("[dim]Step 2: Checking engagement heatmaps...[/dim]")
-    heatmap_peaks = peaks(ingested.heatmap, duration=ingested.duration) if ingested.heatmap else None
-
-    # Step 3: Isolated Faster-Whisper ASR
-    console.print("[dim]Step 3: Transcribing audio with Faster-Whisper...[/dim]")
-    words = transcribe(ingested.source_path, work_dir, cfg)
-
-    # Step 4: Text Index & Sentence Chunking
-    console.print("[dim]Step 4: Indexing sentences...[/dim]")
-    sentences = build_sentences(words)
-
-    # Step 5: Moment candidate extraction & multi-modal fusion
-    console.print(f"[dim]Step 5: Extracting moments via {cfg.model}...[/dim]")
-    llm = OllamaLLM(model=cfg.model, num_ctx=cfg.num_ctx, timeout_s=getattr(cfg, "llm_timeout_s", 300.0))
-    try:
-        candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks)
-        # Stage 4.5: Multi-modal signal fusion
-        enriched_cands = add_features(
-            candidates,
-            words=words,
-            audio_path=ingested.source_path,
-            heat=heatmap_peaks,
-        )
-        # Stage 5: Listwise LLM judge
-        selected_cands = rerank(enriched_cands, llm, top_n=top)
-        # Stage 5.5: 8-style hooks + adversarial fidelity verification
-        clip_metas = [make_meta(cand, llm) for cand in selected_cands]
-    finally:
-        # Deterministic VRAM unloading before NVENC encoding
-        llm.unload()
-
-    if not selected_cands:
+    hooks = PipelineHooks(
+        sweep_fn=housekeeping.sweep,
+        cleanup_fn=housekeeping.cleanup_after_render,
+        ingest_fn=ingest,
+        transcribe_fn=transcribe,
+        build_sentences_fn=build_sentences,
+        extract_candidates_fn=extract_candidates,
+        add_features_fn=add_features,
+        rerank_fn=rerank,
+        make_meta_fn=make_meta,
+        cut_segment_fn=cut_segment,
+        plan_fn=plan,
+        generate_ass_fn=generate_ass,
+        render_clip_fn=render_clip,
+        package_clips_fn=package_clips,
+        llm_cls=OllamaLLM,
+    )
+    result = run_pipeline(opts, hooks=hooks, log_fn=lambda msg: console.print(f"[dim]{msg}[/dim]"))
+    if result is None or not result.clips:
         console.print("[bold red]No candidate moments identified meeting retention criteria.[/bold red]")
         return
 
-    # Step 6, 7, 8: Cut, Subtitles, Render
-    rendered_clips: list[Path] = []
-    final_clips: list[Clip] = []
-
-    for idx, cand in enumerate(selected_cands):
-        console.print(f"[dim]Processing clip {idx+1}/{len(selected_cands)}: {cand.start:.1f}s - {cand.end:.1f}s[/dim]")
-        cut_file = cut_segment(
-            source_path=ingested.source_path,
-            work_dir=work_dir,
-            candidate=cand,
-            clip_idx=idx,
-            source_duration=ingested.duration,
-            crf=crf,
-        )
-
-        frame_plan = plan(cut_file, cfg)
-
-        ass_file = (
-            generate_ass(
-                words=words,
-                t0=max(0.0, cand.start - 0.15),
-                out_path=work_dir / f"captions_{idx}.ass",
-                font_name=getattr(cfg, "caption_font", "Montserrat ExtraBold"),
-                font_size=getattr(cfg, "caption_size", None),
-                aspect_ratio=aspect_ratio,
-            )
-            if caption_style != "none"
-            else None
-        )
-
-        out_clip_path = work_dir / f"clip_{idx}.mp4"
-        meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
-            hook=cand.reason[:60],
-            title=f"Viral Moment: {cand.text[:30]}...",
-            pinned_comment="Drop your thoughts below!",
-            hashtags=["#shorts", "#viral", "#clips"],
-        )
-
-        render_clip(
-            cut_file,
-            ass_file,
-            out_clip_path,
-            cfg,
-            plan=frame_plan,
-            banner_rgba=None,
-            banner_visibility="hook" if banner_style != "none" else "none",
-            cta_rgba=None,
-            cta_visibility="end" if cta_text else "none",
-            clip_duration=round(cand.end - cand.start, 1),
-            cta_video_path=cta_video,
-            aspect_ratio=aspect_ratio,
-        )
-        rendered_clips.append(out_clip_path)
-
-        final_clips.append(
-            Clip(
-                id=f"clip_{idx}",
-                source_id=video_id,
-                start=cand.start,
-                end=cand.end,
-                meta=meta,
-                framing=frame_plan.mode[0] if frame_plan and frame_plan.mode else "TRACK",
-                path=str(out_clip_path),
-                score=cand.final,
-                reason=cand.reason,
-            )
-        )
-
-    # Step 9: Output packaging
-    console.print("[dim]Step 9: Packaging upload-ready clips and metadata...[/dim]")
-    credit_line = f"Source: {ingested.channel_title or video_id}"
-    out_dir = package_clips(
-        video_id=video_id,
-        clips=final_clips,
-        rendered_paths=rendered_clips,
-        cfg=cfg,
-        credit_line=credit_line,
-    )
-
-    # Step 10: Post-cleanup
-    housekeeping.cleanup_after_render(
-        work_dir=work_dir,
-        roots=[cfg.resolved_work_dir],
-        keep_source=cfg.keep_source,
-    )
-
-    console.print(f"[bold green]AutoClipper run finished successfully![/bold green] Output available at: {out_dir}")
+    console.print(f"[bold green]AutoClipper run finished successfully![/bold green] Output available at: {result.out_dir}")
 
 
 @app.command()
@@ -363,11 +262,12 @@ def setup(
 
     import json
 
-    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper import diagnostics as profiler
+    from autoclipper import diagnostics as setup_verify
+    from autoclipper.hardware import recommend, review
     from autoclipper.hardware.review import VerdictStatus
     from autoclipper.setup import executor
     from autoclipper.setup import plan as setup_plan
-    from autoclipper.setup import verify as setup_verify
 
     sys_prof = profiler.profile()
     rep = review.review(sys_prof)
@@ -445,7 +345,8 @@ def diag(
     import re
     import time
 
-    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper import diagnostics as profiler
+    from autoclipper.hardware import recommend, review
     from autoclipper.setup import plan as setup_plan
 
     sys_prof = profiler.profile()
@@ -495,12 +396,12 @@ def clip_cmd(
     """Manually clip video by start/end timestamps with framing, subtitles, and metadata."""
     from autoclipper.captions import generate_ass
     from autoclipper.cut import cut_segment
+    from autoclipper.framing_engine import plan
     from autoclipper.ingest import ingest
-    from autoclipper.models import Candidate, Clip, Meta
+    from autoclipper.models import Candidate
     from autoclipper.package import package_clips
     from autoclipper.render import render_clip
     from autoclipper.subtitles import export_srt, export_vtt
-    from autoclipper.track import plan
     from autoclipper.transcribe import transcribe
 
     if end <= start:

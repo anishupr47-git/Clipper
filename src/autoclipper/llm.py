@@ -41,6 +41,44 @@ class OllamaLLM:
         self.require_digest = bool(require_digest)
         self._warned_unpinned = False
 
+    @classmethod
+    def list_models(
+        cls,
+        base_url: str = "http://127.0.0.1:11434",
+        *,
+        allow_remote_https: bool = False,
+        timeout_s: float = 3.0,
+    ) -> list[dict[str, Any]]:
+        """Query Ollama /api/tags through validated http_client."""
+        validated = validate_ollama_url(base_url, allow_remote_https=allow_remote_https)
+        status, _, body = http_client.request_local_ollama(
+            "GET",
+            f"{validated}/api/tags",
+            timeout_s=timeout_s,
+            allow_remote_https=allow_remote_https,
+        )
+        if status >= 400:
+            raise RuntimeError(f"Ollama /api/tags returned HTTP {status}")
+        data = json.loads(body.decode("utf-8"))
+        return list(data.get("models", []))
+
+    @classmethod
+    def has_model(
+        cls,
+        model_tag: str,
+        base_url: str = "http://127.0.0.1:11434",
+        *,
+        allow_remote_https: bool = False,
+        timeout_s: float = 3.0,
+    ) -> bool:
+        """Return True if model_tag is installed on the local Ollama daemon."""
+        try:
+            models = cls.list_models(base_url=base_url, allow_remote_https=allow_remote_https, timeout_s=timeout_s)
+            names = [m.get("name", "") for m in models]
+            return any(n == model_tag or n.startswith(model_tag) for n in names)
+        except Exception:
+            return False
+
     def verify_model_digest(self) -> None:
         """Verify pinned Ollama model digest when configured or required (M3, fail closed)."""
         if not self.expected_digest:

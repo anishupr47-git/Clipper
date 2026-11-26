@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 from enum import Enum
 from pathlib import Path
 
-from autoclipper.safety import run as safe_run
+from autoclipper.security.proc import run as safe_run
 
 logger = logging.getLogger(__name__)
 

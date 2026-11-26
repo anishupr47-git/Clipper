@@ -13,9 +13,9 @@ import pytest
 from PIL import ImageFont
 
 from autoclipper import _register_cuda_dlls
-from autoclipper.banner import _resolve_font
+from autoclipper.banner_renderer import _resolve_font
 from autoclipper.housekeeping import vram_used_mb, wait_vram_below
-from autoclipper.safety import run as safe_run
+from autoclipper.security.proc import run as safe_run
 
 
 def test_resolve_font_linux_paths(tmp_path: Path):

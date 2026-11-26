@@ -13,7 +13,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from autoclipper.hardware.profiler import SystemProfile
+from autoclipper.diagnostics import SystemProfile
 
 
 class VerdictStatus(str, Enum):

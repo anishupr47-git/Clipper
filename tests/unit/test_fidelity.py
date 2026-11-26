@@ -13,7 +13,7 @@ from autoclipper.fidelity import (
     create_provenance,
     verify_fidelity,
 )
-from autoclipper.framing import build_full_fit_filtergraph
+from autoclipper.framing_engine import build_full_fit_filtergraph
 from autoclipper.geometry import caption_zone_rect, hook_banner_zone_rect, scene_panel_rect
 
 

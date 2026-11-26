@@ -2,7 +2,7 @@ import io
 
 from PIL import Image
 
-from autoclipper.banner_overlay import (
+from autoclipper.banner_renderer import (
     BANNER_STYLES,
     OverlaySpec,
     OverlayTiming,

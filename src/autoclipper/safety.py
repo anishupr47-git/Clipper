@@ -9,15 +9,12 @@ import base64
 import hashlib
 import logging
 import re
-import subprocess
 import time
 import unicodedata
 from pathlib import Path
 from typing import Callable
 
 logger = logging.getLogger(__name__)
-
-ALLOWED_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"})
 
 
 def validate_video_id(s: str) -> str:
@@ -55,13 +52,6 @@ def local_video_id(path: Path | str) -> str:
     b64 = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
     vid = "L" + b64[:10]
     return validate_video_id(vid)
-
-
-def safe_join(root: Path | str, *parts: str | Path) -> Path:
-    """Safely resolve child path under root directory, delegating to security.safe_join (F1, F2)."""
-    from autoclipper.security.paths import safe_join as _sec_safe_join
-
-    return _sec_safe_join(root, *parts)
 
 
 def ass_escape(text: str, max_length: int = 500) -> str:
@@ -209,17 +199,6 @@ class TokenBucket:
             needed = n - self.tokens
             wait_time = needed / self.rate_per_s
             self.sleep(wait_time)
-
-
-def run(
-    cmd: list[str],
-    timeout: int = 300,
-    cwd: Path | str | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Execute a command safely via security.proc.run (P1, E1, E2, E4)."""
-    from autoclipper.security.proc import run as _sec_run
-
-    return _sec_run(cmd, timeout=timeout, cwd=cwd)
 
 
 def strip_emojis(text: str) -> str:

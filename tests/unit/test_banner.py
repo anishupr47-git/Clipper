@@ -5,7 +5,7 @@ Governed by PLAN.md §6.12 and RENDER_PIPELINE.md §5.
 
 import numpy as np
 
-from autoclipper.banner import (
+from autoclipper.banner_renderer import (
     get_banner_alpha,
     overlay_banner,
     render_banner_pill,

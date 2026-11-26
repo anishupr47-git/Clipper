@@ -14,10 +14,10 @@ from autoclipper.safety import (
     ass_escape,
     is_bot_block,
     local_video_id,
-    safe_join,
     validate_url,
     validate_video_id,
 )
+from autoclipper.security.paths import safe_join
 
 
 def test_validate_video_id_valid():

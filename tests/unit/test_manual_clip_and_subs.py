@@ -90,7 +90,7 @@ def test_cli_clip_manual(sample_words, tmp_path: Path):
     with (
         patch("autoclipper.ingest.ingest", return_value=mock_ingested),
         patch("autoclipper.cut.cut_segment", return_value=tmp_path / "cut_0.mp4"),
-        patch("autoclipper.track.plan", return_value=MagicMock()),
+        patch("autoclipper.framing_engine.plan", return_value=MagicMock()),
         patch("autoclipper.render.render_clip", return_value=tmp_path / "clip_0.mp4"),
         patch("autoclipper.package.package_clips"),
     ):

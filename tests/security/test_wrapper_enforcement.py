@@ -12,7 +12,7 @@ import pytest
 from autoclipper.candidates import sanitize_transcript_text
 from autoclipper.commands.parser import parse_command
 from autoclipper.config import Config
-from autoclipper.doctor import REQUIRED_ASSETS
+from autoclipper.diagnostics import REQUIRED_ASSETS
 from autoclipper.llm import OllamaLLM
 from autoclipper.search.index import load_search_index
 from autoclipper.setup.executor import SetupExecutor

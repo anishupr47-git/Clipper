@@ -17,7 +17,7 @@ def test_cli_help():
 
 
 def test_cli_doctor():
-    with patch("autoclipper.doctor.diagnose", return_value=True) as mock_diag:
+    with patch("autoclipper.diagnostics.diagnose", return_value=True) as mock_diag:
         res = runner.invoke(app, ["doctor"])
         assert res.exit_code == 0
         mock_diag.assert_called_once()

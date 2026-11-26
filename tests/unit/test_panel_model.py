@@ -2,7 +2,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from autoclipper import panel_model as pm
+from autoclipper import framing_engine as pm
 
 SW, SH, CW, CH = 1920, 1080, 1080, 1920
 
