@@ -1,8 +1,11 @@
 """Phase 1 negative & security tests: Auth, CSRF, Host/Origin/WS/SSE, API surface, DOM XSS, CSP."""
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import shutil
+import subprocess
 
 import pytest
 from fastapi.testclient import TestClient
@@ -361,3 +364,270 @@ def test_oauth_pkce_callback_redacts_internal_errors(client: TestClient, monkeyp
     assert body.get("error") == "oauth_callback_failed"
     assert body.get("request_id")
     assert "SECRET_PKCE_INTERNAL_DETAIL_XYZ" not in res.text
+
+
+def _strip_js_comments_and_strings(src: str) -> str:
+    """Replace JS comments and string/template literals with spaces while preserving newlines."""
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if ch == "\\":
+            i += 2
+        elif ch == "/" and nxt == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
+                if src[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+        elif ch in ("'", '"', "`"):
+            quote = ch
+            out.append(" ")
+            i += 1
+            while i < n:
+                if src[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if src[i] == "\n":
+                    out.append("\n")
+                if src[i] == quote:
+                    i += 1
+                    break
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def test_app_js_valid_es_module_syntax_and_no_duplicate_top_level_decls(tmp_path: pathlib.Path):
+    """app.js must be valid ES-module syntax (node --check) with zero duplicate top-level declarations."""
+    mjs_path = tmp_path / "app.mjs"
+    shutil.copyfile(APP_JS, mjs_path)
+
+    proc = subprocess.run(
+        ["node", "--check", str(mjs_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node --check failed:\n{proc.stderr}"
+    assert proc.stderr.strip() == "", f"node --check emitted stderr:\n{proc.stderr}"
+
+    cleaned = _strip_js_comments_and_strings(APP_JS.read_text(encoding="utf-8"))
+    decl_re = re.compile(r"^\s*(?:export\s+)?(?:(?:async\s+)?function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)")
+    seen: dict[str, int] = {}
+    duplicates: list[tuple[str, int, int]] = []
+    depth = 0
+    for lineno, line in enumerate(cleaned.splitlines(), start=1):
+        if depth == 0:
+            m = decl_re.match(line)
+            if m:
+                name = m.group(1)
+                if name in seen:
+                    duplicates.append((name, seen[name], lineno))
+                else:
+                    seen[name] = lineno
+        depth += line.count("{") - line.count("}")
+    assert not duplicates, f"Duplicate top-level declarations in app.js: {duplicates}"
+
+
+def test_app_js_executes_bootstrap_and_wires_actions_in_es_module_runtime(tmp_path: pathlib.Path):
+    """Execute app.js as a real ES module in Node against an index.html DOM harness."""
+    html = INDEX_HTML.read_text(encoding="utf-8")
+    assert '<script type="module" src="/static/app.js">' in html
+
+    html_ids = sorted(set(re.findall(r'\bid="([^"]+)"', html)))
+    data_actions = sorted(set(re.findall(r'\bdata-action="([^"]+)"', html)))
+    assert data_actions, "Expected data-action attributes in index.html"
+
+    mjs_path = tmp_path / "app.mjs"
+    shutil.copyfile(APP_JS, mjs_path)
+
+    harness_path = tmp_path / "harness.mjs"
+    harness_code = """
+import { pathToFileURL } from 'node:url';
+
+const HTML_IDS = __HTML_IDS__;
+const DATA_ACTIONS = __DATA_ACTIONS__;
+
+const fetchCalls = [];
+const replaceStateCalls = [];
+
+class MockElement {
+  constructor(tagName = 'div', id = '') {
+    this.tagName = tagName.toUpperCase();
+    this.id = id;
+    this.className = '';
+    this.style = {};
+    this.dataset = {};
+    this.children = [];
+    this.listeners = {};
+    this.value = '';
+    this.textContent = '';
+    this.files = [];
+    this.classList = {
+      add: () => {},
+      remove: () => {},
+      contains: () => false,
+    };
+    Object.defineProperty(this, 'innerHTML', {
+      get: () => '',
+      set: () => {
+        throw new Error('Forbidden .innerHTML assignment detected');
+      },
+    });
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners[type]) this.listeners[type] = [];
+    this.listeners[type].push(fn);
+  }
+  replaceChildren(...nodes) {
+    this.children = [...nodes];
+  }
+  appendChild(node) {
+    this.children.push(node);
+    return node;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  querySelector() {
+    return new MockElement('div');
+  }
+}
+
+const elementsById = new Map();
+for (const id of HTML_IDS) {
+  elementsById.set(id, new MockElement('div', id));
+}
+
+const tplEl = elementsById.get('clip-card-template') || new MockElement('template', 'clip-card-template');
+tplEl.content = {
+  cloneNode: () => ({
+    querySelectorAll: () => [],
+    querySelector: () => new MockElement('div'),
+  }),
+};
+elementsById.set('clip-card-template', tplEl);
+
+const actionElements = DATA_ACTIONS.map((action) => {
+  const el = new MockElement('button');
+  el.dataset.action = action;
+  return el;
+});
+
+const windowObj = {
+  location: { hash: '#otp=unit-test-otp-token' },
+  addEventListener: () => {},
+  scrollTo: () => {},
+  fetch: async (input, init = {}) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    fetchCalls.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ csrf_token: 'csrf-from-bootstrap' }),
+    };
+  },
+};
+
+const historyObj = {
+  replaceState: (state, title, url) => {
+    replaceStateCalls.push({ state, title, url });
+    windowObj.location.hash = '';
+  },
+};
+
+globalThis.window = windowObj;
+globalThis.history = historyObj;
+globalThis.fetch = windowObj.fetch;
+globalThis.Headers = class Headers {
+  constructor(init = {}) {
+    this._map = new Map(Object.entries(init || {}));
+  }
+  has(k) {
+    return this._map.has(k);
+  }
+  set(k, v) {
+    this._map.set(k, v);
+  }
+};
+globalThis.document = {
+  readyState: 'complete',
+  getElementById: (id) => {
+    if (!elementsById.has(id)) {
+      elementsById.set(id, new MockElement('div', id));
+    }
+    return elementsById.get(id);
+  },
+  createElement: (tag) => new MockElement(tag),
+  querySelectorAll: (selector) => {
+    if (selector === '[data-action]') return actionElements;
+    return [];
+  },
+  addEventListener: () => {},
+};
+
+await import(pathToFileURL(__MJS_PATH__).href);
+await new Promise((r) => setTimeout(r, 20));
+
+const bootstrapCall = fetchCalls.find((c) => c.url === '/api/session/bootstrap');
+if (!bootstrapCall) {
+  throw new Error('Expected /api/session/bootstrap fetch call on module load');
+}
+if (bootstrapCall.init.method !== 'POST' || bootstrapCall.init.credentials !== 'same-origin') {
+  throw new Error('Invalid bootstrap fetch options: ' + JSON.stringify(bootstrapCall.init));
+}
+const parsedBody = JSON.parse(bootstrapCall.init.body || '{}');
+if (parsedBody.otp !== 'unit-test-otp-token') {
+  throw new Error('Unexpected OTP payload: ' + JSON.stringify(parsedBody));
+}
+if (replaceStateCalls.length === 0 || windowObj.location.hash !== '') {
+  throw new Error('Expected history.replaceState to clear #otp= hash');
+}
+
+const grid = elementsById.get('clips-grid');
+if (!grid || grid.children.length !== 3) {
+  throw new Error('Expected createClipCards(3) to populate 3 clip cards');
+}
+
+const missingActions = actionElements
+  .filter((el) => !el.listeners.click || el.listeners.click.length === 0)
+  .map((el) => el.dataset.action);
+if (missingActions.length > 0) {
+  throw new Error('Unwired data-action handlers: ' + JSON.stringify(missingActions));
+}
+
+console.log(JSON.stringify({
+  ok: true,
+  bootstrapCalls: fetchCalls.length,
+  cards: grid.children.length,
+  wiredActions: actionElements.length,
+}));
+"""
+    harness_code = (
+        harness_code.replace("__HTML_IDS__", json.dumps(html_ids))
+        .replace("__DATA_ACTIONS__", json.dumps(data_actions))
+        .replace("__MJS_PATH__", json.dumps(str(mjs_path)))
+    )
+    harness_path.write_text(harness_code, encoding="utf-8")
+
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", harness_path.read_text(encoding="utf-8")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"ES-module runtime failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    result = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert result["ok"] is True
+    assert result["cards"] == 3
+    assert result["wiredActions"] == len(data_actions)
