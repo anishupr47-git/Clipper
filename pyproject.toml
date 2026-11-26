@@ -30,7 +30,7 @@ dev = [
 ui = [
   "fastapi>=0.111",
   "uvicorn>=0.30",
-  "python-multipart>=0.0.9",
+  "python-multipart>=0.0.34",
   "aiofiles>=23.0"
 ]
 
