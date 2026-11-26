@@ -22,6 +22,8 @@ class SubprocessSecurityError(ValueError):
 
 _ACTIVE_LOCK = threading.Lock()
 _ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[Any], int | None]] = {}
+_APPCONTAINER_INCOMPATIBLE_EXES: set[Path] = set()
+_STATUS_DLL_INIT_FAILED = 0xC0000142
 
 
 _SAFE_ENV_KEYS = frozenset(
@@ -150,15 +152,19 @@ def prepare_command(cmd: Sequence[str]) -> list[str]:
     return exec_cmd
 
 
-def _attach_win32_job_object(pid: int) -> int | None:
-    """Bind child PID to a Windows Job Object with KILL_ON_JOB_CLOSE so orphans die on crash (E2)."""
+def _attach_win32_job_object(pid: int, *, hardened: bool = False) -> int | None:
+    """Bind child PID to a Windows Job Object with KILL_ON_JOB_CLOSE (and optional UI/process limits) (E2, SB1)."""
     if sys.platform != "win32":
         return None
     try:
         kernel32 = ctypes.windll.kernel32
         PROCESS_ALL_ACCESS = 0x1F0FFF
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
+        JobObjectBasicUIRestrictions = 4
         JobObjectExtendedLimitInformation = 9
+        JOB_OBJECT_UILIMIT_ALL = 0x000000FF
 
         class _IO_COUNTERS(ctypes.Structure):
             _fields_ = [
@@ -193,12 +199,21 @@ def _attach_win32_job_object(pid: int) -> int | None:
                 ("PeakJobMemoryUsed", ctypes.c_size_t),
             ]
 
+        class _BASIC_UI_RESTRICTIONS(ctypes.Structure):
+            _fields_ = [("UIRestrictionsClass", ctypes.c_uint32)]
+
         job = kernel32.CreateJobObjectW(None, None)
         if not job:
             return None
 
         info = _EXTENDED_LIMIT()
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if hardened:
+            info.BasicLimitInformation.LimitFlags |= (
+                JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_MEMORY
+            )
+            info.BasicLimitInformation.ActiveProcessLimit = 8
+            info.ProcessMemoryLimit = 2 * 1024 * 1024 * 1024
         ok = kernel32.SetInformationJobObject(
             job,
             JobObjectExtendedLimitInformation,
@@ -208,6 +223,17 @@ def _attach_win32_job_object(pid: int) -> int | None:
         if not ok:
             kernel32.CloseHandle(job)
             return None
+
+        if hardened:
+            ui = _BASIC_UI_RESTRICTIONS(UIRestrictionsClass=JOB_OBJECT_UILIMIT_ALL)
+            if not kernel32.SetInformationJobObject(
+                job,
+                JobObjectBasicUIRestrictions,
+                ctypes.byref(ui),
+                ctypes.sizeof(ui),
+            ):
+                kernel32.CloseHandle(job)
+                return None
 
         proc_handle = kernel32.OpenProcess(PROCESS_ALL_ACCESS, False, pid)
         if not proc_handle:
@@ -858,6 +884,243 @@ def _run_win32_appcontainer(
             pass
 
 
+def _win32_set_low_mandatory_label(path: Path) -> None:
+    """Apply Low Mandatory Label (S:(ML;;NW;;;LW)) to job_dir so Low-Integrity processes can write only there."""
+    advapi32 = ctypes.windll.advapi32
+    kernel32 = ctypes.windll.kernel32
+    SDDL_REVISION_1 = 1
+    SE_FILE_OBJECT = 1
+    LABEL_SECURITY_INFORMATION = 0x00000010
+
+    p_sd = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        "S:(ML;;NW;;;LW)", SDDL_REVISION_1, ctypes.byref(p_sd), None
+    ):
+        raise OSError(f"ConvertStringSecurityDescriptorToSecurityDescriptorW failed: winerror={kernel32.GetLastError()}")
+    try:
+        sacl_present = wintypes.BOOL()
+        p_sacl = ctypes.c_void_p()
+        sacl_defaulted = wintypes.BOOL()
+        if not advapi32.GetSecurityDescriptorSacl(
+            p_sd, ctypes.byref(sacl_present), ctypes.byref(p_sacl), ctypes.byref(sacl_defaulted)
+        ):
+            raise OSError(f"GetSecurityDescriptorSacl failed: winerror={kernel32.GetLastError()}")
+        err = advapi32.SetNamedSecurityInfoW(
+            str(path), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, None, None, None, p_sacl
+        )
+        if err != 0:
+            raise OSError(f"SetNamedSecurityInfoW(LABEL_SECURITY_INFORMATION) failed: winerror={err}")
+    finally:
+        kernel32.LocalFree(p_sd)
+
+
+def _run_win32_restricted_low_integrity(
+    exec_cmd: list[str],
+    job_dir: Path,
+    *,
+    safe_env: dict[str, str],
+    cwd: Path | str | None,
+    timeout: int,
+    text: bool,
+) -> subprocess.CompletedProcess:
+    """Run a child under Low-Integrity (S-1-16-4096) CreateRestrictedToken + Hardened Job Object (SB1)."""
+    import msvcrt
+
+    kernel32 = ctypes.windll.kernel32
+    advapi32 = ctypes.windll.advapi32
+
+    _win32_set_low_mandatory_label(job_dir)
+
+    TOKEN_ASSIGN_PRIMARY = 0x0001
+    TOKEN_DUPLICATE = 0x0002
+    TOKEN_QUERY = 0x0008
+    TOKEN_ADJUST_DEFAULT = 0x0080
+    DISABLE_MAX_PRIVILEGE = 0x1
+    TokenIntegrityLevel = 25
+    SE_GROUP_INTEGRITY = 0x00000020
+    SE_GROUP_INTEGRITY_ENABLED = 0x00000040
+
+    class _SID_AND_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_uint32)]
+
+    class _TOKEN_MANDATORY_LABEL(ctypes.Structure):
+        _fields_ = [("Label", _SID_AND_ATTRIBUTES)]
+
+    class _STARTUPINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("lpReserved", wintypes.LPWSTR),
+            ("lpDesktop", wintypes.LPWSTR),
+            ("lpTitle", wintypes.LPWSTR),
+            ("dwX", wintypes.DWORD),
+            ("dwY", wintypes.DWORD),
+            ("dwXSize", wintypes.DWORD),
+            ("dwYSize", wintypes.DWORD),
+            ("dwXCountChars", wintypes.DWORD),
+            ("dwYCountChars", wintypes.DWORD),
+            ("dwFillAttribute", wintypes.DWORD),
+            ("dwFlags", wintypes.DWORD),
+            ("wShowWindow", wintypes.WORD),
+            ("cbReserved2", wintypes.WORD),
+            ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+            ("hStdInput", wintypes.HANDLE),
+            ("hStdOutput", wintypes.HANDLE),
+            ("hStdError", wintypes.HANDLE),
+        ]
+
+    class _PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("hProcess", wintypes.HANDLE),
+            ("hThread", wintypes.HANDLE),
+            ("dwProcessId", wintypes.DWORD),
+            ("dwThreadId", wintypes.DWORD),
+        ]
+
+    class _SECURITY_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [
+            ("nLength", wintypes.DWORD),
+            ("lpSecurityDescriptor", ctypes.c_void_p),
+            ("bInheritHandle", wintypes.BOOL),
+        ]
+
+    h_token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(),
+        TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
+        ctypes.byref(h_token),
+    ):
+        raise OSError(f"OpenProcessToken failed: winerror={kernel32.GetLastError()}")
+
+    h_restricted = wintypes.HANDLE()
+    try:
+        if not advapi32.CreateRestrictedToken(
+            h_token, DISABLE_MAX_PRIVILEGE, 0, None, 0, None, 0, None, ctypes.byref(h_restricted)
+        ):
+            raise OSError(f"CreateRestrictedToken failed: winerror={kernel32.GetLastError()}")
+    finally:
+        kernel32.CloseHandle(h_token)
+
+    try:
+        low_sid = ctypes.c_void_p()
+        if not advapi32.ConvertStringSidToSidW("S-1-16-4096", ctypes.byref(low_sid)):
+            raise OSError(f"ConvertStringSidToSidW(S-1-16-4096) failed: winerror={kernel32.GetLastError()}")
+        try:
+            tml = _TOKEN_MANDATORY_LABEL()
+            tml.Label.Sid = low_sid
+            tml.Label.Attributes = SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED
+            if not advapi32.SetTokenInformation(
+                h_restricted, TokenIntegrityLevel, ctypes.byref(tml), ctypes.sizeof(tml)
+            ):
+                raise OSError(f"SetTokenInformation(TokenIntegrityLevel) failed: winerror={kernel32.GetLastError()}")
+        finally:
+            kernel32.LocalFree(low_sid)
+
+        sa = _SECURITY_ATTRIBUTES()
+        sa.nLength = ctypes.sizeof(_SECURITY_ATTRIBUTES)
+        sa.bInheritHandle = True
+        sa.lpSecurityDescriptor = None
+
+        out_r, out_w = wintypes.HANDLE(), wintypes.HANDLE()
+        err_r, err_w = wintypes.HANDLE(), wintypes.HANDLE()
+        if not kernel32.CreatePipe(ctypes.byref(out_r), ctypes.byref(out_w), ctypes.byref(sa), 0):
+            raise OSError("CreatePipe(stdout) failed")
+        if not kernel32.CreatePipe(ctypes.byref(err_r), ctypes.byref(err_w), ctypes.byref(sa), 0):
+            kernel32.CloseHandle(out_r)
+            kernel32.CloseHandle(out_w)
+            raise OSError("CreatePipe(stderr) failed")
+
+        HANDLE_FLAG_INHERIT = 0x00000001
+        kernel32.SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0)
+        kernel32.SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0)
+
+        GENERIC_READ = 0x80000000
+        FILE_SHARE_READ_WRITE = 0x00000003
+        OPEN_EXISTING = 3
+        nul_in = kernel32.CreateFileW(
+            "NUL", GENERIC_READ, FILE_SHARE_READ_WRITE, ctypes.byref(sa), OPEN_EXISTING, 0, None
+        )
+
+        si = _STARTUPINFOW()
+        si.cb = ctypes.sizeof(_STARTUPINFOW)
+        si.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+        si.hStdInput = nul_in
+        si.hStdOutput = out_w
+        si.hStdError = err_w
+
+        env_str = "\0".join(f"{k}={v}" for k, v in safe_env.items()) + "\0\0"
+        env_buf = ctypes.create_unicode_buffer(env_str)
+        cmd_line = subprocess.list2cmdline(exec_cmd)
+        cwd_str = str(cwd) if cwd is not None else str(job_dir)
+        pi = _PROCESS_INFORMATION()
+
+        CREATE_SUSPENDED = 0x00000004
+        CREATE_UNICODE_ENVIRONMENT = 0x00000400
+        CREATE_NO_WINDOW = 0x08000000
+
+        try:
+            ok = advapi32.CreateProcessAsUserW(
+                h_restricted,
+                None,
+                cmd_line,
+                None,
+                None,
+                True,
+                CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+                env_buf,
+                cwd_str,
+                ctypes.byref(si),
+                ctypes.byref(pi),
+            )
+            if not ok:
+                raise OSError(f"CreateProcessAsUserW(LowIntegrity) failed: winerror={kernel32.GetLastError()}")
+        finally:
+            kernel32.CloseHandle(out_w)
+            kernel32.CloseHandle(err_w)
+            if nul_in and nul_in != wintypes.HANDLE(-1).value:
+                kernel32.CloseHandle(nul_in)
+    finally:
+        kernel32.CloseHandle(h_restricted)
+
+    job_handle = _attach_win32_job_object(int(pi.dwProcessId), hardened=True)
+    kernel32.ResumeThread(pi.hThread)
+    kernel32.CloseHandle(pi.hThread)
+
+    out_fd = msvcrt.open_osfhandle(out_r.value, os.O_RDONLY)
+    err_fd = msvcrt.open_osfhandle(err_r.value, os.O_RDONLY)
+    proc = _Win32SandboxedProcess(int(pi.dwProcessId), int(pi.hProcess), out_fd, err_fd, text=text)
+    proc_any: Any = proc
+    with _ACTIVE_LOCK:
+        _ACTIVE_PROCS[proc.pid] = (proc_any, job_handle)
+
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        _kill_process_tree(proc_any, job_handle)
+        proc.communicate()
+        raise subprocess.TimeoutExpired(
+            cmd=exec_cmd,
+            timeout=timeout,
+            output=exc.output,
+            stderr=exc.stderr,
+        ) from exc
+    finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE_PROCS.pop(proc.pid, None)
+        proc.close()
+        if job_handle:
+            try:
+                kernel32.CloseHandle(job_handle)
+            except Exception:
+                pass
+
+    return subprocess.CompletedProcess(
+        args=exec_cmd,
+        returncode=proc.returncode if proc.returncode is not None else 1,
+        stdout=stdout,
+        stderr=stderr,
+    )
+
+
 def launch_sandboxed(
     cmd: Sequence[str],
     job_dir: Path | str,
@@ -875,8 +1138,18 @@ def launch_sandboxed(
     safe_env = build_safe_env(extra_env)
 
     if sys.platform == "win32":
+        exe_path = resolve_binary(exec_cmd[0])
+        if exe_path is not None and exe_path in _APPCONTAINER_INCOMPATIBLE_EXES:
+            return _run_win32_restricted_low_integrity(
+                exec_cmd,
+                resolved_job,
+                safe_env=safe_env,
+                cwd=cwd,
+                timeout=timeout,
+                text=text,
+            )
         try:
-            return _run_win32_appcontainer(
+            res = _run_win32_appcontainer(
                 exec_cmd,
                 resolved_job,
                 read_paths=read_paths,
@@ -885,6 +1158,22 @@ def launch_sandboxed(
                 timeout=timeout,
                 text=text,
             )
+            if (res.returncode & 0xFFFFFFFF) == _STATUS_DLL_INIT_FAILED:
+                logger.warning(
+                    "Win32 AppContainer failed with 0xC0000142 for %s; caching and falling back to Low-Integrity RestrictedToken sandbox",
+                    exe_path or exec_cmd[0],
+                )
+                if exe_path is not None:
+                    _APPCONTAINER_INCOMPATIBLE_EXES.add(exe_path)
+                return _run_win32_restricted_low_integrity(
+                    exec_cmd,
+                    resolved_job,
+                    safe_env=safe_env,
+                    cwd=cwd,
+                    timeout=timeout,
+                    text=text,
+                )
+            return res
         except subprocess.TimeoutExpired:
             raise
         except Exception as exc:

@@ -243,3 +243,48 @@ def test_windows_appcontainer_acl_matrix_least_privilege(
     assert exe_grants and all((m & (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE)) == (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE) and not (m & FILE_WRITE_DATA) for m in exe_grants)
     assert read_grants and all(m == FILE_GENERIC_READ and not (m & (FILE_WRITE_DATA | FILE_EXECUTE)) for m in read_grants)
     assert job_grants and all((m & (FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE)) == (FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE) and not (m & FILE_EXECUTE) for m in job_grants)
+
+
+def test_windows_subsystem_linked_ffprobe_and_ffmpeg_sandbox_execution(tmp_path: Path) -> None:
+    """Real ffprobe/ffmpeg (0xC0000142 in AppContainer) must run via Low-Integrity RestrictedToken and deny writes outside job_dir."""
+    if sys.platform != "win32":
+        pytest.skip("Windows-only Low-Integrity RestrictedToken fallback test")
+
+    if proc.resolve_binary("ffprobe") is None or proc.resolve_binary("ffmpeg") is None:
+        pytest.skip("ffprobe/ffmpeg not installed on host")
+
+    job_dir = (tmp_path / "job_low_integrity").resolve()
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    res_probe = proc.launch_sandboxed(["ffprobe", "-version"], job_dir=job_dir, timeout=15)
+    assert res_probe.returncode == 0, (
+        f"ffprobe failed with exit={res_probe.returncode} (0x{res_probe.returncode & 0xFFFFFFFF:08x}): {res_probe.stderr}"
+    )
+
+    res_ffmpeg = proc.launch_sandboxed(["ffmpeg", "-version"], job_dir=job_dir, timeout=15)
+    assert res_ffmpeg.returncode == 0, (
+        f"ffmpeg failed with exit={res_ffmpeg.returncode} (0x{res_ffmpeg.returncode & 0xFFFFFFFF:08x}): {res_ffmpeg.stderr}"
+    )
+
+    # Verify Low-Integrity RestrictedToken denies writes to Medium-integrity paths outside job_dir
+    # while allowing writes inside job_dir.
+    outside_dir = (tmp_path / "outside_medium").resolve()
+    outside_dir.mkdir(parents=True, exist_ok=True)
+    outside_file = outside_dir / "denied.txt"
+    inside_file = job_dir / "allowed.txt"
+
+    script = (
+        "import pathlib\n"
+        f"pathlib.Path({str(inside_file)!r}).write_text('ok', encoding='utf-8')\n"
+        "outside_denied = False\n"
+        "try:\n"
+        f"    pathlib.Path({str(outside_file)!r}).write_text('pwned', encoding='utf-8')\n"
+        "except PermissionError:\n"
+        "    outside_denied = True\n"
+        "print(f'outside_denied={outside_denied}')\n"
+    )
+    res_write = proc.launch_sandboxed([sys.executable, "-c", script], job_dir=job_dir, timeout=15)
+    assert res_write.returncode == 0, res_write.stderr
+    assert inside_file.read_text(encoding="utf-8") == "ok"
+    assert "outside_denied=True" in res_write.stdout, res_write.stdout
+    assert not outside_file.exists()
