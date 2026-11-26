@@ -11,6 +11,7 @@
 | Phases 0–4 Grade A Lockdown | `0c4f01d` (`7e15360`) | Root-cause closure of `C1`, `C2`, `H1`, `H2`, `H3`, `M1`, `M2`, `M3`, `M4`, `L1` | Complete |
 | Phases 0–4 Final Polish | `d162cb3` (`f713e56`) | `expected_platform_id` pinning (PKCE + UI/API), `cli.py` `resolve_video_dir`, `Preset(extra="forbid")` & CTA persistence | Complete |
 | Phase 5 | `d570565` (`bfcd380`) | Zero-blocking async routes, bounded GPU queue, unified `rate_limit.py`, single-pass render, `audio_utils.py`, batched hooks, chunked streaming & accuracy fixes (`5.1`–`5.5`) | Complete |
+| Phase 6 | `29a4e96` (`0a1652e`) | Unified `framing_engine.py` (`PV1`), `banner_renderer.py`, `pipeline.py` (CLI subtitle fast-path), `diagnostics.py`, `OllamaLLM`, `ScoringWeights`, `safety.py` prune & `81.41%` test coverage | Complete |
 
 ## Lockdown Pass Summary (Post-`9971f08`)
 
