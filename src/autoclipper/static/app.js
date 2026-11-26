@@ -61,24 +61,71 @@ function _setStatusSpan(el, text, color, bold = false) {
 }
 
 // ── State ──────────────────────────────────────────────────────────────────
-let currentJobId = null;
-let pollTimer    = null;
-let clipsData    = [];
-let videoId      = null;
+let currentJobId       = null;
+let pollTimer          = null;
+let clipsData          = [];
+let videoId            = null;
+let selectedUploadFile = null;
+
+function _formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function _captureUploadFile(file) {
+  if (!file) return;
+  selectedUploadFile = file;
+  const titleEl = document.getElementById('upload-title');
+  if (titleEl) {
+    titleEl.textContent = `${file.name} (${_formatFileSize(file.size)})`;
+  }
+  const sourceUrlEl = document.getElementById('source-url');
+  if (sourceUrlEl) {
+    sourceUrlEl.value = '';
+  }
+}
+
+function _setCancelVisible(visible) {
+  const btnCancel = document.getElementById('btn-cancel');
+  if (!btnCancel) return;
+  btnCancel.hidden = !visible;
+  if (visible) {
+    btnCancel.classList.remove('is-hidden');
+    btnCancel.classList.add('is-visible');
+  } else {
+    btnCancel.classList.add('is-hidden');
+    btnCancel.classList.remove('is-visible');
+  }
+  if (btnCancel.style && btnCancel.style.display) {
+    btnCancel.style.display = '';
+  }
+}
 
 // ── Upload zone drag styling ───────────────────────────────────────────────
 const zone = document.getElementById('upload-zone');
 zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag'); });
 zone.addEventListener('dragleave', () => zone.classList.remove('drag'));
 zone.addEventListener('drop', e => {
-  e.preventDefault(); zone.classList.remove('drag');
-  if (e.dataTransfer.files[0]) {
-    document.getElementById('file-input').files = e.dataTransfer.files;
-    document.getElementById('upload-title').textContent = e.dataTransfer.files[0].name;
+  e.preventDefault();
+  zone.classList.remove('drag');
+  const droppedFile = e.dataTransfer?.files?.[0] || null;
+  if (!droppedFile) return;
+  const fileInputEl = document.getElementById('file-input');
+  if (fileInputEl && e.dataTransfer?.files) {
+    try {
+      fileInputEl.files = e.dataTransfer.files;
+    } catch (_err) {
+      // Ignore read-only HTMLInputElement.files assignment failures
+    }
   }
+  _captureUploadFile(droppedFile);
 });
 document.getElementById('file-input').addEventListener('change', e => {
-  if (e.target.files[0]) document.getElementById('upload-title').textContent = e.target.files[0].name;
+  const pickedFile = e.target?.files?.[0] || null;
+  if (pickedFile) _captureUploadFile(pickedFile);
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -293,7 +340,7 @@ async function poll(jobId) {
       pollTimer = null;
       setPill('Done', 'done');
       document.getElementById('btn-start').disabled = false;
-      document.getElementById('btn-cancel').style.display = 'none';
+      _setCancelVisible(false);
       clipsData = data.clips || [];
       videoId   = data.video_id;
       clipsData.forEach(c => renderClipCard(c, videoId));
@@ -303,7 +350,7 @@ async function poll(jobId) {
       pollTimer = null;
       setPill('Error', 'error');
       document.getElementById('btn-start').disabled = false;
-      document.getElementById('btn-cancel').style.display = 'none';
+      _setCancelVisible(false);
       showError(data.error || 'Pipeline error — check the log above.');
     }
   } catch(e) {
@@ -321,7 +368,7 @@ function cancelPipeline() {
     pollTimer = null;
   }
   document.getElementById('btn-start').disabled = false;
-  document.getElementById('btn-cancel').style.display = 'none';
+  _setCancelVisible(false);
   setPill('Cancelled', 'error');
   appendLog('Pipeline cancelled by user.');
 }
@@ -329,19 +376,19 @@ function cancelPipeline() {
 // ── Start pipeline ─────────────────────────────────────────────────────────
 async function startPipeline() {
   clearError();
-  const url     = document.getElementById('source-url').value.trim();
-  const chanId  = document.getElementById('channel-id').value.trim();
-  const topN    = parseInt(document.getElementById('top-n').value) || 3;
-  const note    = document.getElementById('note').value.trim();
-  const fileEl  = document.getElementById('file-input');
-  const hasFile = fileEl.files && fileEl.files[0];
+  const url        = document.getElementById('source-url').value.trim();
+  const chanId     = document.getElementById('channel-id').value.trim();
+  const topN       = parseInt(document.getElementById('top-n').value) || 3;
+  const note       = document.getElementById('note').value.trim();
+  const fileEl     = document.getElementById('file-input');
+  const uploadFile = selectedUploadFile || fileEl?.files?.[0] || null;
 
-  if (!url && !hasFile) {
+  if (!url && !uploadFile) {
     showError('Provide a YouTube URL or upload a video file.');
     return;
   }
 
-  if (!hasFile && !url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('youtu')) {
+  if (!uploadFile && !url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('youtu')) {
     showError('Please enter a valid YouTube URL starting with https:// (e.g. https://www.youtube.com/watch?v=...)');
     return;
   }
@@ -353,12 +400,14 @@ async function startPipeline() {
   updateClipsCount(0, topN);
 
   document.getElementById('btn-start').disabled = true;
-  document.getElementById('btn-cancel').style.display = 'inline-block';
+  _setCancelVisible(true);
   setPill('Running', 'running');
 
   const rightsAttested = Boolean(document.getElementById('rights-attested')?.checked);
   const form = new FormData();
-  form.append('source', url);
+  if (!uploadFile) {
+    form.append('source', url);
+  }
   form.append('channel_id', chanId);
   form.append('rights_attested', rightsAttested ? 'true' : 'false');
   form.append('top_n', topN);
@@ -379,18 +428,22 @@ async function startPipeline() {
     form.append('cta_media', ctaMediaEl.files[0]);
   }
   form.append('framing_pref', document.getElementById('framing-pref').value);
-  if (hasFile) form.append('file', fileEl.files[0]);
+  if (uploadFile) {
+    form.append('file', uploadFile, uploadFile.name);
+  }
 
   const res  = await fetch('/api/run', { method: 'POST', body: form });
   const data = await res.json();
 
   if (!res.ok) {
     setPill('Error', 'error');
+    _setCancelVisible(false);
     document.getElementById('btn-start').disabled = false;
-    showError(data.detail || 'Failed to start pipeline.');
+    showError(data.detail || data.error || 'Failed to start pipeline.');
     return;
   }
 
+  selectedUploadFile = null;
   currentJobId = data.job_id;
   appendLog('Starting session...');
   pollTimer = setInterval(() => poll(currentJobId), 2000);
@@ -459,6 +512,7 @@ async function clearWorkspace() {
     // Reset inputs
     document.getElementById('source-url').value = '';
     document.getElementById('file-input').value = '';
+    selectedUploadFile = null;
     const ctaMedia = document.getElementById('cta-media');
     if (ctaMedia) ctaMedia.value = '';
     document.getElementById('upload-title').textContent = 'Drop MP4 or paste YouTube URL below';
@@ -3232,10 +3286,9 @@ function _wireUiActions() {
   document.querySelectorAll('[data-action]').forEach(el => {
     const fn = actions[el.dataset.action];
     if (fn) {
-      el.addEventListener('click', () => {
-        if (el.dataset.arg !== undefined) fn(el.dataset.arg);
-        else fn();
-      });
+      el.addEventListener('click', () => (
+        el.dataset.arg !== undefined ? fn(el.dataset.arg) : fn()
+      ));
     }
   });
   document.querySelectorAll('[data-change="onPresetChange"]').forEach(el => {

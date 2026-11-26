@@ -964,7 +964,11 @@ async def api_run(
         is_approved_channel = bool(allowed_channels and channel_id and channel_id in allowed_channels)
         if not is_approved_channel:
             if not rights_attested:
-                raise HTTPException(403, "Source channel is not approved in sources.yaml")
+                raise HTTPException(
+                    403,
+                    "Source channel is not approved in sources.yaml — "
+                    "check the Rights Attestation box or upload a local video file.",
+                )
             rights_attested_unapproved = True
 
     # H2: Quarantine and CDR-disarm CTA image/video uploads before creating job
