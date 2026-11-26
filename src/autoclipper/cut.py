@@ -149,7 +149,17 @@ def cut_segment(
         input_file = Path(source_path).resolve()
         cut_args = ["-ss", f"{start_t:.3f}", "-t", f"{duration_t:.3f}"]
 
-    cmd = [
+    # Stream-copy first to avoid unnecessary intermediate re-encoding; fall back to re-encode if needed
+    copy_cmd = [
+        "ffmpeg",
+        "-y",
+        *cut_args,
+        "-i", str(input_file),
+        "-c", "copy",
+        "-avoid_negative_ts", "make_zero",
+        str(target_file),
+    ]
+    fallback_cmd = [
         "ffmpeg",
         "-y",
         *cut_args,
@@ -164,10 +174,13 @@ def cut_segment(
     ]
 
     try:
-        res = run(cmd, timeout=300, cwd=work_path)
-        if res.returncode != 0:
-            logger.error("FFmpeg cut failed: %s", res.stderr)
-            raise RuntimeError(f"FFmpeg cut failed (exit {res.returncode}): {res.stderr}")
+        res = run(copy_cmd, timeout=300, cwd=work_path)
+        if res.returncode != 0 or (target_file.is_file() and target_file.stat().st_size == 0):
+            logger.debug("Stream-copy cut fallback to re-encode for clip %s", clip_idx)
+            res = run(fallback_cmd, timeout=300, cwd=work_path)
+            if res.returncode != 0:
+                logger.error("FFmpeg cut failed: %s", res.stderr)
+                raise RuntimeError(f"FFmpeg cut failed (exit {res.returncode}): {res.stderr}")
     finally:
         if temp_raw and temp_raw.is_file():
             try:

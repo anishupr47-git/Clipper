@@ -190,45 +190,68 @@ def extract_candidates(
         return []
 
     id_map = {s.idx: s for s in sentences}
+    window_s = float(getattr(cfg, "window_s", 1200.0) or 1200.0)
+    overlap_s = float(getattr(cfg, "overlap_s", 120.0) or 120.0)
+    step_s = max(10.0, window_s - overlap_s)
 
-    # Format transcript lines with sentence IDs
-    lines = []
-    for s in sentences:
-        clean_text = sanitize_transcript_text(s.text)
-        lines.append(f"[{s.idx}] {clean_text}")
-    transcript_block = "\n".join(lines)
+    # Build overlapping sliding transcript windows so multi-hour VODs never drop late moments
+    t_min = sentences[0].s
+    t_max = sentences[-1].e
+    chunk_windows: list[list[Sentence]] = []
+    if (t_max - t_min) <= window_s:
+        chunk_windows.append(sentences)
+    else:
+        win_start = t_min
+        while win_start < t_max:
+            win_end = win_start + window_s
+            chunk = [s for s in sentences if s.e >= win_start and s.s <= win_end]
+            if chunk:
+                chunk_windows.append(chunk)
+            if win_end >= t_max:
+                break
+            win_start += step_s
 
     target_sec = int((cfg.min_dur + cfg.max_dur) / 2.0)
-    prompt = (
-        f"Identify the most compelling, high-retention, standalone moments suitable for {target_sec}-second vertical video clips.\n"
-        "Guidelines:\n"
-        "- Choose start_id and end_id from the transcript.\n"
-        f"- Duration should prefer {int(cfg.min_dur)}-{int(cfg.max_dur)} seconds (minimum {int(cfg.min_dur)}s, maximum {int(cfg.max_dur)}s).\n"
-        "- Give your reason FIRST before IDs and score (scale 1-10).\n\n"
-        f"<transcript>\n{transcript_block}\n</transcript>\n"
-    )
-
-    try:
-        result = llm.generate_json(prompt, schema=REASON_FIRST_SCHEMA)
-        raw_moments = result.get("moments", [])
-    except Exception as exc:
-        logger.warning("LLM candidate generation failed, using heuristic fallback: %s", exc)
-        raw_moments = []
-
-    # Parse all structurally valid moments
     parsed_moments: list[tuple[str, int, int, float]] = []
-    for m in raw_moments:
-        reason = str(m.get("reason", "")).strip()
-        start_id = int(m.get("start_id", -1))
-        end_id = int(m.get("end_id", -1))
-        score = float(m.get("score", 0.0))
+    seen_spans: set[tuple[int, int]] = set()
 
-        if start_id not in id_map or end_id not in id_map:
-            continue
-        if end_id < start_id:
-            start_id, end_id = end_id, start_id
+    for chunk in chunk_windows:
+        lines = []
+        for s in chunk:
+            clean_text = sanitize_transcript_text(s.text)
+            lines.append(f"[{s.idx}] {clean_text}")
+        transcript_block = "\n".join(lines)
 
-        parsed_moments.append((reason, start_id, end_id, score))
+        prompt = (
+            f"Identify the most compelling, high-retention, standalone moments suitable for {target_sec}-second vertical video clips.\n"
+            "Guidelines:\n"
+            "- Choose start_id and end_id from the transcript.\n"
+            f"- Duration should prefer {int(cfg.min_dur)}-{int(cfg.max_dur)} seconds (minimum {int(cfg.min_dur)}s, maximum {int(cfg.max_dur)}s).\n"
+            "- Give your reason FIRST before IDs and score (scale 1-10).\n\n"
+            f"<transcript>\n{transcript_block}\n</transcript>\n"
+        )
+
+        try:
+            result = llm.generate_json(prompt, schema=REASON_FIRST_SCHEMA)
+            raw_moments = result.get("moments", [])
+        except Exception as exc:
+            logger.warning("LLM candidate generation failed on window, using heuristic fallback: %s", exc)
+            raw_moments = []
+
+        for m in raw_moments:
+            reason = str(m.get("reason", "")).strip()
+            start_id = int(m.get("start_id", -1))
+            end_id = int(m.get("end_id", -1))
+            score = float(m.get("score", 0.0))
+
+            if start_id not in id_map or end_id not in id_map:
+                continue
+            if end_id < start_id:
+                start_id, end_id = end_id, start_id
+            if (start_id, end_id) in seen_spans:
+                continue
+            seen_spans.add((start_id, end_id))
+            parsed_moments.append((reason, start_id, end_id, score))
 
     # Relative top-K thresholding (Section 6):
     # If any moments have score >= 6.0, keep high score moments.

@@ -139,8 +139,15 @@ def test_mode_hysteresis():
 
 def test_plan_synthetic_video(tmp_path):
     """Test plan() produces a valid FramePlan on a synthetic video."""
+    from autoclipper import db as db_mod
     from autoclipper.config import load_config
     from autoclipper.track import plan
+
+    conn = db_mod.get_connection()
+    try:
+        db_mod.set_biometric_consent(conn, granted=True, details="test_track")
+    finally:
+        conn.close()
 
     video_path = tmp_path / "test_cut.mp4"
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")

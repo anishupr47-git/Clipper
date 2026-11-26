@@ -12,15 +12,17 @@ from __future__ import annotations
 import json
 import logging
 import math
-import shutil
 import wave
 from pathlib import Path
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from autoclipper.captions import generate_ass
 from autoclipper.config import Config, load_config
 from autoclipper.cut import cut_segment
 from autoclipper.models import Candidate, FramePlan, Word
+from autoclipper.package import atomic_write_json, link_or_copy
 from autoclipper.render import render_clip
 from autoclipper.safety import run
 from autoclipper.security.paths import resolve_video_dir
@@ -28,6 +30,28 @@ from autoclipper.snapping import snap_to_word_boundaries
 from autoclipper.track import plan
 
 logger = logging.getLogger(__name__)
+
+
+class _ClipMetaModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    aspect_ratio: str = "9:16"
+    banner: dict[str, Any] = Field(default_factory=dict)
+    cta: dict[str, Any] = Field(default_factory=dict)
+    reframe_overrides: dict[str, Any] = Field(default_factory=dict)
+    job_flags: dict[str, Any] = Field(default_factory=dict)
+
+
+def _load_clip_meta(work_dir: Path) -> _ClipMetaModel:
+    meta_path = work_dir / "meta.json"
+    if meta_path.is_file():
+        try:
+            raw = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return _ClipMetaModel.model_validate(raw)
+        except Exception as exc:
+            logger.debug("Failed parsing canonical meta.json at %s: %s", meta_path, exc)
+    return _ClipMetaModel()
 
 
 def load_transcribed_words(work_dir: Path | str) -> list[Word]:
@@ -160,7 +184,7 @@ def save_caption_edits(
     work_dir = resolve_video_dir(config.resolved_work_dir, video_id)
     work_dir.mkdir(parents=True, exist_ok=True)
     edit_file = work_dir / f"caption_edits_{clip_idx}.json"
-    edit_file.write_text(json.dumps([w.model_dump() for w in words], indent=2), encoding="utf-8")
+    atomic_write_json(edit_file, [w.model_dump() for w in words])
     return edit_file
 
 
@@ -297,6 +321,9 @@ def trim_and_rerender_clip(
 
     # 6. Captions generation (Stage 8)
     burn_captions = caption_style != "none"
+    clip_meta = _load_clip_meta(work_dir)
+    aspect_ratio = clip_meta.aspect_ratio or "9:16"
+
     ass_file: Path | None = None
     if burn_captions and words:
         ass_path = work_dir / f"captions_{clip_idx}.ass"
@@ -306,7 +333,7 @@ def trim_and_rerender_clip(
             out_path=ass_path,
             font_name=getattr(config, "caption_font", "Montserrat ExtraBold"),
             font_size=getattr(config, "caption_size", None),
-            aspect_ratio="9:16",
+            aspect_ratio=aspect_ratio,
             style=caption_style,
         )
 
@@ -338,19 +365,19 @@ def trim_and_rerender_clip(
         cfg=config,
         plan=frame_plan,
         banner_rgba=banner_p if banner_p.is_file() else None,
-        banner_visibility=cta_meta.get("banner_visibility", "hook"),
+        banner_visibility=cta_meta.get("banner_visibility", clip_meta.banner.get("visibility", "hook")),
         cta_rgba=cta_p if cta_p.is_file() else None,
-        cta_visibility=cta_meta.get("cta_visibility", "end"),
+        cta_visibility=cta_meta.get("cta_visibility", clip_meta.cta.get("visibility", "end")),
         clip_duration=clip_dur,
         cta_video_path=cta_vid_p,
         cta_video_mode=cta_meta.get("cta_video_mode", "stacked_below"),
         cta_audio_mode=cta_meta.get("cta_audio_mode", "mute"),
-        aspect_ratio="9:16",
+        aspect_ratio=aspect_ratio,
     )
 
-    # Copy to output directory
+    # Link/copy to output directory
     final_out_p = out_dir / f"clip_{clip_idx}.mp4"
-    shutil.copy2(work_clip_p, final_out_p)
+    link_or_copy(work_clip_p, final_out_p)
 
     # 8. Update upload_metadata.json
     meta_json = out_dir / "upload_metadata.json"
@@ -361,7 +388,7 @@ def trim_and_rerender_clip(
                 mdata[clip_idx]["start"] = snapped_start
                 mdata[clip_idx]["end"] = snapped_end
                 mdata[clip_idx]["duration"] = clip_dur
-                meta_json.write_text(json.dumps(mdata, indent=2), encoding="utf-8")
+                atomic_write_json(meta_json, mdata)
         except Exception as m_err:
             logger.debug("Failed updating metadata for trimmed clip: %s", m_err)
 
@@ -404,14 +431,33 @@ def rerender_clip_captions(
         except Exception:
             pass
 
+    clip_meta = _load_clip_meta(work_dir)
+    aspect_ratio = clip_meta.aspect_ratio or "9:16"
+
     # Re-generate captions only
     ass_path = work_dir / f"captions_{clip_idx}.ass"
     ass_file = generate_ass(
         words=words,
         t0=max(0.0, t0 - 0.15),
         out_path=ass_path,
-        aspect_ratio="9:16",
+        aspect_ratio=aspect_ratio,
         style=style_name,
+    )
+
+    cta_meta: dict[str, Any] = {}
+    cta_meta_file = work_dir / f"cta_meta_{clip_idx}.json"
+    if cta_meta_file.is_file():
+        try:
+            cta_meta = json.loads(cta_meta_file.read_text(encoding="utf-8"))
+        except Exception:
+            cta_meta = {}
+
+    banner_p = work_dir / f"banner_{clip_idx}.png"
+    cta_p = work_dir / f"cta_{clip_idx}.png"
+    cta_vid_p = (
+        Path(cta_meta["cta_video_path"])
+        if cta_meta.get("cta_video_path") and Path(cta_meta["cta_video_path"]).is_file()
+        else None
     )
 
     frame_plan = plan(cut_file, config)
@@ -424,10 +470,17 @@ def rerender_clip_captions(
         out_path=work_clip_p,
         cfg=config,
         plan=frame_plan,
-        aspect_ratio="9:16",
+        banner_rgba=banner_p if banner_p.is_file() else None,
+        banner_visibility=cta_meta.get("banner_visibility", clip_meta.banner.get("visibility", "hook")),
+        cta_rgba=cta_p if cta_p.is_file() else None,
+        cta_visibility=cta_meta.get("cta_visibility", clip_meta.cta.get("visibility", "end")),
+        cta_video_path=cta_vid_p,
+        cta_video_mode=cta_meta.get("cta_video_mode", "stacked_below"),
+        cta_audio_mode=cta_meta.get("cta_audio_mode", "mute"),
+        aspect_ratio=aspect_ratio,
     )
 
-    shutil.copy2(work_clip_p, final_out_p)
+    link_or_copy(work_clip_p, final_out_p)
     logger.info("Successfully re-rendered captions for clip %d with style '%s'", clip_idx, style_name)
     return final_out_p
 
@@ -456,7 +509,7 @@ def save_reframe_override(
         "split_ratio": float(split_ratio),
         "mode": mode,
     }
-    reframe_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    atomic_write_json(reframe_file, data)
     return reframe_file
 
 
@@ -582,6 +635,9 @@ def reframe_and_rerender_clip(
     )
 
     # 6. Render only this clip with precision overrides
+    clip_meta = _load_clip_meta(work_dir)
+    aspect_ratio = clip_meta.aspect_ratio or "9:16"
+
     render_clip(
         cut_path=cut_file,
         ass_path=actual_ass,
@@ -589,17 +645,17 @@ def reframe_and_rerender_clip(
         cfg=config,
         plan=frame_plan,
         banner_rgba=banner_p if banner_p.is_file() else None,
-        banner_visibility=cta_meta.get("banner_visibility", "hook"),
+        banner_visibility=cta_meta.get("banner_visibility", clip_meta.banner.get("visibility", "hook")),
         cta_rgba=cta_p if cta_p.is_file() else None,
-        cta_visibility=cta_meta.get("cta_visibility", "end"),
+        cta_visibility=cta_meta.get("cta_visibility", clip_meta.cta.get("visibility", "end")),
         cta_video_path=cta_vid_p,
         cta_video_mode=cta_meta.get("cta_video_mode", "stacked_below"),
         cta_audio_mode=cta_meta.get("cta_audio_mode", "mute"),
-        aspect_ratio="9:16",
+        aspect_ratio=aspect_ratio,
         crop_center_x=cx,
         streamer_config=streamer_cfg,
     )
 
-    shutil.copy2(work_clip_p, final_out_p)
+    link_or_copy(work_clip_p, final_out_p)
     logger.info("Successfully reframed clip %d to layout=%s, cx=%.2f, zoom=%.2f and re-rendered output to %s", clip_idx, layout, cx, zoom, final_out_p)
     return final_out_p

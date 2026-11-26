@@ -34,46 +34,33 @@ def compute_audio_peaks(
 
     Returns (rms_energy, peak_density_per_second_normalized).
     """
+    from autoclipper.audio_utils import extract_audio_window
+
     dur = max(0.1, end - start)
-    cmd = [
-        "ffmpeg",
-        "-nostdin",
-        "-ss", f"{start:.2f}",
-        "-i", str(audio_path),
-        "-t", f"{dur:.2f}",
-        "-f", "s16le",
-        "-ac", "1",
-        "-ar", "16000",
-        "-",
-    ]
     try:
-        from autoclipper.security.proc import run as safe_run
+        data = extract_audio_window(Path(audio_path), start, end, sample_rate=16000)
+        if len(data) > 0:
+            rms = float(np.sqrt(np.mean(data**2)))
+            if rms <= 1e-4:
+                return (0.0, 0.0)
 
-        res = safe_run(cmd, timeout=30, text=False)
-        if res.returncode == 0 and res.stdout:
-            data = np.frombuffer(res.stdout, dtype=np.int16).astype(np.float64)
-            if len(data) > 0:
-                rms = float(np.sqrt(np.mean(data**2)))
-                if rms <= 1e-4:
-                    return (0.0, 0.0)
+            # Divide into 50ms frames to detect peak bursts
+            frame_size = int(16000 * 0.05)
+            num_frames = len(data) // frame_size
+            if num_frames == 0:
+                return (rms, 0.0)
 
-                # Divide into 50ms frames to detect peak bursts
-                frame_size = int(16000 * 0.05)
-                num_frames = len(data) // frame_size
-                if num_frames == 0:
-                    return (rms, 0.0)
+            frames = data[: num_frames * frame_size].reshape((num_frames, frame_size))
+            frame_rms = np.sqrt(np.mean(frames**2, axis=1))
 
-                frames = data[: num_frames * frame_size].reshape((num_frames, frame_size))
-                frame_rms = np.sqrt(np.mean(frames**2, axis=1))
+            # Peaks are frames with RMS > threshold_factor * overall_rms
+            peak_threshold = threshold_factor * rms
+            peak_count = int(np.sum(frame_rms > peak_threshold))
 
-                # Peaks are frames with RMS > threshold_factor * overall_rms
-                peak_threshold = threshold_factor * rms
-                peak_count = int(np.sum(frame_rms > peak_threshold))
-
-                # Normalize peak rate: 0 to 4 peaks/sec maps to 0.0 - 1.0
-                peak_rate = peak_count / dur
-                norm_peaks = float(np.clip(peak_rate / 4.0, 0.0, 1.0))
-                return (round(rms, 2), round(norm_peaks, 4))
+            # Normalize peak rate: 0 to 4 peaks/sec maps to 0.0 - 1.0
+            peak_rate = peak_count / dur
+            norm_peaks = float(np.clip(peak_rate / 4.0, 0.0, 1.0))
+            return (round(rms, 2), round(norm_peaks, 4))
     except Exception as exc:
         logger.debug("Audio peak extraction failed for %s: %s", audio_path, exc)
 

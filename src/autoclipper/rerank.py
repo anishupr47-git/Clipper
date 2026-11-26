@@ -69,8 +69,10 @@ def build_rerank_prompt(
     letters = [chr(ord("A") + i) for i in range(len(candidates))]
 
     # Create deterministic shuffle pairing
+    import random
+
     items = list(candidates)
-    _ = seed
+    random.Random(seed).shuffle(items)
     # Pair with letters
     letter_to_cand: dict[str, Candidate] = {}
     blocks: list[str] = []

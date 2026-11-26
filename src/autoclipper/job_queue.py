@@ -134,10 +134,17 @@ def compute_stage_input_hash(stage_name: str, inputs: dict[str, Any]) -> str:
 class JobQueue:
     """Thread-safe SQLite-backed job queue and cache manager."""
 
-    def __init__(self, db_path: Path | str | None = None, concurrency: int = 1):
+    def __init__(
+        self,
+        db_path: Path | str | None = None,
+        concurrency: int = 1,
+        max_queued_jobs: int = 20,
+    ):
         self.db_path = Path(db_path) if db_path else get_default_db_path()
-        self.concurrency = max(1, concurrency)
+        self.concurrency = max(1, min(2, concurrency))
+        self.max_queued_jobs = max(1, max_queued_jobs)
         self._lock = threading.Lock()
+        self._wake_event = threading.Event()
         self._worker_threads: list[threading.Thread] = []
         self._running = False
         self._worker_fn: Callable[[str, dict[str, Any]], None] | None = None
@@ -145,6 +152,46 @@ class JobQueue:
         # Initialize tables
         self._conn = init_db(self.db_path)
         self.recover_interrupted_jobs()
+
+    def count_active_and_queued_jobs(self) -> int:
+        """Return number of jobs currently in pending or running state."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT COUNT(*) AS cnt FROM jobs WHERE status IN ('pending', 'running')"
+            ).fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def is_saturated(self, max_queued_jobs: int | None = None) -> bool:
+        """Return True when active + queued heavy jobs reach max_queued_jobs."""
+        cap = max_queued_jobs if max_queued_jobs is not None else self.max_queued_jobs
+        return self.count_active_and_queued_jobs() >= cap
+
+    def get_completed_stages(self, job_id: str) -> set[str]:
+        """Return stage names already marked done or skipped for job_id."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT stage_name FROM stages WHERE job_id = ? AND status IN ('done', 'skipped')",
+                (job_id,),
+            ).fetchall()
+            return {str(r["stage_name"]) for r in rows}
+
+    def requeue_interrupted_jobs(self) -> list[str]:
+        """Re-enqueue interrupted jobs that have persisted config_json/job_flags so workers resume them."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, config_json FROM jobs WHERE status = 'interrupted' ORDER BY created_at ASC"
+            ).fetchall()
+            requeued: list[str] = []
+            now = time.time()
+            with self._conn:
+                for row in rows:
+                    if row["config_json"]:
+                        self._conn.execute(
+                            "UPDATE jobs SET status = 'pending', error_msg = NULL, updated_at = ? WHERE id = ?",
+                            (now, row["id"]),
+                        )
+                        requeued.append(str(row["id"]))
+            return requeued
 
     def get_connection(self) -> sqlite3.Connection:
         """Get or create hardened SQLite connection with Row factory."""
@@ -215,6 +262,7 @@ class JobQueue:
                         (job_id, preset_name, json.dumps(preset_data), now),
                     )
         logger.info("Enqueued job %s for source %s", job_id, source)
+        self._wake_event.set()
         return job_id
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
@@ -458,6 +506,7 @@ class JobQueue:
                     (now, job_id),
                 )
             logger.info("Resumed job %s (status reset to pending)", job_id)
+            self._wake_event.set()
             return True
 
     def get_next_pending_job(self) -> dict[str, Any] | None:
@@ -486,6 +535,7 @@ class JobQueue:
     def stop_worker(self) -> None:
         """Signal queue workers to stop."""
         self._running = False
+        self._wake_event.set()
         for t in self._worker_threads:
             if t.is_alive():
                 t.join(timeout=2.0)
@@ -496,7 +546,8 @@ class JobQueue:
         while self._running:
             job = self.get_next_pending_job()
             if not job:
-                time.sleep(0.5)
+                self._wake_event.wait(timeout=0.5)
+                self._wake_event.clear()
                 continue
 
             job_id = job["id"]

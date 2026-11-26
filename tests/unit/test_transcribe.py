@@ -33,10 +33,10 @@ def test_range_offset_restored(tmp_path: Path):
     source_file = work_dir / "source.mp4"
     source_file.write_bytes(b"dummy")
 
-    # Mock isolated worker returning words relative to range [100.0, 130.0]
+    # Mock isolated worker returning words already mapped to source timeline [100.0, 130.0]
     mock_raw_words = [
-        {"w": "Hello", "s": 1.5, "e": 2.0},
-        {"w": "world", "s": 2.1, "e": 2.8},
+        {"w": "Hello", "s": 101.5, "e": 102.0},
+        {"w": "world", "s": 102.1, "e": 102.8},
     ]
 
     with patch("autoclipper.transcribe.run_isolated", return_value=mock_raw_words), \

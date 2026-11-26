@@ -7,6 +7,7 @@ Governed by PLAN.md §6.13, RENDER_PIPELINE.md §6 & §7, and TESTS.md §5.
 
 import json
 import logging
+import os
 import re
 import shutil
 import struct
@@ -181,6 +182,18 @@ def _media_has_audio(path: Path | str) -> bool:
         return False
 
 
+def cta_cache_path(work_dir: Path, cta_video_path: Path | str, tw: int, th: int) -> Path:
+    """Return content-addressed normalized CTA cache path keyed by source SHA-256 prefix."""
+    import hashlib
+
+    p = Path(cta_video_path).resolve()
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return Path(work_dir).resolve() / f"normalized_cta_{h.hexdigest()[:12]}_{tw}x{th}.mp4"
+
+
 def normalize_cta_video(
     cta_video_path: Path | str,
     work_dir: Path,
@@ -190,7 +203,7 @@ def normalize_cta_video(
     p = Path(cta_video_path).resolve()
     target_cfg = ASPECT_RATIO_PRESETS.get(aspect_ratio, ASPECT_RATIO_PRESETS["9:16"])
     tw, th = target_cfg["width"], target_cfg["height"]
-    target = Path(work_dir).resolve() / f"normalized_cta_{tw}x{th}.mp4"
+    target = cta_cache_path(Path(work_dir), p, tw, th)
     if target.is_file() and target.stat().st_size > 0:
         return target
 
@@ -577,6 +590,34 @@ def _append_outro_cta(
     main_has_audio = _media_has_audio(out_p)
     cta_has_audio = _media_has_audio(norm_cta)
 
+    # Attempt stream-copy concatenation first when both streams have matching layout
+    if main_has_audio and cta_has_audio:
+        concat_list = work_dir / f"concat_{out_p.stem}.txt"
+        try:
+            concat_list.write_text(
+                f"file '{out_p.resolve().as_posix()}'\nfile '{norm_cta.resolve().as_posix()}'\n",
+                encoding="utf-8",
+            )
+            copy_cmd = [
+                "ffmpeg",
+                "-y",
+                "-f", "concat",
+                "-safe", "0",
+                "-i", str(concat_list),
+                "-c", "copy",
+                "-map_metadata", "-1",
+                "-movflags", "+faststart",
+                str(temp_combined),
+            ]
+            copy_res = run(copy_cmd, timeout=180, cwd=work_dir)
+            if copy_res.returncode == 0 and temp_combined.is_file() and temp_combined.stat().st_size > 0:
+                os.replace(str(temp_combined), str(out_p))
+                return
+        except Exception as exc:
+            logger.debug("CTA stream-copy concat fallback to re-encode: %s", exc)
+        finally:
+            concat_list.unlink(missing_ok=True)
+
     if main_has_audio and cta_has_audio:
         concat_fc = (
             "[0:v]setsar=1,fps=30,format=yuv420p[v0]; "
@@ -777,15 +818,6 @@ def render_clip(
             vcodec=active_encoder.name,
             quality=quality,
         )
-
-    # 5. Measure after-render loudness if loudnorm is active
-    if getattr(cfg, "audio_loudnorm", True):
-        try:
-            after_stats = analyze_loudness(out_p)
-            before_i = stats.get("input_i") if stats else "N/A"
-            logger.info("Audio polish applied: before=%s LUFS -> after=%s LUFS", before_i, after_stats.get("input_i"))
-        except Exception as e:
-            logger.debug("Could not measure after-render loudness: %s", e)
 
     verify = verify_output(
         out_p,

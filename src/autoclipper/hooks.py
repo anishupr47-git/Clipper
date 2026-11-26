@@ -166,13 +166,54 @@ def make_meta(cand: Candidate, llm: Any) -> Meta:
             if sanitized not in candidates_to_test:
                 candidates_to_test.append(sanitized)
 
-        # Adversarial fact-check loop: select the first supported hook
+        # Batched adversarial fact-check: 1 structured JSON prompt for all candidate hooks
         chosen_hook = None
-        for candidate_hook in candidates_to_test:
-            if verify_hook_fidelity(candidate_hook, cand.text, llm):
-                chosen_hook = candidate_hook
-                logger.info("Hook verified by adversarial fact-checker: %s", chosen_hook)
-                break
+        if candidates_to_test:
+            from pydantic import BaseModel, ConfigDict
+
+            class _HookVerdictItem(BaseModel):
+                model_config = ConfigDict(extra="forbid")
+                hook: str
+                supported: bool
+
+            class _BatchHookVerdictResponse(BaseModel):
+                model_config = ConfigDict(extra="forbid")
+                verdicts: list[_HookVerdictItem]
+
+            batch_schema = _BatchHookVerdictResponse.model_json_schema()
+            hooks_list = "\n".join(f"- {h}" for h in candidates_to_test)
+            batch_prompt = (
+                "Verify which candidate hooks are factually supported by the transcript. "
+                "Return JSON with `verdicts`: [{hook, supported}].\n\n"
+                f"TRANSCRIPT:\n{cand.text[:2000]}\n\n"
+                f"CANDIDATE HOOKS:\n{hooks_list}"
+            )
+            try:
+                raw_verdicts = llm.generate_json(batch_prompt, schema=batch_schema)
+                parsed = _BatchHookVerdictResponse.model_validate(raw_verdicts)
+                supported_set = {v.hook.strip() for v in parsed.verdicts if v.supported}
+                for candidate_hook in candidates_to_test:
+                    if candidate_hook.strip() in supported_set:
+                        chosen_hook = candidate_hook
+                        logger.info("Hook verified by batched fact-checker: %s", chosen_hook)
+                        break
+            except Exception as batch_exc:
+                logger.warning("Batched hook verification malformed (%s); using deterministic heuristic fallback", batch_exc)
+                # Deterministic heuristic fallback: first hook sharing >= 2 non-trivial tokens with transcript
+                transcript_tokens = {
+                    t.lower().strip(".,!?;:\"'")
+                    for t in cand.text.split()
+                    if len(t.strip(".,!?;:\"'")) >= 4
+                }
+                for candidate_hook in candidates_to_test:
+                    hook_tokens = {
+                        t.lower().strip(".,!?;:\"'")
+                        for t in candidate_hook.split()
+                        if len(t.strip(".,!?;:\"'")) >= 4
+                    }
+                    if len(hook_tokens & transcript_tokens) >= 2:
+                        chosen_hook = candidate_hook
+                        break
 
         if not chosen_hook:
             logger.warning("All hook variants failed fact-check; falling back to verbatim words")

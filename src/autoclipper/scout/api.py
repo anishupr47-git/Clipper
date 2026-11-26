@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import logging
-import threading
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict
 
-from autoclipper.safety import TokenBucket as RateLimiter
 from autoclipper.scout.allowlist import (
     generate_outreach_message,
     is_channel_allowed,
@@ -31,38 +29,6 @@ scout_router = APIRouter(prefix="/api/scout", tags=["scout"])
 
 _twitch_scout = TwitchScout()
 _youtube_scout = YouTubeScout()
-
-
-class ScoutRateLimiter:
-    """Enforces rate limits strictly per x-session-token."""
-
-    def __init__(self, rate_per_s: float = 5.0, capacity: int = 15) -> None:
-        self.rate_per_s = rate_per_s
-        self.capacity = capacity
-        self._limiters: dict[str, RateLimiter] = {}
-        self._lock = threading.Lock()
-
-    def check(self, token: str) -> bool:
-        t = token.strip() if token else "local_default_session"
-        with self._lock:
-            if t not in self._limiters:
-                self._limiters[t] = RateLimiter(
-                    rate_per_s=self.rate_per_s,
-                    capacity=self.capacity,
-                )
-            return self._limiters[t].try_acquire()
-
-
-scout_limiter = ScoutRateLimiter(rate_per_s=5.0, capacity=15)
-
-
-def _check_rate_limit(x_session_token: Optional[str]) -> None:
-    token = x_session_token or "anonymous_local"
-    if not scout_limiter.check(token):
-        raise HTTPException(
-            status_code=429,
-            detail="Rate limit exceeded for trend scout queries.",
-        )
 
 
 def _trend_to_dict(it: TrendItem) -> dict[str, Any]:
@@ -103,14 +69,12 @@ class AllowlistActionRequest(BaseModel):
 
 
 @scout_router.get("/trends")
-async def get_trends(
+def get_trends(
     platform: str = Query("all", description="all|twitch|youtube"),
     tab: str = Query("top", description="top|rising"),
     limit: int = Query(20, ge=1, le=50),
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
     """Retrieves ranked stream trends filtered by velocity acceleration and platform."""
-    _check_rate_limit(x_session_token)
     allowlist = load_allowlist()
     items: list[TrendItem] = []
 
@@ -197,13 +161,11 @@ async def get_trends(
 
 
 @scout_router.get("/heatmap")
-async def get_vod_heatmap(
+def get_vod_heatmap(
     broadcaster_id: str = Query(..., description="Broadcaster ID"),
     vod_id: Optional[str] = Query(None, description="VOD ID if available"),
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
     """Generates Gaussian KDE engagement peaks from Twitch chat clip vod_offsets."""
-    _check_rate_limit(x_session_token)
     clips = _twitch_scout.fetch_vod_clips(broadcaster_id=broadcaster_id, limit=50)
     offsets = _twitch_scout.extract_offsets_from_clips(clips)
     peaks = compute_vod_offset_heatmap(offsets, sigma_s=15.0, min_density=2.0)
@@ -219,16 +181,14 @@ async def get_vod_heatmap(
 
 
 @scout_router.get("/allowlist")
-async def get_allowlist_endpoint() -> dict[str, Any]:
+def get_allowlist_endpoint() -> dict[str, Any]:
     return {"ok": True, "channels": sorted(list(load_allowlist()))}
 
 
 @scout_router.post("/allowlist")
-async def update_allowlist_endpoint(
+def update_allowlist_endpoint(
     req: AllowlistActionRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     channels = load_allowlist()
     target = req.channel.strip().lower()
 
@@ -242,7 +202,7 @@ async def update_allowlist_endpoint(
 
 
 @scout_router.get("/outreach_template")
-async def get_outreach_template_endpoint(
+def get_outreach_template_endpoint(
     channel: str = Query(..., description="Streamer or channel name"),
     title: str = Query(..., description="Stream or clip title"),
 ) -> dict[str, Any]:

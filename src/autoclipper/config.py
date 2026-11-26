@@ -119,6 +119,8 @@ class Config(BaseSettings):
             raise ConfigValidationError(
                 f"Invalid duration bounds: min_dur ({self.min_dur}s) cannot be greater than max_dur ({self.max_dur}s)."
             )
+        if self.max_dur > self.max_source_duration_s:
+            self.max_dur = float(self.max_source_duration_s)
         valid_aspects = {"9:16", "16:9", "1:1", "4:5"}
         if self.aspect_ratio not in valid_aspects:
             raise ConfigValidationError(

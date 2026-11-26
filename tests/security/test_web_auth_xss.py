@@ -334,7 +334,10 @@ def test_all_untyped_payload_routes_reject_extra_fields_422(client: TestClient):
         "/api/admin/wipe-all-data",
         "/api/admin/panic",
     ]
+    from autoclipper import rate_limit
+
     for route in routes:
+        rate_limit.reset_state()
         res = client.post(route, json={"unexpected_extra_m2": "boom"}, cookies=cookies, headers=headers)
         assert res.status_code == 422, f"{route} accepted unknown extra field (got {res.status_code}: {res.text})"
 

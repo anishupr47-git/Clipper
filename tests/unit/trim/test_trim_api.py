@@ -5,7 +5,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from autoclipper.trim.api import _SESSIONS, SessionRateLimiter
+from autoclipper import rate_limit
+from autoclipper.trim.api import _SESSIONS
 from autoclipper.webapp import SESSION_TOKEN, app
 
 client = TestClient(app, base_url="http://127.0.0.1:8000")
@@ -27,14 +28,15 @@ def clean_state():
 
 
 def test_session_rate_limiter_isolation():
-    limiter = SessionRateLimiter(rate_per_s=1.0, capacity=2)
-    assert limiter.check("tok_a") is True
-    assert limiter.check("tok_a") is True
-    assert limiter.check("tok_a") is False
+    rate_limit.reset_state()
+    for _ in range(rate_limit.WRITE_LIMIT):
+        allowed, _ = rate_limit.check_tier_limit("tok_a", "WRITE")
+        assert allowed is True
+    allowed, retry = rate_limit.check_tier_limit("tok_a", "WRITE")
+    assert allowed is False and retry >= 1
 
-    assert limiter.check("tok_b") is True
-    assert limiter.check("tok_b") is True
-    assert limiter.check("tok_b") is False
+    allowed_b, _ = rate_limit.check_tier_limit("tok_b", "WRITE")
+    assert allowed_b is True
 
 
 def test_trim_api_session_lifecycle():
@@ -120,11 +122,11 @@ def test_trim_api_delete_word():
 
 
 def test_trim_api_rate_limiting():
-    with patch("autoclipper.trim.api.trim_limiter.check", return_value=False):
+    with patch.object(rate_limit, "check_tier_limit", return_value=(False, 5)):
         res = client.post(
             "/api/trim/session",
             json={"video_id": "vid_burst", "clip_idx": 0, "source_duration_s": 60.0},
             headers={"x-session-token": SESSION_TOKEN},
         )
         assert res.status_code == 429
-        assert "Rate limit exceeded" in res.json()["detail"]
+        assert "Rate limit exceeded" in res.json()["error"]

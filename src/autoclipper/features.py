@@ -125,12 +125,17 @@ def add_features(
     llm_only: bool = False,
     video_path: Optional[Path] = None,
     weights: Optional[Dict[str, float]] = None,
+    source_path: Optional[Path] = None,
 ) -> List[Candidate]:
     """Enrich candidate moments with multi-modal signals and calculate final fusion scores.
 
     Governed by: final = 0.45*llm + 0.20*heat + 0.15*energy + 0.10*heur + 0.10*agree.
     When llm_only is True, bypasses audio/heat extraction and assigns final = llm score.
     """
+    if audio_path is None and source_path is not None:
+        audio_path = source_path
+    if video_path is None and source_path is not None:
+        video_path = source_path
     if not cands:
         return []
 

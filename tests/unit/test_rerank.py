@@ -32,13 +32,17 @@ def test_rerank_orders_candidates_by_judge():
     mock_llm = MagicMock()
     # Mock LLM ranking c2 first, c1 second, c3 third
     def mock_gen(prompt, schema, **kwargs):
-        # Identify which letter corresponds to c2
-        assert "Mindblowing payoff" in prompt
+        # Identify which letter corresponds to each candidate after seed shuffle
+        import re
+
+        blocks = re.findall(r'Clip ([A-Z]):\s*"([^"]+)"', prompt)
+        letter_for = {text: letter for letter, text in blocks}
+        assert "Mindblowing payoff" in letter_for
         return {
             "rankings": [
-                {"id": "B", "reason": "Incredible hook and standalone payoff", "score": 5},
-                {"id": "A", "reason": "Strong but relies slightly on prior context", "score": 4},
-                {"id": "C", "reason": "Weaker resolution", "score": 3},
+                {"id": letter_for["Mindblowing payoff"], "reason": "Incredible hook and standalone payoff", "score": 5},
+                {"id": letter_for["Intro thought"], "reason": "Strong but relies slightly on prior context", "score": 4},
+                {"id": letter_for["Third moment"], "reason": "Weaker resolution", "score": 3},
             ]
         }
 
