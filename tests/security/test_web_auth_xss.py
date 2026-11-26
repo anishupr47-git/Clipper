@@ -471,6 +471,7 @@ class MockElement {
     this.children = [];
     this.listeners = {};
     this.value = '';
+    this.checked = false;
     this.textContent = '';
     this.files = [];
     this.classList = {
@@ -531,6 +532,13 @@ const windowObj = {
   fetch: async (input, init = {}) => {
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     fetchCalls.push({ url, init });
+    if (url === '/api/run') {
+      return {
+        ok: false,
+        status: 403,
+        json: async () => ({ detail: 'mocked' }),
+      };
+    }
     return {
       ok: true,
       status: 200,
@@ -549,6 +557,17 @@ const historyObj = {
 globalThis.window = windowObj;
 globalThis.history = historyObj;
 globalThis.fetch = windowObj.fetch;
+globalThis.FormData = class FormData {
+  constructor() {
+    this._fields = new Map();
+  }
+  append(k, v) {
+    this._fields.set(k, String(v));
+  }
+  get(k) {
+    return this._fields.get(k);
+  }
+};
 globalThis.Headers = class Headers {
   constructor(init = {}) {
     this._map = new Map(Object.entries(init || {}));
@@ -604,6 +623,37 @@ const missingActions = actionElements
   .map((el) => el.dataset.action);
 if (missingActions.length > 0) {
   throw new Error('Unwired data-action handlers: ' + JSON.stringify(missingActions));
+}
+
+// Exercise #rights-attested DOM element + startPipeline FormData wiring
+if (!HTML_IDS.includes('rights-attested')) {
+  throw new Error('Expected #rights-attested in index.html');
+}
+const rightsEl = elementsById.get('rights-attested');
+if (rightsEl.checked !== false) {
+  throw new Error('Expected #rights-attested to default to unchecked');
+}
+const startBtn = actionElements.find((el) => el.dataset.action === 'startPipeline');
+if (!startBtn) {
+  throw new Error('Expected startPipeline action button');
+}
+elementsById.get('source-url').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+elementsById.get('channel-id').value = 'UC_ES_TEST';
+rightsEl.checked = false;
+await startBtn.listeners.click[0]();
+const runCallFalse = [...fetchCalls].reverse().find((c) => c.url === '/api/run');
+if (!runCallFalse || !(runCallFalse.init.body instanceof globalThis.FormData)) {
+  throw new Error('Expected startPipeline to POST FormData to /api/run');
+}
+if (runCallFalse.init.body.get('rights_attested') !== 'false') {
+  throw new Error('Expected rights_attested=false when unchecked, got: ' + runCallFalse.init.body.get('rights_attested'));
+}
+
+rightsEl.checked = true;
+await startBtn.listeners.click[0]();
+const runCallTrue = [...fetchCalls].reverse().find((c) => c.url === '/api/run');
+if (!runCallTrue || runCallTrue.init.body.get('rights_attested') !== 'true') {
+  throw new Error('Expected rights_attested=true when checked, got: ' + (runCallTrue && runCallTrue.init.body.get('rights_attested')));
 }
 
 console.log(JSON.stringify({

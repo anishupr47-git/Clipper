@@ -356,9 +356,11 @@ async function startPipeline() {
   document.getElementById('btn-cancel').style.display = 'inline-block';
   setPill('Running', 'running');
 
+  const rightsAttested = Boolean(document.getElementById('rights-attested')?.checked);
   const form = new FormData();
   form.append('source', url);
   form.append('channel_id', chanId);
+  form.append('rights_attested', rightsAttested ? 'true' : 'false');
   form.append('top_n', topN);
   form.append('note', note);
   form.append('aspect_ratio', document.getElementById('aspect-ratio').value);

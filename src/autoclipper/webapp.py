@@ -957,12 +957,15 @@ async def api_run(
         raise HTTPException(400, "Provide a YouTube URL or upload a video file.")
 
     # X1: Rights gate before any network request
+    rights_attested_unapproved = False
     if not local_path:
         sources_path = cfg.app_home / "sources.yaml"
         allowed_channels, _ = load_sources_allowlist(sources_path)
-        if not rights_attested:
-            if not allowed_channels or not channel_id or channel_id not in allowed_channels:
+        is_approved_channel = bool(allowed_channels and channel_id and channel_id in allowed_channels)
+        if not is_approved_channel:
+            if not rights_attested:
                 raise HTTPException(403, "Source channel is not approved in sources.yaml")
+            rights_attested_unapproved = True
 
     # H2: Quarantine and CDR-disarm CTA image/video uploads before creating job
     cta_image_path: Path | None = None
@@ -1047,6 +1050,26 @@ async def api_run(
         "rights_attested": rights_attested,
     }
     job_id = _new_job(preliminary_id, source=effective_source, config={"job_flags": job_flags})
+    if rights_attested_unapproved:
+        from autoclipper import db as db_mod
+
+        request_id = uuid.uuid4().hex[:12]
+        sanitized_url = re.sub(r"[\r\n\x00-\x1f\x7f]", "", effective_source)[:512]
+        sanitized_channel = re.sub(r"[\r\n\x00-\x1f\x7f]", "", channel_id.strip())[:128] or "unlisted"
+        attestation_hash = hashlib.sha256(
+            f"{request_id}|{sanitized_channel}|{sanitized_url}".encode("utf-8")
+        ).hexdigest()
+        conn = db_mod.get_connection()
+        try:
+            db_mod.append_audit_event(
+                conn,
+                event_type="rights_attested",
+                account_id=sanitized_channel,
+                job_id=job_id,
+                content_hash=attestation_hash,
+            )
+        finally:
+            conn.close()
     with _JOBS_LOCK:
         if job_id in _JOBS:
             if cta_image_path is not None:
