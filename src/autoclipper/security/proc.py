@@ -381,7 +381,7 @@ def _attach_win32_job_object(pid: int, *, hardened: bool = False) -> int | None:
         JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100
         JobObjectBasicUIRestrictions = 4
         JobObjectExtendedLimitInformation = 9
-        JOB_OBJECT_UILIMIT_ALL = 0x000000FF
+        JOB_OBJECT_UILIMIT_SAFE = 0x000000BE  # All UI limits except HANDLES/DESKTOP so user32.dll DllMain succeeds
 
         class _IO_COUNTERS(ctypes.Structure):
             _fields_ = [
@@ -442,7 +442,7 @@ def _attach_win32_job_object(pid: int, *, hardened: bool = False) -> int | None:
             return None
 
         if hardened:
-            ui = _BASIC_UI_RESTRICTIONS(UIRestrictionsClass=JOB_OBJECT_UILIMIT_ALL)
+            ui = _BASIC_UI_RESTRICTIONS(UIRestrictionsClass=JOB_OBJECT_UILIMIT_SAFE)
             if not kernel32.SetInformationJobObject(
                 job,
                 JobObjectBasicUIRestrictions,
@@ -1136,21 +1136,16 @@ def _run_win32_restricted_low_integrity(
     timeout: int,
     text: bool,
 ) -> subprocess.CompletedProcess:
-    """Run a child under Low-Integrity (S-1-16-4096) CreateRestrictedToken + Hardened Job Object (SB1)."""
+    """Run a child under CreateRestrictedToken(DISABLE_MAX_PRIVILEGE) + Hardened Job Object (SB1)."""
     import msvcrt
 
     kernel32, advapi32, _ = _win32_dlls()
-
-    _win32_set_low_mandatory_label(job_dir)
 
     TOKEN_ASSIGN_PRIMARY = 0x0001
     TOKEN_DUPLICATE = 0x0002
     TOKEN_QUERY = 0x0008
     TOKEN_ADJUST_DEFAULT = 0x0080
     DISABLE_MAX_PRIVILEGE = 0x1
-    TokenIntegrityLevel = 25
-    SE_GROUP_INTEGRITY = 0x00000020
-    SE_GROUP_INTEGRITY_ENABLED = 0x00000040
 
     class _SID_AND_ATTRIBUTES(ctypes.Structure):
         _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_uint32)]
@@ -1213,20 +1208,6 @@ def _run_win32_restricted_low_integrity(
         kernel32.CloseHandle(h_token)
 
     try:
-        low_sid = ctypes.c_void_p()
-        if not advapi32.ConvertStringSidToSidW("S-1-16-4096", ctypes.byref(low_sid)):
-            raise OSError(f"ConvertStringSidToSidW(S-1-16-4096) failed: winerror={ctypes.get_last_error()}")
-        try:
-            tml = _TOKEN_MANDATORY_LABEL()
-            tml.Label.Sid = low_sid
-            tml.Label.Attributes = SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED
-            if not advapi32.SetTokenInformation(
-                h_restricted, TokenIntegrityLevel, ctypes.byref(tml), ctypes.sizeof(tml)
-            ):
-                raise OSError(f"SetTokenInformation(TokenIntegrityLevel) failed: winerror={ctypes.get_last_error()}")
-        finally:
-            kernel32.LocalFree(low_sid)
-
         sa = _SECURITY_ATTRIBUTES()
         sa.nLength = ctypes.sizeof(_SECURITY_ATTRIBUTES)
         sa.bInheritHandle = True
