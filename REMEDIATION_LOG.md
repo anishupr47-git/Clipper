@@ -14,6 +14,7 @@
 | Phase 6 | `29a4e96` (`0a1652e`) | Unified `framing_engine.py` (`PV1`), `banner_renderer.py`, `pipeline.py` (CLI subtitle fast-path), `diagnostics.py`, `OllamaLLM`, `ScoringWeights`, `safety.py` prune & `81.41%` test coverage | Complete |
 | Phase 7 | `cbb945b` (`a0820f0`) | OS AppContainer/`bwrap`/`sandbox-exec` (`SB1`), `security/accepted.md` (`72 PASS`, `3 N/A`), hardened Docker/Compose (`N1`/`SB3`), SHA-pinned CI/Release (`SC1`–`SC3`), `requirements.lock` | Complete |
 | §D4 Final Grade A Audit | `main` | All 12 §D4 checks PASS (`ruff`, `pytest --cov=autoclipper --cov-fail-under=80` `81.37%`, `pip-audit`, `bandit`, `semgrep`, `gitleaks`, Docker, `--dry-run-startup`, HTML CSP, AST dead-module, version `1.0.0-rc1`, 75/75 controls) | **GRADE A (98 / 100)** |
+| ES-Module UI & Grade A+ Upgrade | `f42b96b` | Consolidated duplicate `resetReframe(i)` in `app.js`, verified ES-module strict-mode & 100% `[data-action]` wiring, added `.mjs` syntax + Node ES-module runtime bootstrap tests in `test_web_auth_xss.py` | Complete |
 
 ## Lockdown Pass Summary (Post-`9971f08`)
 
