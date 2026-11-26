@@ -22,5 +22,12 @@ def _register_cuda_dlls() -> None:
                 if bin_dir.is_dir():
                     try:
                         os.add_dll_directory(str(bin_dir))
-                    except Exception:
+                    except OSError:
                         pass
+                    b_str = str(bin_dir)
+                    cur_path = os.environ.get("PATH", "")
+                    if b_str not in cur_path.split(os.pathsep):
+                        os.environ["PATH"] = f"{b_str}{os.pathsep}{cur_path}" if cur_path else b_str
+
+
+_register_cuda_dlls()
