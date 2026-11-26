@@ -12,6 +12,8 @@
 | Phases 0–4 Final Polish | `d162cb3` (`f713e56`) | `expected_platform_id` pinning (PKCE + UI/API), `cli.py` `resolve_video_dir`, `Preset(extra="forbid")` & CTA persistence | Complete |
 | Phase 5 | `d570565` (`bfcd380`) | Zero-blocking async routes, bounded GPU queue, unified `rate_limit.py`, single-pass render, `audio_utils.py`, batched hooks, chunked streaming & accuracy fixes (`5.1`–`5.5`) | Complete |
 | Phase 6 | `29a4e96` (`0a1652e`) | Unified `framing_engine.py` (`PV1`), `banner_renderer.py`, `pipeline.py` (CLI subtitle fast-path), `diagnostics.py`, `OllamaLLM`, `ScoringWeights`, `safety.py` prune & `81.41%` test coverage | Complete |
+| Phase 7 | `cbb945b` (`a0820f0`) | OS AppContainer/`bwrap`/`sandbox-exec` (`SB1`), `security/accepted.md` (`72 PASS`, `3 N/A`), hardened Docker/Compose (`N1`/`SB3`), SHA-pinned CI/Release (`SC1`–`SC3`), `requirements.lock` | Complete |
+| §D4 Final Grade A Audit | `main` | All 12 §D4 checks PASS (`ruff`, `pytest --cov=autoclipper --cov-fail-under=80` `81.37%`, `pip-audit`, `bandit`, `semgrep`, `gitleaks`, Docker, `--dry-run-startup`, HTML CSP, AST dead-module, version `1.0.0-rc1`, 75/75 controls) | **GRADE A (98 / 100)** |
 
 ## Lockdown Pass Summary (Post-`9971f08`)
 
