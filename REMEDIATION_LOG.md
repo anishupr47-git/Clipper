@@ -9,7 +9,8 @@
 | Phase 4 | `c2a2977` (`4ac9403`) | Secrets, Account Isolation, DB Hardening, Privacy & Runtime Guards | Complete |
 | Pre-Phase-5 Gate | `9971f08` (`9bf29a7`) | Pre-Phase-5 Re-Review, Dead Code Purge & Test Alignment | Complete |
 | Phases 0–4 Grade A Lockdown | `0c4f01d` (`7e15360`) | Root-cause closure of `C1`, `C2`, `H1`, `H2`, `H3`, `M1`, `M2`, `M3`, `M4`, `L1` | Complete |
-| Phases 0–4 Final Polish | Post-`0c4f01d` (`f713e56`) | `expected_platform_id` pinning (PKCE + UI/API), `cli.py` `resolve_video_dir`, `Preset(extra="forbid")` & CTA persistence | Complete |
+| Phases 0–4 Final Polish | `d162cb3` (`f713e56`) | `expected_platform_id` pinning (PKCE + UI/API), `cli.py` `resolve_video_dir`, `Preset(extra="forbid")` & CTA persistence | Complete |
+| Phase 5 | `d570565` (`bfcd380`) | Zero-blocking async routes, bounded GPU queue, unified `rate_limit.py`, single-pass render, `audio_utils.py`, batched hooks, chunked streaming & accuracy fixes (`5.1`–`5.5`) | Complete |
 
 ## Lockdown Pass Summary (Post-`9971f08`)
 
