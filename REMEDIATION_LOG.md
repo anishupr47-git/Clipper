@@ -15,6 +15,7 @@
 | Phase 7 | `cbb945b` (`a0820f0`) | OS AppContainer/`bwrap`/`sandbox-exec` (`SB1`), `security/accepted.md` (`72 PASS`, `3 N/A`), hardened Docker/Compose (`N1`/`SB3`), SHA-pinned CI/Release (`SC1`–`SC3`), `requirements.lock` | Complete |
 | §D4 Final Grade A Audit | `main` | All 12 §D4 checks PASS (`ruff`, `pytest --cov=autoclipper --cov-fail-under=80` `81.37%`, `pip-audit`, `bandit`, `semgrep`, `gitleaks`, Docker, `--dry-run-startup`, HTML CSP, AST dead-module, version `1.0.0-rc1`, 75/75 controls) | **GRADE A (98 / 100)** |
 | ES-Module UI & Grade A+ Upgrade | `f42b96b` | Consolidated duplicate `resetReframe(i)` in `app.js`, verified ES-module strict-mode & 100% `[data-action]` wiring, added `.mjs` syntax + Node ES-module runtime bootstrap tests in `test_web_auth_xss.py` | Complete |
+| X1 Rights Attestation UI & Audit | `4903d10` | Added fail-closed `#rights-attested` checkbox in `index.html`/`app.css`, wired `rights_attested` FormData in `app.js`, recorded `rights_attested` events in hash-chained SQLite `audit_log` (`DB3`), and verified contract + ES-module tests | Complete |
 
 ## Lockdown Pass Summary (Post-`9971f08`)
 
