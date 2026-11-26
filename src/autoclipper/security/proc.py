@@ -484,14 +484,20 @@ class _Win32SandboxedProcess:
             self._proc_handle = 0
 
 
-def _win32_grant_sid_acl(path: Path, sid_ptr: ctypes.c_void_p, access_mask: int, inherit: bool) -> None:
-    """Grant explicit Win32 DACL entry on path for the given SID using advapi32."""
+def _win32_set_sid_acl(
+    path: Path,
+    sid_ptr: ctypes.c_void_p,
+    access_mask: int,
+    inherit: bool,
+    *,
+    access_mode: int,
+) -> None:
+    """Grant or revoke explicit Win32 DACL entry on path for the given SID using advapi32."""
     advapi32 = ctypes.windll.advapi32
     kernel32 = ctypes.windll.kernel32
 
     SE_FILE_OBJECT = 1
     DACL_SECURITY_INFORMATION = 0x00000004
-    GRANT_ACCESS = 1
     TRUSTEE_IS_SID = 0
     TRUSTEE_IS_WELL_KNOWN_GROUP = 5
     SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3
@@ -532,7 +538,7 @@ def _win32_grant_sid_acl(path: Path, sid_ptr: ctypes.c_void_p, access_mask: int,
     try:
         ea = _EXPLICIT_ACCESS_W()
         ea.grfAccessPermissions = access_mask
-        ea.grfAccessMode = GRANT_ACCESS
+        ea.grfAccessMode = access_mode
         ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT if inherit else NO_INHERITANCE
         ea.Trustee.pMultipleTrustee = None
         ea.Trustee.MultipleTrusteeOperation = 0
@@ -564,6 +570,16 @@ def _win32_grant_sid_acl(path: Path, sid_ptr: ctypes.c_void_p, access_mask: int,
             kernel32.LocalFree(sec_desc)
 
 
+def _win32_grant_sid_acl(path: Path, sid_ptr: ctypes.c_void_p, access_mask: int, inherit: bool) -> None:
+    """Grant explicit Win32 DACL entry on path for the given SID using advapi32."""
+    _win32_set_sid_acl(path, sid_ptr, access_mask, inherit, access_mode=1)  # GRANT_ACCESS
+
+
+def _win32_revoke_sid_acl(path: Path, sid_ptr: ctypes.c_void_p) -> None:
+    """Revoke explicit Win32 DACL entry on path for the given SID using advapi32."""
+    _win32_set_sid_acl(path, sid_ptr, 0, False, access_mode=4)  # REVOKE_ACCESS
+
+
 _APPCONTAINER_PROFILE = "AutoClipper.MediaSandbox"
 _APPCONTAINER_RX_CACHE: set[Path] = set()
 _APPCONTAINER_LOCK = threading.Lock()
@@ -581,67 +597,75 @@ def _run_win32_appcontainer(
 ) -> subprocess.CompletedProcess:
     """Execute command inside a zero-network Win32 AppContainer with RW strictly on job_dir (SB1)."""
     import msvcrt
+    import uuid
 
     kernel32 = ctypes.windll.kernel32
     advapi32 = ctypes.windll.advapi32
     userenv = ctypes.windll.userenv
 
+    profile_name = f"{_APPCONTAINER_PROFILE}.{uuid.uuid4().hex[:12]}"
     app_sid = ctypes.c_void_p()
-    with _APPCONTAINER_LOCK:
-        hr = userenv.CreateAppContainerProfile(
-            _APPCONTAINER_PROFILE,
-            "AutoClipper Sandbox",
-            "Zero-network media sandbox",
-            None,
-            0,
-            ctypes.byref(app_sid),
-        )
-        if hr < 0:
-            # HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS) == 0x800700B7
-            if (hr & 0xFFFFFFFF) == 0x800700B7:
-                hr2 = userenv.DeriveAppContainerSidFromAppContainerName(
-                    _APPCONTAINER_PROFILE,
-                    ctypes.byref(app_sid),
-                )
-                if hr2 < 0:
-                    raise OSError(
-                        f"DeriveAppContainerSidFromAppContainerName failed: HRESULT=0x{hr2 & 0xFFFFFFFF:08x}"
-                    )
-            else:
-                raise OSError(f"CreateAppContainerProfile failed: HRESULT=0x{hr & 0xFFFFFFFF:08x}")
+    hr = userenv.CreateAppContainerProfile(
+        profile_name,
+        "AutoClipper Sandbox",
+        "Zero-network media sandbox",
+        None,
+        0,
+        ctypes.byref(app_sid),
+    )
+    if hr < 0:
+        raise OSError(f"CreateAppContainerProfile failed: HRESULT=0x{hr & 0xFFFFFFFF:08x}")
 
+    granted_transient: list[Path] = []
     try:
-        FILE_ALL_ACCESS = 0x001F01FF
-        FILE_GENERIC_READ_EXEC = 0x001200A9
+        FILE_GENERIC_READ = 0x00120089
+        FILE_GENERIC_WRITE = 0x00120116
+        FILE_GENERIC_EXECUTE = 0x001200A0
+        DELETE = 0x00010000
+        FILE_GENERIC_RW_DELETE = FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE
+        FILE_GENERIC_READ_EXEC = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
 
-        # Grant RW strictly on job_dir
-        _win32_grant_sid_acl(job_dir, app_sid, FILE_ALL_ACCESS, inherit=True)
+        # SB1: job_dir gets RWD only (never EXECUTE)
+        _win32_grant_sid_acl(job_dir, app_sid, FILE_GENERIC_RW_DELETE, inherit=True)
 
-        # Grant RX on binary directory, Python runtime dirs (if Python), and explicit read_paths
-        rx_dirs: list[Path] = []
-        exe_path = Path(exec_cmd[0])
-        if exe_path.is_absolute() and exe_path.exists():
-            rx_dirs.append(exe_path.resolve().parent)
-            if "python" in exe_path.stem.lower():
+        # Unconditionally resolve bare binary names (e.g. 'ffmpeg', 'ffprobe') so DLL dirs get RX
+        resolved_exe = resolve_binary(exec_cmd[0])
+        if resolved_exe is None:
+            cand = Path(exec_cmd[0])
+            if cand.is_file():
+                resolved_exe = cand.resolve()
+        if resolved_exe is not None:
+            exec_cmd = [str(resolved_exe), *exec_cmd[1:]]
+            rx_dirs: list[Path] = [resolved_exe.parent]
+            if "python" in resolved_exe.stem.lower():
                 rx_dirs.extend([Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()])
+            windir = os.environ.get("WINDIR", r"C:\Windows").lower()
+            for p in rx_dirs:
+                if (
+                    p != job_dir
+                    and p.exists()
+                    and p not in granted_transient
+                    and not str(p).lower().startswith(windir)
+                ):
+                    _win32_grant_sid_acl(p, app_sid, FILE_GENERIC_READ_EXEC, inherit=True)
+                    granted_transient.append(p)
+
+        # SB1: read_paths and cwd outside job_dir get READ only (never WRITE or EXECUTE)
+        r_paths: list[Path] = []
         for rp in read_paths:
             p = Path(rp).resolve()
             if p.exists():
-                rx_dirs.append(p)
+                r_paths.append(p)
         if cwd is not None:
             cp = Path(cwd).resolve()
             if cp.exists() and cp != job_dir:
-                rx_dirs.append(cp)
+                r_paths.append(cp)
 
-        for p in rx_dirs:
-            if p == job_dir:
+        for p in r_paths:
+            if p == job_dir or p in granted_transient:
                 continue
-            with _APPCONTAINER_LOCK:
-                if p in _APPCONTAINER_RX_CACHE:
-                    continue
-            _win32_grant_sid_acl(p, app_sid, FILE_GENERIC_READ_EXEC, inherit=p.is_dir())
-            with _APPCONTAINER_LOCK:
-                _APPCONTAINER_RX_CACHE.add(p)
+            _win32_grant_sid_acl(p, app_sid, FILE_GENERIC_READ, inherit=p.is_dir())
+            granted_transient.append(p)
 
         class _SECURITY_ATTRIBUTES(ctypes.Structure):
             _fields_ = [
@@ -821,8 +845,17 @@ def _run_win32_appcontainer(
             stderr=stderr,
         )
     finally:
+        for p in reversed(granted_transient):
+            try:
+                _win32_revoke_sid_acl(p, app_sid)
+            except OSError:
+                pass
         if app_sid.value:
             advapi32.FreeSid(app_sid)
+        try:
+            userenv.DeleteAppContainerProfile(profile_name)
+        except OSError:
+            pass
 
 
 def launch_sandboxed(
