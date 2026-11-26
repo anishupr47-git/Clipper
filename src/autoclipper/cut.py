@@ -10,7 +10,7 @@ from pathlib import Path
 
 from autoclipper.audio_polish import remove_filler_words_from_boundaries, trim_silence_from_words
 from autoclipper.models import Candidate, Word
-from autoclipper.security.proc import run
+from autoclipper.security.proc import launch_sandboxed
 from autoclipper.snapping import snap_to_word_boundaries
 
 logger = logging.getLogger(__name__)
@@ -174,10 +174,10 @@ def cut_segment(
     ]
 
     try:
-        res = run(copy_cmd, timeout=300, cwd=work_path)
+        res = launch_sandboxed(copy_cmd, work_path, timeout=300, cwd=work_path, read_paths=[input_file.parent])
         if res.returncode != 0 or (target_file.is_file() and target_file.stat().st_size == 0):
             logger.debug("Stream-copy cut fallback to re-encode for clip %s", clip_idx)
-            res = run(fallback_cmd, timeout=300, cwd=work_path)
+            res = launch_sandboxed(fallback_cmd, work_path, timeout=300, cwd=work_path, read_paths=[input_file.parent])
             if res.returncode != 0:
                 logger.error("FFmpeg cut failed: %s", res.stderr)
                 raise RuntimeError(f"FFmpeg cut failed (exit {res.returncode}): {res.stderr}")

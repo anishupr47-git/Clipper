@@ -165,9 +165,9 @@ def probe_and_cdr_quarantine(
     final_dest = safe_join(job_dir, f"{uuid.uuid4().hex}.mp4")
 
     try:
-        # 1. ffprobe validation
+        # 1. ffprobe validation (SB1 sandboxed)
         try:
-            probe_res = proc.run(
+            probe_res = proc.launch_sandboxed(
                 [
                     ffprobe_bin,
                     "-v", "error",
@@ -177,7 +177,9 @@ def probe_and_cdr_quarantine(
                     "-show_format",
                     str(raw_path),
                 ],
+                quarantine_dir,
                 timeout=60,
+                read_paths=[raw_path.parent],
             )
         except Exception as exc:
             logger.warning("quarantine_rejected: reason=ffprobe_exec_error err=%s", type(exc).__name__)
@@ -233,9 +235,9 @@ def probe_and_cdr_quarantine(
             logger.warning("quarantine_rejected: reason=duration_policy duration=%.2f max=%.2f", duration, max_duration_s)
             raise HTTPException(422, "Media validation failed")
 
-        # 2. CDR transcode into fresh UUID-named file
+        # 2. CDR transcode into fresh UUID-named file (SB1 sandboxed)
         try:
-            cdr_res = proc.run(
+            cdr_res = proc.launch_sandboxed(
                 [
                     ffmpeg_bin,
                     "-nostdin",
@@ -254,7 +256,9 @@ def probe_and_cdr_quarantine(
                     "-c:a", "aac",
                     str(cdr_tmp),
                 ],
+                quarantine_dir,
                 timeout=300,
+                read_paths=[raw_path.parent],
             )
         except Exception as exc:
             logger.warning("quarantine_rejected: reason=cdr_exec_error err=%s", type(exc).__name__)

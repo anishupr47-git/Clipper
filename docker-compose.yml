@@ -1,4 +1,4 @@
-# AutoClipper Docker Compose Definition (Task 6.2)
+# AutoClipper Docker Compose Definition (Task 6.2, hardened Phase 7 N1/SB3)
 # Usage:
 #   GPU: docker compose up autoclipper-gpu
 #   CPU: docker compose up autoclipper-cpu
@@ -12,7 +12,16 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+      - /run:size=64m
     environment:
+      - CLIPPER_CONTAINER_MODE=1
       - AUTOCLIPPER_VIDEO_ENCODER=h264_nvenc
       - AUTOCLIPPER_WHISPER_DEVICE=cuda
       - AUTOCLIPPER_WHISPER_COMPUTE_TYPE=float16
@@ -20,7 +29,8 @@ services:
     volumes:
       - ./work:/app/work
       - ./output:/app/output
-      - hf_cache:/root/.cache
+      - ./data:/app/data
+      - hf_cache:/home/clipper/.cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
     deploy:
@@ -39,7 +49,16 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+      - /run:size=64m
     environment:
+      - CLIPPER_CONTAINER_MODE=1
       - AUTOCLIPPER_VIDEO_ENCODER=libx264
       - AUTOCLIPPER_WHISPER_DEVICE=cpu
       - AUTOCLIPPER_WHISPER_COMPUTE_TYPE=int8
@@ -47,7 +66,8 @@ services:
     volumes:
       - ./work:/app/work
       - ./output:/app/output
-      - hf_cache:/root/.cache
+      - ./data:/app/data
+      - hf_cache:/home/clipper/.cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
 

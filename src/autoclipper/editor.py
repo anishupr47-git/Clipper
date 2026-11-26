@@ -26,7 +26,7 @@ from autoclipper.models import Candidate, FramePlan, Word
 from autoclipper.package import atomic_write_json, link_or_copy
 from autoclipper.render import render_clip
 from autoclipper.security.paths import resolve_video_dir
-from autoclipper.security.proc import run
+from autoclipper.security.proc import launch_sandboxed
 from autoclipper.snapping import snap_to_word_boundaries
 
 logger = logging.getLogger(__name__)
@@ -113,7 +113,7 @@ def compute_waveform_peaks(
             "60",
             str(wav_target),
         ]
-        run(cmd, timeout=30)
+        launch_sandboxed(cmd, wav_target.parent, timeout=30, read_paths=[media_p.parent])
 
         if not wav_target.is_file() or wav_target.stat().st_size < 100:
             return [0.1] * num_points

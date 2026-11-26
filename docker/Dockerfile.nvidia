@@ -1,4 +1,4 @@
-# AutoClipper NVIDIA GPU Container Definition (Task 6.2)
+# AutoClipper NVIDIA GPU Container Definition (Task 6.2, hardened Phase 7 SB3/N1)
 # Hardware accelerated with CUDA 12 and NVENC video encoding pass-through.
 
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
@@ -9,6 +9,8 @@ LABEL description="AutoClipper Local AI Clipping Studio - NVIDIA CUDA/NVENC Vari
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/clipper \
+    CLIPPER_CONTAINER_MODE=1 \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility,video \
     AUTOCLIPPER_VIDEO_ENCODER=h264_nvenc \
@@ -27,6 +29,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# Create non-root system user/group (SB3)
+RUN groupadd -r clipper && useradd -r -g clipper -d /home/clipper -m -s /sbin/nologin clipper
+
 WORKDIR /app
 
 # Copy dependency specifications and project source
@@ -34,8 +39,11 @@ COPY . /app/
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir .
 
-# Create workspace and output directories
-RUN mkdir -p /app/work /app/output /app/assets /root/.cache
+# Create workspace, output, data, and cache directories owned by non-root clipper user
+RUN mkdir -p /app/work /app/output /app/data /app/assets /home/clipper/.cache && \
+    chown -R clipper:clipper /app /home/clipper
+
+USER clipper
 
 EXPOSE 8000
 

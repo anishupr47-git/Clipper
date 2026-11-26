@@ -1,4 +1,4 @@
-# AutoClipper CPU Container Definition (Task 6.2)
+# AutoClipper CPU Container Definition (Task 6.2, hardened Phase 7 SB3/N1)
 # Optimized for pure CPU environments without dedicated NVIDIA GPU.
 
 FROM python:3.12-slim-bookworm
@@ -9,6 +9,8 @@ LABEL description="AutoClipper Local AI Clipping Studio - CPU Variant"
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    HOME=/home/clipper \
+    CLIPPER_CONTAINER_MODE=1 \
     AUTOCLIPPER_VIDEO_ENCODER=libx264 \
     AUTOCLIPPER_WHISPER_DEVICE=cpu \
     AUTOCLIPPER_WHISPER_COMPUTE_TYPE=int8 \
@@ -23,6 +25,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# Create non-root system user/group (SB3)
+RUN groupadd -r clipper && useradd -r -g clipper -d /home/clipper -m -s /sbin/nologin clipper
+
 WORKDIR /app
 
 # Copy dependency specifications first for Docker layer caching
@@ -33,8 +38,11 @@ COPY . /app/
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir .
 
-# Create workspace and output directories
-RUN mkdir -p /app/work /app/output /app/assets /root/.cache
+# Create workspace, output, data, and cache directories owned by non-root clipper user
+RUN mkdir -p /app/work /app/output /app/data /app/assets /home/clipper/.cache && \
+    chown -R clipper:clipper /app /home/clipper
+
+USER clipper
 
 EXPOSE 8000
 

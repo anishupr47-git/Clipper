@@ -66,7 +66,7 @@ def test_measure_loudness_before_and_after(tmp_path: Path):
     mock_res = MagicMock()
     mock_res.stderr = SAMPLE_LOUDNORM_STDERR
 
-    with patch("autoclipper.audio_polish.run", return_value=mock_res) as mock_run:
+    with patch("autoclipper.audio_polish.launch_sandboxed", return_value=mock_res) as mock_run:
         stats = measure_loudness(dummy_file, target_i=-14.0, target_tp=-1.5)
         assert stats.input_i == -24.50
         assert mock_run.called

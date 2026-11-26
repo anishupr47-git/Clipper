@@ -4,10 +4,12 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import posixpath
 import signal
 import subprocess
 import sys
 import threading
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -360,3 +362,548 @@ def spawn_detached(cmd: Sequence[str]) -> int:
         start_new_session=True,
     )
     return int(proc.pid)
+
+
+def build_linux_sandbox_cmd(
+    cmd: Sequence[str],
+    job_dir: Path | str,
+    *,
+    bwrap_path: str | None = None,
+) -> list[str]:
+    """Build bubblewrap command isolating network and restricting writes to job_dir (SB1)."""
+    resolved_job = str(Path(job_dir).resolve())
+    bwrap = bwrap_path or str(resolve_binary("bwrap") or "bwrap")
+    return [
+        bwrap,
+        "--unshare-net",
+        "--unshare-uts",
+        "--ro-bind",
+        "/",
+        "/",
+        "--bind",
+        resolved_job,
+        resolved_job,
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        posixpath.join("/", "tmp"),
+        "--",
+        *[str(x) for x in cmd],
+    ]
+
+
+def build_macos_sandbox_cmd(
+    cmd: Sequence[str],
+    job_dir: Path | str,
+) -> tuple[list[str], str]:
+    """Build macOS sandbox-exec command and Seatbelt profile denying network and restricting writes (SB1)."""
+    resolved_job = str(Path(job_dir).resolve()).replace('"', '\\"')
+    profile = (
+        "(version 1)"
+        "(deny default)"
+        "(deny network*)"
+        "(allow process-exec*)"
+        "(allow process-fork)"
+        "(allow sysctl-read)"
+        "(allow mach-lookup)"
+        "(allow file-read*)"
+        f'(allow file-write* (subpath "{resolved_job}"))'
+    )
+    return ["sandbox-exec", "-f", "/dev/stdin", *[str(x) for x in cmd]], profile
+
+
+class _Win32SandboxedProcess:
+    """Minimal Popen-compatible wrapper around a Win32 CreateProcessW handle for _ACTIVE_PROCS/OP2."""
+
+    def __init__(
+        self,
+        pid: int,
+        proc_handle: int,
+        stdout_read_fd: int,
+        stderr_read_fd: int,
+        *,
+        text: bool,
+    ) -> None:
+        self.pid = pid
+        self._proc_handle = proc_handle
+        self._stdout_fd = stdout_read_fd
+        self._stderr_fd = stderr_read_fd
+        self._text = text
+        self.returncode: int | None = None
+
+    def kill(self) -> None:
+        if sys.platform == "win32" and self._proc_handle:
+            try:
+                ctypes.windll.kernel32.TerminateProcess(self._proc_handle, 1)
+            except Exception:
+                pass
+
+    def communicate(self, timeout: float | None = None) -> tuple[Any, Any]:
+        stdout_chunks: list[bytes] = []
+        stderr_chunks: list[bytes] = []
+
+        def _drain(fd: int, sink: list[bytes]) -> None:
+            try:
+                with os.fdopen(fd, "rb") as stream:
+                    sink.append(stream.read())
+            except OSError:
+                pass
+
+        t_out = threading.Thread(target=_drain, args=(self._stdout_fd, stdout_chunks), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(self._stderr_fd, stderr_chunks), daemon=True)
+        t_out.start()
+        t_err.start()
+
+        kernel32 = ctypes.windll.kernel32
+        wait_ms = 0xFFFFFFFF if timeout is None else max(1, int(timeout * 1000))
+        wait_res = kernel32.WaitForSingleObject(self._proc_handle, wait_ms)
+        if wait_res == 0x00000102:  # WAIT_TIMEOUT
+            raise subprocess.TimeoutExpired(cmd=[], timeout=timeout or 0)
+
+        exit_code = wintypes.DWORD(1)
+        kernel32.GetExitCodeProcess(self._proc_handle, ctypes.byref(exit_code))
+        self.returncode = int(exit_code.value)
+
+        t_out.join(timeout=2.0)
+        t_err.join(timeout=2.0)
+
+        out_b = b"".join(stdout_chunks)
+        err_b = b"".join(stderr_chunks)
+        if self._text:
+            return out_b.decode("utf-8", errors="replace"), err_b.decode("utf-8", errors="replace")
+        return out_b, err_b
+
+    def close(self) -> None:
+        if sys.platform == "win32" and self._proc_handle:
+            try:
+                ctypes.windll.kernel32.CloseHandle(self._proc_handle)
+            except Exception:
+                pass
+            self._proc_handle = 0
+
+
+def _win32_grant_sid_acl(path: Path, sid_ptr: ctypes.c_void_p, access_mask: int, inherit: bool) -> None:
+    """Grant explicit Win32 DACL entry on path for the given SID using advapi32."""
+    advapi32 = ctypes.windll.advapi32
+    kernel32 = ctypes.windll.kernel32
+
+    SE_FILE_OBJECT = 1
+    DACL_SECURITY_INFORMATION = 0x00000004
+    GRANT_ACCESS = 1
+    TRUSTEE_IS_SID = 0
+    TRUSTEE_IS_WELL_KNOWN_GROUP = 5
+    SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3
+    NO_INHERITANCE = 0x0
+
+    class _TRUSTEE_W(ctypes.Structure):
+        _fields_ = [
+            ("pMultipleTrustee", ctypes.c_void_p),
+            ("MultipleTrusteeOperation", ctypes.c_int),
+            ("TrusteeForm", ctypes.c_int),
+            ("TrusteeType", ctypes.c_int),
+            ("ptstrName", ctypes.c_void_p),
+        ]
+
+    class _EXPLICIT_ACCESS_W(ctypes.Structure):
+        _fields_ = [
+            ("grfAccessPermissions", wintypes.DWORD),
+            ("grfAccessMode", ctypes.c_int),
+            ("grfInheritance", wintypes.DWORD),
+            ("Trustee", _TRUSTEE_W),
+        ]
+
+    old_dacl = ctypes.c_void_p()
+    sec_desc = ctypes.c_void_p()
+    err = advapi32.GetNamedSecurityInfoW(
+        str(path),
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        ctypes.byref(old_dacl),
+        None,
+        ctypes.byref(sec_desc),
+    )
+    if err != 0:
+        raise OSError(f"GetNamedSecurityInfoW failed for {path}: {err}")
+
+    try:
+        ea = _EXPLICIT_ACCESS_W()
+        ea.grfAccessPermissions = access_mask
+        ea.grfAccessMode = GRANT_ACCESS
+        ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT if inherit else NO_INHERITANCE
+        ea.Trustee.pMultipleTrustee = None
+        ea.Trustee.MultipleTrusteeOperation = 0
+        ea.Trustee.TrusteeForm = TRUSTEE_IS_SID
+        ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP
+        ea.Trustee.ptstrName = sid_ptr
+
+        new_dacl = ctypes.c_void_p()
+        err = advapi32.SetEntriesInAclW(1, ctypes.byref(ea), old_dacl, ctypes.byref(new_dacl))
+        if err != 0:
+            raise OSError(f"SetEntriesInAclW failed for {path}: {err}")
+        try:
+            err = advapi32.SetNamedSecurityInfoW(
+                str(path),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                None,
+                None,
+                new_dacl,
+                None,
+            )
+            if err != 0:
+                raise OSError(f"SetNamedSecurityInfoW failed for {path}: {err}")
+        finally:
+            if new_dacl.value:
+                kernel32.LocalFree(new_dacl)
+    finally:
+        if sec_desc.value:
+            kernel32.LocalFree(sec_desc)
+
+
+_APPCONTAINER_PROFILE = "AutoClipper.MediaSandbox"
+_APPCONTAINER_RX_CACHE: set[Path] = set()
+_APPCONTAINER_LOCK = threading.Lock()
+
+
+def _run_win32_appcontainer(
+    exec_cmd: list[str],
+    job_dir: Path,
+    *,
+    read_paths: Sequence[Path | str],
+    safe_env: dict[str, str],
+    cwd: Path | str | None,
+    timeout: int,
+    text: bool,
+) -> subprocess.CompletedProcess:
+    """Execute command inside a zero-network Win32 AppContainer with RW strictly on job_dir (SB1)."""
+    import msvcrt
+
+    kernel32 = ctypes.windll.kernel32
+    advapi32 = ctypes.windll.advapi32
+    userenv = ctypes.windll.userenv
+
+    app_sid = ctypes.c_void_p()
+    with _APPCONTAINER_LOCK:
+        hr = userenv.CreateAppContainerProfile(
+            _APPCONTAINER_PROFILE,
+            "AutoClipper Sandbox",
+            "Zero-network media sandbox",
+            None,
+            0,
+            ctypes.byref(app_sid),
+        )
+        if hr < 0:
+            # HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS) == 0x800700B7
+            if (hr & 0xFFFFFFFF) == 0x800700B7:
+                hr2 = userenv.DeriveAppContainerSidFromAppContainerName(
+                    _APPCONTAINER_PROFILE,
+                    ctypes.byref(app_sid),
+                )
+                if hr2 < 0:
+                    raise OSError(
+                        f"DeriveAppContainerSidFromAppContainerName failed: HRESULT=0x{hr2 & 0xFFFFFFFF:08x}"
+                    )
+            else:
+                raise OSError(f"CreateAppContainerProfile failed: HRESULT=0x{hr & 0xFFFFFFFF:08x}")
+
+    try:
+        FILE_ALL_ACCESS = 0x001F01FF
+        FILE_GENERIC_READ_EXEC = 0x001200A9
+
+        # Grant RW strictly on job_dir
+        _win32_grant_sid_acl(job_dir, app_sid, FILE_ALL_ACCESS, inherit=True)
+
+        # Grant RX on binary directory, Python runtime dirs (if Python), and explicit read_paths
+        rx_dirs: list[Path] = []
+        exe_path = Path(exec_cmd[0])
+        if exe_path.is_absolute() and exe_path.exists():
+            rx_dirs.append(exe_path.resolve().parent)
+            if "python" in exe_path.stem.lower():
+                rx_dirs.extend([Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve()])
+        for rp in read_paths:
+            p = Path(rp).resolve()
+            if p.exists():
+                rx_dirs.append(p)
+        if cwd is not None:
+            cp = Path(cwd).resolve()
+            if cp.exists() and cp != job_dir:
+                rx_dirs.append(cp)
+
+        for p in rx_dirs:
+            if p == job_dir:
+                continue
+            with _APPCONTAINER_LOCK:
+                if p in _APPCONTAINER_RX_CACHE:
+                    continue
+            _win32_grant_sid_acl(p, app_sid, FILE_GENERIC_READ_EXEC, inherit=p.is_dir())
+            with _APPCONTAINER_LOCK:
+                _APPCONTAINER_RX_CACHE.add(p)
+
+        class _SECURITY_ATTRIBUTES(ctypes.Structure):
+            _fields_ = [
+                ("nLength", wintypes.DWORD),
+                ("lpSecurityDescriptor", ctypes.c_void_p),
+                ("bInheritHandle", wintypes.BOOL),
+            ]
+
+        class _SECURITY_CAPABILITIES(ctypes.Structure):
+            _fields_ = [
+                ("AppContainerSid", ctypes.c_void_p),
+                ("Capabilities", ctypes.c_void_p),
+                ("CapabilityCount", wintypes.DWORD),
+                ("Reserved", wintypes.DWORD),
+            ]
+
+        class _STARTUPINFOW(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("lpReserved", wintypes.LPWSTR),
+                ("lpDesktop", wintypes.LPWSTR),
+                ("lpTitle", wintypes.LPWSTR),
+                ("dwX", wintypes.DWORD),
+                ("dwY", wintypes.DWORD),
+                ("dwXSize", wintypes.DWORD),
+                ("dwYSize", wintypes.DWORD),
+                ("dwXCountChars", wintypes.DWORD),
+                ("dwYCountChars", wintypes.DWORD),
+                ("dwFillAttribute", wintypes.DWORD),
+                ("dwFlags", wintypes.DWORD),
+                ("wShowWindow", wintypes.WORD),
+                ("cbReserved2", wintypes.WORD),
+                ("lpReserved2", ctypes.POINTER(ctypes.c_byte)),
+                ("hStdInput", wintypes.HANDLE),
+                ("hStdOutput", wintypes.HANDLE),
+                ("hStdError", wintypes.HANDLE),
+            ]
+
+        class _STARTUPINFOEXW(ctypes.Structure):
+            _fields_ = [
+                ("StartupInfo", _STARTUPINFOW),
+                ("lpAttributeList", ctypes.c_void_p),
+            ]
+
+        class _PROCESS_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("hProcess", wintypes.HANDLE),
+                ("hThread", wintypes.HANDLE),
+                ("dwProcessId", wintypes.DWORD),
+                ("dwThreadId", wintypes.DWORD),
+            ]
+
+        sa = _SECURITY_ATTRIBUTES()
+        sa.nLength = ctypes.sizeof(_SECURITY_ATTRIBUTES)
+        sa.lpSecurityDescriptor = None
+        sa.bInheritHandle = True
+
+        out_r, out_w = wintypes.HANDLE(), wintypes.HANDLE()
+        err_r, err_w = wintypes.HANDLE(), wintypes.HANDLE()
+        if not kernel32.CreatePipe(ctypes.byref(out_r), ctypes.byref(out_w), ctypes.byref(sa), 0):
+            raise OSError("CreatePipe stdout failed")
+        if not kernel32.CreatePipe(ctypes.byref(err_r), ctypes.byref(err_w), ctypes.byref(sa), 0):
+            kernel32.CloseHandle(out_r)
+            kernel32.CloseHandle(out_w)
+            raise OSError("CreatePipe stderr failed")
+
+        HANDLE_FLAG_INHERIT = 0x00000001
+        kernel32.SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0)
+        kernel32.SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0)
+
+        GENERIC_READ = 0x80000000
+        FILE_SHARE_READ_WRITE = 0x00000003
+        OPEN_EXISTING = 3
+        nul_in = kernel32.CreateFileW(
+            "NUL", GENERIC_READ, FILE_SHARE_READ_WRITE, ctypes.byref(sa), OPEN_EXISTING, 0, None
+        )
+
+        attr_size = ctypes.c_size_t(0)
+        kernel32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(attr_size))
+        attr_buf = ctypes.create_string_buffer(attr_size.value)
+        if not kernel32.InitializeProcThreadAttributeList(attr_buf, 1, 0, ctypes.byref(attr_size)):
+            raise OSError("InitializeProcThreadAttributeList failed")
+
+        try:
+            sec_caps = _SECURITY_CAPABILITIES()
+            sec_caps.AppContainerSid = app_sid
+            sec_caps.Capabilities = None
+            sec_caps.CapabilityCount = 0
+            sec_caps.Reserved = 0
+
+            PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+            if not kernel32.UpdateProcThreadAttribute(
+                attr_buf,
+                0,
+                PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                ctypes.byref(sec_caps),
+                ctypes.sizeof(sec_caps),
+                None,
+                None,
+            ):
+                raise OSError("UpdateProcThreadAttribute failed")
+
+            si = _STARTUPINFOEXW()
+            si.StartupInfo.cb = ctypes.sizeof(_STARTUPINFOEXW)
+            si.StartupInfo.dwFlags = 0x00000100  # STARTF_USESTDHANDLES
+            si.StartupInfo.hStdInput = nul_in
+            si.StartupInfo.hStdOutput = out_w
+            si.StartupInfo.hStdError = err_w
+            si.lpAttributeList = ctypes.cast(attr_buf, ctypes.c_void_p)
+
+            env_str = "\0".join(f"{k}={v}" for k, v in safe_env.items()) + "\0\0"
+            env_buf = ctypes.create_unicode_buffer(env_str)
+            cmd_line = subprocess.list2cmdline(exec_cmd)
+            cwd_str = str(cwd) if cwd is not None else str(job_dir)
+            pi = _PROCESS_INFORMATION()
+
+            EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+            CREATE_UNICODE_ENVIRONMENT = 0x00000400
+            CREATE_NO_WINDOW = 0x08000000
+
+            ok = kernel32.CreateProcessW(
+                None,
+                cmd_line,
+                None,
+                None,
+                True,
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+                env_buf,
+                cwd_str,
+                ctypes.byref(si),
+                ctypes.byref(pi),
+            )
+            if not ok:
+                err_code = kernel32.GetLastError()
+                raise OSError(f"CreateProcessW(AppContainer) failed: winerror={err_code}")
+        finally:
+            kernel32.DeleteProcThreadAttributeList(attr_buf)
+            kernel32.CloseHandle(out_w)
+            kernel32.CloseHandle(err_w)
+            if nul_in and nul_in != wintypes.HANDLE(-1).value:
+                kernel32.CloseHandle(nul_in)
+
+        kernel32.CloseHandle(pi.hThread)
+        out_fd = msvcrt.open_osfhandle(out_r.value, os.O_RDONLY)
+        err_fd = msvcrt.open_osfhandle(err_r.value, os.O_RDONLY)
+        proc = _Win32SandboxedProcess(int(pi.dwProcessId), int(pi.hProcess), out_fd, err_fd, text=text)
+        job_handle = _attach_win32_job_object(proc.pid)
+        proc_any: Any = proc
+        with _ACTIVE_LOCK:
+            _ACTIVE_PROCS[proc.pid] = (proc_any, job_handle)
+
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            _kill_process_tree(proc_any, job_handle)
+            proc.communicate()
+            raise subprocess.TimeoutExpired(
+                cmd=exec_cmd,
+                timeout=timeout,
+                output=exc.output,
+                stderr=exc.stderr,
+            ) from exc
+        finally:
+            with _ACTIVE_LOCK:
+                _ACTIVE_PROCS.pop(proc.pid, None)
+            proc.close()
+            if job_handle:
+                try:
+                    kernel32.CloseHandle(job_handle)
+                except Exception:
+                    pass
+
+        return subprocess.CompletedProcess(
+            args=exec_cmd,
+            returncode=proc.returncode if proc.returncode is not None else 1,
+            stdout=stdout,
+            stderr=stderr,
+        )
+    finally:
+        if app_sid.value:
+            advapi32.FreeSid(app_sid)
+
+
+def launch_sandboxed(
+    cmd: Sequence[str],
+    job_dir: Path | str,
+    timeout: int = 300,
+    cwd: Path | str | None = None,
+    *,
+    extra_env: dict[str, str] | None = None,
+    text: bool = True,
+    read_paths: Sequence[Path | str] = (),
+) -> subprocess.CompletedProcess:
+    """Execute a command inside an OS-level zero-network, job_dir-scoped sandbox (SB1, OP2)."""
+    exec_cmd = prepare_command(cmd)
+    resolved_job = Path(job_dir).resolve()
+    resolved_job.mkdir(parents=True, exist_ok=True)
+    safe_env = build_safe_env(extra_env)
+
+    if sys.platform == "win32":
+        try:
+            return _run_win32_appcontainer(
+                exec_cmd,
+                resolved_job,
+                read_paths=read_paths,
+                safe_env=safe_env,
+                cwd=cwd,
+                timeout=timeout,
+                text=text,
+            )
+        except subprocess.TimeoutExpired:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Win32 AppContainer sandbox unavailable (%s); falling back to Job Object + safe env",
+                exc,
+            )
+            return run(exec_cmd, timeout=timeout, cwd=cwd or resolved_job, extra_env=extra_env, text=text)
+
+    if sys.platform.startswith("linux"):
+        bwrap = resolve_binary("bwrap")
+        if bwrap is not None:
+            wrapped = build_linux_sandbox_cmd(exec_cmd, resolved_job, bwrap_path=str(bwrap))
+            return run(wrapped, timeout=timeout, cwd=cwd or resolved_job, extra_env=extra_env, text=text)
+        logger.warning("bubblewrap (bwrap) not found on Linux; falling back to unsandboxed proc.run")
+        return run(exec_cmd, timeout=timeout, cwd=cwd or resolved_job, extra_env=extra_env, text=text)
+
+    if sys.platform == "darwin":
+        sandbox_cmd, profile = build_macos_sandbox_cmd(exec_cmd, resolved_job)
+        proc = subprocess.Popen(
+            sandbox_cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=text,
+            errors="replace" if text else None,
+            cwd=cwd or resolved_job,
+            env=safe_env,
+            start_new_session=True,
+        )
+        with _ACTIVE_LOCK:
+            _ACTIVE_PROCS[proc.pid] = (proc, None)
+        try:
+            stdin_payload: Any = profile if text else profile.encode("utf-8")
+            stdout, stderr = proc.communicate(input=stdin_payload, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            _kill_process_tree(proc, None)
+            proc.communicate()
+            raise subprocess.TimeoutExpired(
+                cmd=exec_cmd,
+                timeout=timeout,
+                output=exc.output,
+                stderr=exc.stderr,
+            ) from exc
+        finally:
+            with _ACTIVE_LOCK:
+                _ACTIVE_PROCS.pop(proc.pid, None)
+        return subprocess.CompletedProcess(
+            args=exec_cmd,
+            returncode=proc.returncode,
+            stdout=stdout,
+            stderr=stderr,
+        )
+
+    return run(exec_cmd, timeout=timeout, cwd=cwd or resolved_job, extra_env=extra_env, text=text)
