@@ -21,13 +21,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from autoclipper.captions import generate_ass
 from autoclipper.config import Config, load_config
 from autoclipper.cut import cut_segment
+from autoclipper.framing_engine import plan
 from autoclipper.models import Candidate, FramePlan, Word
 from autoclipper.package import atomic_write_json, link_or_copy
 from autoclipper.render import render_clip
-from autoclipper.safety import run
 from autoclipper.security.paths import resolve_video_dir
+from autoclipper.security.proc import run
 from autoclipper.snapping import snap_to_word_boundaries
-from autoclipper.track import plan
 
 logger = logging.getLogger(__name__)
 
@@ -563,7 +563,7 @@ def reframe_and_rerender_clip(
 
     AC: override persists and re-renders only that clip.
     """
-    from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
+    from autoclipper.framing_engine import StreamerFramingConfig, StreamerLayout
 
     config = cfg or load_config()
     work_dir = resolve_video_dir(config.resolved_work_dir, video_id)

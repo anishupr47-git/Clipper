@@ -23,13 +23,14 @@ from pathlib import Path
 from typing import Any
 
 from autoclipper.config import Config, load_config
-from autoclipper.doctor import (
+from autoclipper.diagnostics import (
+    SystemProfile,
     check_cuda,
     check_deno,
     check_disk_space,
     check_ffmpeg,
+    profile,
 )
-from autoclipper.hardware.profiler import SystemProfile, profile
 from autoclipper.housekeeping import ensure_free, free_gb
 
 logger = logging.getLogger(__name__)
@@ -193,22 +194,15 @@ def run_doctor_diagnostics(cfg: Config) -> dict[str, tuple[bool, str]]:
 
 def check_existing_ollama_model(model_tag: str, base_url: str = "http://127.0.0.1:11434") -> bool:
     """Check if the exact model tag (or its base family) is already present in Ollama."""
-    from autoclipper.security.http_client import http_client
+    from autoclipper.llm import OllamaLLM
 
+    req_prefix = model_tag.split(":")[0]
     try:
-        status, _, body = http_client.request_local_ollama(
-            "GET",
-            f"{base_url.rstrip('/')}/api/tags",
-            timeout_s=3.0,
-        )
-        if status == 200:
-            data = json.loads(body.decode("utf-8"))
-            models = [m.get("name", "") for m in data.get("models", [])]
-            # Exact match or tag prefix match (e.g. qwen2.5:14b-instruct-q4_K_M vs qwen2.5:14b)
-            req_prefix = model_tag.split(":")[0]
-            for m in models:
-                if m == model_tag or (req_prefix and m.startswith(req_prefix)):
-                    return True
+        models = OllamaLLM.list_models(base_url=base_url, timeout_s=3.0)
+        for m in models:
+            name = m.get("name", "")
+            if name == model_tag or (req_prefix and name.startswith(req_prefix)):
+                return True
     except Exception:
         pass
     return False

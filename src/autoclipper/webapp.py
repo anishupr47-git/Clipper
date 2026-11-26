@@ -775,370 +775,56 @@ def _run_pipeline(
 ) -> None:
     """Full autoclipper pipeline. Runs in a background thread."""
     try:
-        from autoclipper.candidates import build_heuristic_candidate_fallback, extract_candidates
-        from autoclipper.captions import generate_ass
-        from autoclipper.cut import cut_segment
-        from autoclipper.features import add_features
-        from autoclipper.heatmap import peaks
-        from autoclipper.hooks import make_meta
-        from autoclipper.ingest import ingest
-        from autoclipper.llm import OllamaLLM
-        from autoclipper.models import Clip, Meta
-        from autoclipper.package import package_clips
-        from autoclipper.render import render_clip
-        from autoclipper.rerank import rerank
-        from autoclipper.textindex import build_sentences
-        from autoclipper.track import plan
-        from autoclipper.transcribe import transcribe
+        from autoclipper.pipeline import PipelineOptions, run_pipeline
 
         cfg = load_config()
         cfg.min_dur = max(5.0, float(min_dur))
         cfg.max_dur = max(cfg.min_dur + 5.0, float(max_dur))
-        burn_captions = caption_style != "none"
-
-        # -- Step 0: sweep
-        if _is_cancelled(job_id): return
-        _job_log(job_id, "Warming up studio...")
-        try:
-            _QUEUE.record_stage_start(job_id, "sweep", "")
-        except Exception:
-            pass
-        housekeeping.sweep(
-            work_root=cfg.resolved_work_dir,
-            output_dir=cfg.resolved_output_dir,
-            min_free_gb=cfg.min_free_gb,
-            grace_hours=cfg.posted_grace_hours,
-            queue=_QUEUE,
-        )
-        try:
-            _QUEUE.record_stage_complete(job_id, "sweep")
-        except Exception:
-            pass
-
-        # -- Step 1: ingest
-        if _is_cancelled(job_id): return
-        _job_log(job_id, "Fetching media...")
         effective_source = str(local_path) if local_path else source
-        ing_hash = compute_stage_input_hash("ingest", {"source": effective_source, "channel": channel_id})
-        try:
-            _QUEUE.record_stage_start(job_id, "ingest", ing_hash)
-        except Exception:
-            pass
-        ingested = ingest(effective_source, cfg, source_name=channel_id or None, unlisted_ok=rights_attested)
-        video_id = ingested.video_id
-        work_dir = resolve_video_dir(cfg.resolved_work_dir, video_id)
-        work_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            _QUEUE.record_stage_complete(job_id, "ingest", output_hash=str(ingested.source_path))
-            _QUEUE.record_artifact(job_id, "ingest", "source", ingested.source_path)
-        except Exception:
-            pass
 
-        # -- Step 2: heatmap
-        if _is_cancelled(job_id): return
-        _job_log(job_id, "Sensing the room...")
-        heatmap_peaks = peaks(ingested.heatmap, duration=ingested.duration) if ingested.heatmap else None
-
-        # -- Step 3: transcribe / subtitles
-        if _is_cancelled(job_id): return
-        tr_hash = compute_stage_input_hash(
-            "transcribe",
-            {"source_path": str(ingested.source_path), "whisper_model": getattr(cfg, "whisper_model", "large-v3-turbo")},
-        )
-        try:
-            _QUEUE.record_stage_start(job_id, "transcribe", tr_hash)
-        except Exception:
-            pass
-        words_file = work_dir / "transcribe.json"
-        if ingested.subtitles:
-            words = ingested.subtitles
-            _job_log(job_id, "Reading the script...")
-            try:
-                import json
-                words_data = [{"w": w.w, "s": w.s, "e": w.e} for w in words]
-                with open(words_file, "w", encoding="utf-8") as wf:
-                    json.dump(words_data, wf)
-            except Exception:
-                pass
-        elif words_file.is_file() and words_file.stat().st_size > 0:
-            _job_log(job_id, "Reading the script...")
-            from autoclipper.editor import load_transcribed_words
-            words = load_transcribed_words(work_dir)
-        else:
-            _job_log(job_id, "Listening closely...")
-            words = transcribe(ingested.source_path, work_dir, cfg)
-        try:
-            _QUEUE.record_stage_complete(job_id, "transcribe", output_hash=str(words_file))
-            if words_file.is_file():
-                _QUEUE.record_artifact(job_id, "transcribe", "transcript", words_file)
-        except Exception:
-            pass
-
-        # -- Step 4: index
-        if _is_cancelled(job_id): return
-        if heatmap_peaks and ingested.duration > 300.0:
-            from autoclipper.heatmap import slice_words_around_peaks
-            words_for_llm = slice_words_around_peaks(words, heatmap_peaks)
-            _job_log(job_id, "Distilling key moments...")
-        else:
-            words_for_llm = words
-
-        _job_log(job_id, "Composing story beats...")
-        sentences = build_sentences(words_for_llm)
-
-        # -- Step 5: LLM moment selection + fusion + rerank
-        if _is_cancelled(job_id): return
-        _job_log(job_id, "Cooking up highlights...")
-        llm = OllamaLLM(
-            model=cfg.model,
-            num_ctx=cfg.num_ctx,
-            timeout_s=getattr(cfg, "llm_timeout_s", 300.0),
-            expected_digest=getattr(cfg, "ollama_model_digest", None),
-            require_digest=getattr(cfg, "require_ollama_digest", False),
-        )
-        try:
-            candidates = extract_candidates(sentences, llm, cfg, heatmap_peaks=heatmap_peaks, words=words)
-            if _is_cancelled(job_id): return
-            enriched = add_features(candidates, words=words, audio_path=ingested.source_path, heat=heatmap_peaks)
-            if _is_cancelled(job_id): return
-            selected = rerank(enriched, llm, top_n=top_n)
-            if _is_cancelled(job_id): return
-            if not selected and sentences:
-                _job_log(job_id, "Refining the best takes...")
-                fallback_cands = build_heuristic_candidate_fallback(sentences, cfg, words=words, min_clips=top_n)
-                selected = fallback_cands[:top_n]
-            clip_metas = [make_meta(c, llm) for c in selected]
-        finally:
-            llm.unload()
-            _job_log(job_id, "Clearing the stage...")
-
-        if not selected:
-            _job_error(job_id, "No candidate moments met retention criteria.")
-            return
-
-        # -- Step 6-8: cut / caption / render
-        rendered_clips: list[Path] = []
-        final_clips: list[Clip] = []
-
-        for idx, cand in enumerate(selected):
-            if _is_cancelled(job_id): return
-            try:
-                _job_log(job_id, f"Crafting clip {idx + 1} of {len(selected)}...")
-                cut_file = cut_segment(
-                    ingested.source_path,
-                    work_dir,
-                    cand,
-                    idx,
-                    ingested.duration,
-                    source_url=ingested.source_url if ingested.is_remote else None,
-                )
-                frame_plan = plan(cut_file, cfg)
-
-                # Probe cut video dimensions for precision framing
-                import cv2
-
-                from autoclipper.fidelity import create_provenance, verify_fidelity
-                from autoclipper.framing import auto_select_framing, get_framing_metadata
-                from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
-
-                sw, sh = 1920, 1080
-                probe_cap = cv2.VideoCapture(str(cut_file))
-                if probe_cap.isOpened():
-                    sw = int(probe_cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1920
-                    sh = int(probe_cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 1080
-                    probe_cap.release()
-
-                # Automated Framing Selection (Catalog v3 §3 & §10)
-                chosen_mode, mode_reason, mode_conf, cam_rect = auto_select_framing(
-                    sw=sw,
-                    sh=sh,
-                    channel_id=channel_id or video_id,
-                    content_profile="gaming",
-                    aspect_ratio=aspect_ratio,
-                    pref_mode=framing_pref,
-                )
-
-                streamer_cfg = None
-                if aspect_ratio == "9:16":
-                    if chosen_mode == "FACECAM_STACK":
-                        cam_tuple = cam_rect.to_tuple() if (cam_rect and hasattr(cam_rect, "to_tuple")) else cam_rect
-                        streamer_cfg = StreamerFramingConfig(
-                            layout=StreamerLayout.DUAL_STACK,
-                            split_ratio=0.35,
-                            zoom=1.0,
-                            pan_x=0.5,
-                            pan_y=0.5,
-                            facecam_roi=(cam_tuple[0] / sw, cam_tuple[1] / sh, cam_tuple[2] / sw, cam_tuple[3] / sh) if cam_tuple else None,
-                        )
-                    elif chosen_mode == "FULL_FIT":
-                        streamer_cfg = StreamerFramingConfig(
-                            layout=StreamerLayout.FULL_FIT,
-                            split_ratio=0.35,
-                            zoom=1.0,
-                            pan_x=0.5,
-                            pan_y=0.45,
-                        )
-
-                is_stacked = bool(
-                    cta_video_path
-                    and Path(cta_video_path).is_file()
-                    and cta_video_mode in ("stacked_below", "stacked")
-                    and aspect_ratio in ("9:16", "4:5")
-                )
-                ass_file = (
-                    generate_ass(
-                        words,
-                        t0=max(0.0, cand.start - 0.15),
-                        out_path=work_dir / f"captions_{idx}.ass",
-                        font_name=getattr(cfg, "caption_font", "Montserrat ExtraBold"),
-                        font_size=getattr(cfg, "caption_size", None),
-                        aspect_ratio=aspect_ratio,
-                        is_stacked=is_stacked,
-                    )
-                    if burn_captions
-                    else None
-                )
-                out_path = work_dir / f"clip_{idx}.mp4"
-                meta = clip_metas[idx] if idx < len(clip_metas) else Meta(
-                    hook=cand.reason[:60],
-                    title=f"Clip {idx + 1}",
-                    pinned_comment="Drop your thoughts below!",
-                    hashtags=["#shorts", "#viral"],
-                )
-
-                # Generate banner pill if enabled
-                banner_png_path: Path | None = None
-                if banner_style != "none" and banner_visibility != "none":
-                    try:
-                        from PIL import Image
-
-                        from autoclipper.banner import render_banner_pill
-                        banner_txt = custom_banner_text.strip() if custom_banner_text.strip() else (meta.hook or cand.reason[:60])
-                        pill_rgba, _ = render_banner_pill(banner_txt, aspect_ratio=aspect_ratio)
-                        banner_png_path = work_dir / f"banner_{idx}.png"
-                        Image.fromarray(pill_rgba).save(banner_png_path)
-                    except Exception as b_err:
-                        logger.warning("Failed to render banner pill: %s", b_err)
-
-                # Generate CTA pill / brand overlay if enabled
-                cta_png_path: Path | None = None
-                if cta_visibility != "none" and (cta_text.strip() or cta_image_path):
-                    try:
-                        from PIL import Image
-
-                        from autoclipper.banner import render_cta_overlay
-                        cta_rgba, _ = render_cta_overlay(
-                            text=cta_text.strip(),
-                            image_path=cta_image_path,
-                            aspect_ratio=aspect_ratio,
-                        )
-                        cta_png_path = work_dir / f"cta_{idx}.png"
-                        Image.fromarray(cta_rgba).save(cta_png_path)
-                    except Exception as c_err:
-                        logger.warning("Failed to render CTA overlay: %s", c_err)
-
-                clip_dur = round(cand.end - cand.start, 1)
-                # Persist CTA metadata so subsequent crop/reframe/banner/trim re-renders keep video & text CTA
-                cta_meta_payload = {
-                    "cta_video_path": str(cta_video_path) if cta_video_path and Path(cta_video_path).is_file() else None,
-                    "cta_video_mode": cta_video_mode,
-                    "cta_audio_mode": cta_audio_mode,
-                    "cta_visibility": cta_visibility,
-                    "cta_rgba_path": str(cta_png_path) if cta_png_path and Path(cta_png_path).is_file() else None,
-                    "banner_visibility": banner_visibility if banner_style != "none" else "none",
-                    "banner_rgba_path": str(banner_png_path) if banner_png_path and Path(banner_png_path).is_file() else None,
-                }
-                try:
-                    (work_dir / f"cta_meta_{idx}.json").write_text(
-                        json.dumps(cta_meta_payload, indent=2),
-                        encoding="utf-8",
-                    )
-                except Exception:
-                    pass
-
-                render_clip(
-                    cut_file,
-                    ass_file,
-                    out_path,
-                    cfg,
-                    plan=frame_plan,
-                    banner_rgba=banner_png_path,
-                    banner_visibility=banner_visibility if banner_style != "none" else "none",
-                    cta_rgba=cta_png_path,
-                    cta_visibility=cta_visibility,
-                    clip_duration=clip_dur,
-                    cta_video_path=cta_video_path,
-                    cta_video_mode=cta_video_mode,
-                    cta_audio_mode=cta_audio_mode,
-                    aspect_ratio=aspect_ratio,
-                    streamer_config=streamer_cfg,
-                )
-
-                # Enforce Fidelity Contract F1-F8 (Catalog v3 §1 & §8)
-                try:
-                    f_meta = get_framing_metadata(mode=chosen_mode, sw=sw, sh=sh, cw=1080, ch=1920)
-                    prov = create_provenance(
-                        clip_path=out_path,
-                        source_path=cut_file,
-                        start=cand.start,
-                        end=cand.end,
-                        mode=chosen_mode,
-                        framing_rects=f_meta,
-                        ffmpeg_cmd="autoclipper.render.render_clip",
-                    )
-                    fid_res = verify_fidelity(
-                        clip_path=out_path,
-                        source_path=cut_file,
-                        provenance=prov,
-                        expected_duration=cand.end - cand.start,
-                        check_ssim=(chosen_mode in ("FULL_FIT", "FACECAM_STACK")),
-                    )
-                    if not fid_res.ok:
-                        logger.warning("Fidelity checks for clip %d: %s", idx + 1, fid_res.errors)
-                except Exception as fid_err:
-                    logger.warning("Fidelity verification skipped for clip %d: %s", idx + 1, fid_err)
-
-                rendered_clips.append(out_path)
-                final_clips.append(Clip(
-                    id=f"clip_{idx}",
-                    source_id=video_id,
-                    start=cand.start,
-                    end=cand.end,
-                    meta=meta,
-                    framing=chosen_mode,
-                    path=str(out_path),
-                    score=cand.final,
-                    reason=cand.reason,
-                ))
-            except Exception as clip_err:
-                logger.exception("Failed to render clip %d: %s", idx + 1, clip_err)
-                _job_log(job_id, f"Skipping clip {idx + 1} due to a render hiccup.")
-
-        if not final_clips:
-            _job_error(job_id, "All candidate clips failed to render.")
-            return
-
-        # -- Step 9: package
-        _job_log(job_id, "Packaging deliverables...")
-        try:
-            _QUEUE.record_stage_start(job_id, "package", "")
-        except Exception:
-            pass
-        credit_line = f"Source: {ingested.channel_title or video_id}"
-        out_dir = package_clips(video_id, final_clips, rendered_clips, cfg, credit_line=credit_line)
-        try:
-            _QUEUE.record_stage_complete(job_id, "package", output_hash=str(out_dir))
-            _QUEUE.record_artifact(job_id, "package", "output_dir", out_dir)
-        except Exception:
-            pass
-
-        # -- Step 10: cleanup
-        housekeeping.cleanup_after_render(
-            work_dir=work_dir,
-            roots=[cfg.resolved_work_dir],
-            keep_source=cfg.keep_source,
+        opts = PipelineOptions(
+            source=effective_source,
+            cfg=cfg,
+            top_n=top_n,
+            channel_id=channel_id or None,
+            unlisted_ok=rights_attested,
+            aspect_ratio=aspect_ratio,
+            caption_style=caption_style,
+            banner_style=banner_style,
+            banner_visibility=banner_visibility,
+            custom_banner_text=custom_banner_text,
+            cta_text=cta_text,
+            cta_visibility=cta_visibility,
+            cta_image_path=cta_image_path,
+            cta_video_path=cta_video_path,
+            cta_video_mode=cta_video_mode,
+            cta_audio_mode=cta_audio_mode,
+            framing_pref=framing_pref,
+            use_heuristic_fallback=True,
+            use_peak_slicing=True,
+            verify_fidelity_checks=True,
+            persist_cta_meta=True,
+            render_banners=True,
+            auto_select_frame_layout=True,
+            pass_words_to_extract=True,
+            pass_source_url_to_cut=True,
             keep_cuts=getattr(cfg, "keep_cuts", True),
         )
+        result = run_pipeline(
+            opts,
+            queue=_QUEUE,
+            job_id=job_id,
+            log_fn=lambda msg: _job_log(job_id, msg),
+            is_cancelled=lambda: _is_cancelled(job_id),
+            stage_hash_fn=compute_stage_input_hash,
+        )
+        if _is_cancelled(job_id) or result is None:
+            return
+
+        final_clips = result.clips
+        if not final_clips:
+            _job_error(job_id, "No candidate moments met retention criteria.")
+            return
 
         clips_payload = []
         for i, clip in enumerate(final_clips):
@@ -1166,7 +852,7 @@ def _run_pipeline(
             })
 
         _job_log(job_id, f"Done. {len(final_clips)} clips ready.")
-        _job_done(job_id, clips_payload, video_id)
+        _job_done(job_id, clips_payload, result.video_id)
 
     except Exception as exc:
         logger.exception("Pipeline error in job %s", job_id)
@@ -1936,7 +1622,7 @@ class FramingRequest(_StrictModel):
 def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict[str, Any]:
     import time
 
-    from autoclipper import panel_model as pm
+    from autoclipper import framing_engine as pm
     from autoclipper.render import render_clip
 
     if idx < 0:
@@ -2079,7 +1765,7 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
 
         for ov in target_overlays:
             if ov.get("type") == "banner":
-                from autoclipper.banner_overlay import (
+                from autoclipper.banner_renderer import (
                     OverlayFont,
                     OverlaySpec,
                     OverlayTiming,
@@ -2237,7 +1923,7 @@ def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
     """Generate exact server-rendered PNG preview for client-side WYSIWYG editing."""
     import base64
 
-    from autoclipper.banner_overlay import OverlayFont, OverlaySpec, OverlayTiming, render_banner_overlay_png
+    from autoclipper.banner_renderer import OverlayFont, OverlaySpec, OverlayTiming, render_banner_overlay_png
 
     f_obj = OverlayFont(
         family=req.font.get("family", "Montserrat-ExtraBold"),
@@ -2410,12 +2096,12 @@ def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
     """Execute surgical manual clipping via web API."""
     from autoclipper.captions import generate_ass
     from autoclipper.cut import cut_segment
+    from autoclipper.framing_engine import plan
     from autoclipper.ingest import ingest
     from autoclipper.models import Candidate, Clip, Meta
     from autoclipper.package import package_clips
     from autoclipper.render import render_clip
     from autoclipper.subtitles import export_srt, export_vtt
-    from autoclipper.track import plan
     from autoclipper.transcribe import transcribe
 
     if req.end <= req.start:
@@ -2584,7 +2270,8 @@ def api_clear() -> JSONResponse:
 @app.get("/api/setup/review")
 def api_setup_review(mode: str = "balanced") -> JSONResponse:
     """Return machine profile, review readiness, tier recommendations, and setup plan."""
-    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper import diagnostics as profiler
+    from autoclipper.hardware import recommend, review
     from autoclipper.setup import plan as setup_plan
 
     sys_prof = profiler.profile()
@@ -2610,7 +2297,8 @@ def api_setup_run(
     offline: bool = False,
 ) -> JSONResponse:
     """Execute guided setup plan automated steps."""
-    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper import diagnostics as profiler
+    from autoclipper.hardware import recommend, review
     from autoclipper.setup import executor
     from autoclipper.setup import plan as setup_plan
 
@@ -2633,8 +2321,9 @@ def api_setup_run(
 @app.post("/api/setup/verify")
 def api_setup_verify(mode: str = "balanced", offline: bool = False) -> JSONResponse:
     """Run rapid smoke verification and update calibration benchmarks."""
-    from autoclipper.hardware import profiler, recommend, review
-    from autoclipper.setup import verify as setup_verify
+    from autoclipper import diagnostics as profiler
+    from autoclipper import diagnostics as setup_verify
+    from autoclipper.hardware import recommend, review
 
     sys_prof = profiler.profile()
     rep = review.review(sys_prof)
@@ -2655,7 +2344,8 @@ def api_setup_diag() -> JSONResponse:
     import re
     import time
 
-    from autoclipper.hardware import profiler, recommend, review
+    from autoclipper import diagnostics as profiler
+    from autoclipper.hardware import recommend, review
     from autoclipper.setup import plan as setup_plan
 
     sys_prof = profiler.profile()

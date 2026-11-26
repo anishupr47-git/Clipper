@@ -1,15 +1,15 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from autoclipper.framing_engine import StreamerLayout
 from autoclipper.models import Candidate
-from autoclipper.streamer_framing import StreamerLayout
 from autoclipper.webapp import _run_pipeline
 
 
 @patch("autoclipper.ingest.ingest")
 @patch("autoclipper.transcribe.transcribe")
 @patch("autoclipper.cut.cut_segment")
-@patch("autoclipper.track.plan")
+@patch("autoclipper.framing_engine.plan")
 @patch("autoclipper.captions.generate_ass")
 @patch("autoclipper.render.render_clip")
 @patch("autoclipper.package.package_clips")

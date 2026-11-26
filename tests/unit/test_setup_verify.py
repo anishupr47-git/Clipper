@@ -12,7 +12,7 @@ import wave
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from autoclipper.setup.verify import (
+from autoclipper.diagnostics import (
     VerificationResult,
     _generate_synthetic_wav,
     check_face_detector,
@@ -43,7 +43,7 @@ def test_generate_synthetic_wav(tmp_path: Path):
 
 
 def test_video_encoder_success_unit(tmp_path: Path):
-    with patch("autoclipper.setup.verify.safe_run") as mock_run:
+    with patch("autoclipper.diagnostics.safe_run") as mock_run:
         def side_effect(cmd, timeout):
             out_file = Path(cmd[-1])
             out_file.write_bytes(b"dummy mp4")
@@ -61,7 +61,7 @@ def test_video_encoder_success_unit(tmp_path: Path):
 
 
 def test_video_encoder_fallback_unit(tmp_path: Path):
-    with patch("autoclipper.setup.verify.safe_run") as mock_run:
+    with patch("autoclipper.diagnostics.safe_run") as mock_run:
         def side_effect(cmd, timeout):
             proc = MagicMock()
             if "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] == "h264_nvenc":
@@ -82,7 +82,7 @@ def test_video_encoder_fallback_unit(tmp_path: Path):
 
 
 def test_libass_subtitles_unit(tmp_path: Path):
-    with patch("autoclipper.setup.verify.safe_run") as mock_run:
+    with patch("autoclipper.diagnostics.safe_run") as mock_run:
         def side_effect(cmd, timeout):
             out_file = Path(cmd[-1])
             out_file.write_bytes(b"dummy mp4")
@@ -108,9 +108,9 @@ def test_verify_calibration_persistence(tmp_path: Path):
     calib_file = tmp_path / "calibration.json"
     pdata = load_profile("gpu_8gb_nvidia.json")
 
-    with patch("autoclipper.setup.verify.check_video_encoder", return_value=(True, "h264_nvenc", False, 120.0)), \
-         patch("autoclipper.setup.verify.check_libass_subtitles", return_value=True), \
-         patch("autoclipper.setup.verify.check_face_detector", return_value=(True, 45.0)):
+    with patch("autoclipper.diagnostics.check_video_encoder", return_value=(True, "h264_nvenc", False, 120.0)), \
+         patch("autoclipper.diagnostics.check_libass_subtitles", return_value=True), \
+         patch("autoclipper.diagnostics.check_face_detector", return_value=(True, 45.0)):
 
         res = verify(pdata, calibration_file=calib_file, offline=True)
 

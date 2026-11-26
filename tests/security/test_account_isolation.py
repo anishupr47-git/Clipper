@@ -152,7 +152,7 @@ def test_whoami_mismatch_and_duplicate_publish_rejected(client: TestClient, tmp_
 def test_biometric_requires_explicit_consent(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch):
     """track.py must refuse biometric processing when consent is not granted."""
     from autoclipper import db as db_mod
-    from autoclipper import track
+    from autoclipper import framing_engine as track
     from autoclipper.config import Config
 
     orig_get_connection = db_mod.get_connection

@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from autoclipper.models import Word
-from autoclipper.safety import run
+from autoclipper.security.proc import run
 from autoclipper.snapping import is_mid_word
 
 logger = logging.getLogger(__name__)

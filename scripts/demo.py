@@ -18,7 +18,7 @@ import sys
 import time
 from typing import Any
 
-from autoclipper.banner import render_banner_pill
+from autoclipper.banner_renderer import render_banner_pill
 from autoclipper.captions import generate_ass
 from autoclipper.config import Config, load_config
 from autoclipper.models import Word

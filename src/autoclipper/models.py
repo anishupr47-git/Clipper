@@ -6,16 +6,12 @@ Governed by PLAN.md §5 and MODULES.md §2.1.
 
 from pydantic import BaseModel
 
+from autoclipper.config import ScoringWeights
+
 SCHEMA_VERSION: str = "1"
 
-# Locked signal fusion weights summing to 1.0 (PLAN.md §7.7)
-WEIGHTS: dict[str, float] = {
-    "llm": 0.45,
-    "heat": 0.20,
-    "energy": 0.15,
-    "heur": 0.10,
-    "agree": 0.10,
-}
+# Centralized base signal fusion weights summing to 1.0 (from config.ScoringWeights)
+WEIGHTS: dict[str, float] = ScoringWeights.base_defaults()
 
 
 class Word(BaseModel):

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from autoclipper.hardware.profiler import SystemProfile
+from autoclipper.diagnostics import SystemProfile
 from autoclipper.hardware.review import ReviewReport, review
 
 

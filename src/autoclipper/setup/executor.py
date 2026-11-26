@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from autoclipper.safety import run as safe_run
 from autoclipper.security.http_client import MODEL_ASSET_HOSTS, IntegrityError, http_client
 from autoclipper.security.proc import resolve_binary
+from autoclipper.security.proc import run as safe_run
 from autoclipper.setup.plan import ActionItem, ActionStatus, SetupActionPlan
 
 logger = logging.getLogger(__name__)

@@ -3,7 +3,7 @@
 Governed by V3_PLAN.md §4.0 and Phase 1A.
 """
 
-from autoclipper.hardware.profiler import (
+from autoclipper.diagnostics import (
     GPUInfo,
     SystemProfile,
     profile,

@@ -8,7 +8,7 @@ from typing import Any
 
 import cv2
 
-from autoclipper.safety import run
+from autoclipper.security.proc import run
 
 logger = logging.getLogger(__name__)
 

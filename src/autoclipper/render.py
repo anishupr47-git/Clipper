@@ -21,7 +21,7 @@ from autoclipper.audio_polish import build_audio_polish_filters
 from autoclipper.config import Config
 from autoclipper.encoders import BaseVideoEncoder, get_encoder
 from autoclipper.models import FramePlan
-from autoclipper.safety import run
+from autoclipper.security.proc import run
 
 logger = logging.getLogger(__name__)
 
@@ -305,65 +305,17 @@ def _build_filter_complex(
     # Detect whether streamer_config represents FULL_FIT (16:9 centered with blurred top/bottom margins)
     is_full_fit_cfg = False
     if streamer_config is not None:
-        if isinstance(streamer_config, dict):
-            panels_cfg = streamer_config.get("panels", [])
-            is_full_fit_cfg = len(panels_cfg) == 1 and str(panels_cfg[0].get("fit", "")).lower() == "contain"
-        else:
-            st_layout = getattr(streamer_config, "layout", None)
-            is_full_fit_cfg = st_layout in ("FULL_FIT", "full_fit") or getattr(st_layout, "value", None) == "full_fit"
+        from autoclipper.framing_engine import build_framing_filtergraph
 
-    if streamer_config is not None:
-        from autoclipper.framing import build_full_fit_filtergraph
-        from autoclipper.streamer_framing import StreamerLayout, build_streamer_filtergraph
-
-        if (isinstance(streamer_config, dict) and "panels" in streamer_config) or hasattr(streamer_config, "panels"):
-            from autoclipper.panel_model import build_graph as build_panel_graph
-
-            if isinstance(streamer_config, dict):
-                p_list = streamer_config.get("panels", [])
-                bd = streamer_config.get("backdrop", {})
-                bd_type = bd.get("type", "blur") if isinstance(bd, dict) else str(bd)
-                solid_color = bd.get("color", "000000").lstrip("#") if isinstance(bd, dict) else "000000"
-            else:
-                p_list = getattr(streamer_config, "panels", [])
-                bd_type = getattr(streamer_config, "backdrop", "blur")
-                solid_color = "000000"
-
-            base_graph, _ = build_panel_graph(
-                sw=in_w,
-                sh=in_h,
-                cw=target_w,
-                ch=target_h,
-                panels=p_list,
-                backdrop=bd_type,
-                solid_hex=solid_color,
-            )
-            base_graph = base_graph.rstrip()
-            if base_graph.endswith("[final]"):
-                base_graph = base_graph[:-7] + f"[{curr_label}]"
-            fc_parts.append(base_graph)
-        else:
-            st_layout = getattr(streamer_config, "layout", None)
-            if st_layout in (StreamerLayout.FULL_FIT, "FULL_FIT", "full_fit"):
-                base_graph = build_full_fit_filtergraph(
-                    sw=in_w,
-                    sh=in_h,
-                    cw=target_w,
-                    ch=target_h,
-                    zoom=getattr(streamer_config, "zoom", 1.0),
-                    pan_x=getattr(streamer_config, "pan_x", 0.5),
-                    pan_y=getattr(streamer_config, "pan_y", 0.45),
-                )
-                base_graph = base_graph.rstrip()
-                if base_graph.endswith("[out]"):
-                    base_graph = base_graph[:-5] + f"[{curr_label}]"
-                fc_parts.append(base_graph)
-            else:
-                base_graph = build_streamer_filtergraph(streamer_config, in_w=in_w, in_h=in_h, out_w=target_w, out_h=target_h)
-                base_graph = base_graph.rstrip()
-                if base_graph.endswith("[v]"):
-                    base_graph = base_graph[:-3] + f"[{curr_label}]"
-                fc_parts.append(base_graph)
+        base_graph, is_full_fit_cfg = build_framing_filtergraph(
+            streamer_config,
+            in_w=in_w,
+            in_h=in_h,
+            target_w=target_w,
+            target_h=target_h,
+            curr_label=curr_label,
+        )
+        fc_parts.append(base_graph)
     elif has_stacked_cta and cta_input_idx is not None:
         if aspect_ratio == "9:16":
             top_filter = f"crop=min(iw\\,ih):min(iw\\,ih):{cx_expr}:(ih-oh)/2,scale=1080:1080:flags=lanczos,setsar=1"

@@ -1,17 +1,17 @@
-"""Unit tests for check_system.py and autoclipper.hardware.profiler.
+"""Unit tests for check_system.py and autoclipper.diagnostics.
 
 Governed by V3_PLAN.md §4.0 Step 1 and Phase 1A Task 1.1.
 """
 
 from unittest.mock import MagicMock, patch
 
-import check_system
-from autoclipper.hardware.profiler import (
+from autoclipper.diagnostics import (
     GPUInfo,
     GPUsProfile,
     SystemProfile,
     profile,
 )
+from autoclipper.hardware import _probe as check_system
 
 
 def test_standalone_check_system_json():
@@ -78,8 +78,8 @@ MemAvailable:   24829108 kB
 def test_probe_gpus_hybrid_detection():
     """Verify probe_gpus correctly detects hybrid laptops with both integrated and discrete GPUs."""
     mock_nvidia_out = "NVIDIA GeForce RTX 4060 Laptop GPU, 8192, 6500, 550.54\n"
-    with patch("autoclipper.security.proc.resolve_binary", return_value="/usr/bin/nvidia-smi"), \
-         patch("autoclipper.security.proc.run") as mock_sub:
+    with patch("autoclipper.hardware._probe.resolve_binary", return_value="/usr/bin/nvidia-smi"), \
+         patch("autoclipper.hardware._probe.run") as mock_sub:
         mock_sub.return_value = MagicMock(returncode=0, stdout=mock_nvidia_out)
         res = check_system.probe_gpus()
         assert len(res["gpus"]) >= 1

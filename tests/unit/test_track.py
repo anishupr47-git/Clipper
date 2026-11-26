@@ -6,7 +6,7 @@ Governed by PLAN.md §6.10, TESTS.md §2.4 (Tests 40-45), and DSA_REFERENCE.md �
 import cv2
 import numpy as np
 
-from autoclipper.track import (
+from autoclipper.framing_engine import (
     apply_mode_hysteresis,
     is_scene_cut,
     smooth_cx,
@@ -141,7 +141,7 @@ def test_plan_synthetic_video(tmp_path):
     """Test plan() produces a valid FramePlan on a synthetic video."""
     from autoclipper import db as db_mod
     from autoclipper.config import load_config
-    from autoclipper.track import plan
+    from autoclipper.framing_engine import plan
 
     conn = db_mod.get_connection()
     try:

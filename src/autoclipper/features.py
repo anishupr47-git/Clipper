@@ -10,7 +10,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from autoclipper.models import WEIGHTS, Candidate, Word
+from autoclipper.config import ScoringWeights
+from autoclipper.models import Candidate, Word
 from autoclipper.signals import (
     compute_audio_peaks,
     compute_laughter_score,
@@ -124,7 +125,7 @@ def add_features(
     agree_scores: Optional[Dict[int, float]] = None,
     llm_only: bool = False,
     video_path: Optional[Path] = None,
-    weights: Optional[Dict[str, float]] = None,
+    weights: Optional[ScoringWeights | Dict[str, float]] = None,
     source_path: Optional[Path] = None,
 ) -> List[Candidate]:
     """Enrich candidate moments with multi-modal signals and calculate final fusion scores.
@@ -173,7 +174,9 @@ def add_features(
     rms_mean = float(np.mean(rms_arr)) if len(rms_arr) > 0 else 1000.0
     rms_std = float(np.std(rms_arr)) if len(rms_arr) > 0 else 0.0
 
-    active_weights = weights or WEIGHTS
+    active_weights = (
+        weights.as_dict() if isinstance(weights, ScoringWeights) else (weights or ScoringWeights.base_defaults())
+    )
     has_extended_weights = any(k in active_weights for k in ("peaks", "laughter", "scene_changes", "silence_penalty"))
 
     enriched: list[Candidate] = []

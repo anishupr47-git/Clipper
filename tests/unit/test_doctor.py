@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from autoclipper.config import Config
-from autoclipper.doctor import (
+from autoclipper.diagnostics import (
     check_assets,
     check_disk_space,
     check_environment,
@@ -22,11 +22,11 @@ def test_check_python_version():
 
 def test_check_disk_space(tmp_path: Path):
     cfg = Config(min_free_gb=15.0)
-    with patch("autoclipper.doctor.free_gb", return_value=25.0):
+    with patch("autoclipper.diagnostics.free_gb", return_value=25.0):
         ok, msg = check_disk_space(tmp_path, cfg)
         assert ok is True
 
-    with patch("autoclipper.doctor.free_gb", return_value=5.0):
+    with patch("autoclipper.diagnostics.free_gb", return_value=5.0):
         ok, msg = check_disk_space(tmp_path, cfg)
         assert ok is False
 

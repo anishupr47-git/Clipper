@@ -10,7 +10,7 @@ from pathlib import Path
 
 from autoclipper.audio_polish import remove_filler_words_from_boundaries, trim_silence_from_words
 from autoclipper.models import Candidate, Word
-from autoclipper.safety import run
+from autoclipper.security.proc import run
 from autoclipper.snapping import snap_to_word_boundaries
 
 logger = logging.getLogger(__name__)

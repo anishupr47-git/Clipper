@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from autoclipper.framing import (
+from autoclipper.framing_engine import (
     build_fill_filtergraph,
     build_full_fit_filtergraph,
     build_static_filtergraph,

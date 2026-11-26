@@ -6,8 +6,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from autoclipper.config import Config
+from autoclipper.framing_engine import StreamerFramingConfig, StreamerLayout
 from autoclipper.render import VerifyResult, _build_filter_complex, normalize_cta_video, render_clip
-from autoclipper.streamer_framing import StreamerFramingConfig, StreamerLayout
 from autoclipper.webapp import FramingRequest, PanelSpec, _execute_panel_framing
 
 

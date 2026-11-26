@@ -8,13 +8,54 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class ConfigValidationError(ValueError):
     """Raised when configuration values are invalid with actionable human-readable explanations."""
     pass
+
+
+class ScoringWeights(BaseModel):
+    """Centralized candidate/hook/virality scoring weights (extra fields forbidden)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm: float = 0.35
+    heat: float = 0.15
+    energy: float = 0.15
+    peaks: float = 0.10
+    laughter: float = 0.10
+    scene_changes: float = 0.05
+    heur: float = 0.05
+    agree: float = 0.05
+    silence_penalty: float = 0.10
+
+    def as_dict(self) -> dict[str, float]:
+        return self.model_dump()
+
+    @classmethod
+    def base_defaults(cls) -> dict[str, float]:
+        """5-factor base fusion weights summing to 1.0."""
+        return {
+            "llm": 0.45,
+            "heat": 0.20,
+            "energy": 0.15,
+            "heur": 0.10,
+            "agree": 0.10,
+        }
+
+    def get(self, key: str, default: float = 0.0) -> float:
+        return float(getattr(self, key, default))
+
+    def __getitem__(self, key: str) -> float:
+        if not hasattr(self, key):
+            raise KeyError(key)
+        return float(getattr(self, key))
+
+    def __contains__(self, key: object) -> bool:
+        return isinstance(key, str) and key in type(self).model_fields
 
 
 class Config(BaseSettings):
@@ -57,17 +98,7 @@ class Config(BaseSettings):
     video_encoder: str = "auto"
     encoder_preset: str = "balanced"
     llm_only_scoring: bool = False
-    scoring_weights: dict[str, float] = {
-        "llm": 0.35,
-        "heat": 0.15,
-        "energy": 0.15,
-        "peaks": 0.10,
-        "laughter": 0.10,
-        "scene_changes": 0.05,
-        "heur": 0.05,
-        "agree": 0.05,
-        "silence_penalty": 0.10,
-    }
+    scoring_weights: ScoringWeights = Field(default_factory=ScoringWeights)
     # Audio polish settings (PLAN Phase 2 Task 2.4)
     audio_loudnorm: bool = True
     audio_target_lufs: float = -14.0

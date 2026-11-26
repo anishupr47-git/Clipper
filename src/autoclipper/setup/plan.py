@@ -12,7 +12,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from autoclipper.hardware.profiler import SystemProfile
+from autoclipper.diagnostics import SystemProfile
 from autoclipper.hardware.recommend import RecommendedConfiguration, recommend
 from autoclipper.hardware.review import ReviewReport, VerdictStatus, review
 

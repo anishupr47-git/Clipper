@@ -1,6 +1,6 @@
 """Unit tests for Streamer Dual-Cam & Full-Canvas Framing Engine (Task 5.5)."""
 
-from autoclipper.streamer_framing import (
+from autoclipper.framing_engine import (
     StreamerFramingConfig,
     StreamerLayout,
     build_streamer_filtergraph,

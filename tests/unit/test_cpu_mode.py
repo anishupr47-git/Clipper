@@ -13,15 +13,15 @@ import pytest
 
 from autoclipper.candidates import extract_candidates, fuse_and_nms
 from autoclipper.config import Config
+from autoclipper.diagnostics import (
+    estimate_pipeline_time,
+    load_calibration,
+)
 from autoclipper.encoders import Libx264Encoder
 from autoclipper.features import add_features
 from autoclipper.llm import OllamaLLM
 from autoclipper.models import Candidate, Sentence, Word
 from autoclipper.render import render_clip
-from autoclipper.setup.verify import (
-    estimate_pipeline_time,
-    load_calibration,
-)
 from autoclipper.transcribe import _transcribe_worker
 
 

@@ -5,7 +5,7 @@ and §10 (Step 10).
 """
 
 
-from autoclipper.framing import auto_select_framing, smooth_framing_modes
+from autoclipper.framing_engine import auto_select_framing, smooth_framing_modes
 
 
 def test_auto_selector_3_video_fixture_set():

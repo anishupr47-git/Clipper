@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from autoclipper.config import Config
 from autoclipper.editor import get_reframe_override, reframe_and_rerender_clip, save_reframe_override
-from autoclipper.streamer_framing import StreamerLayout
+from autoclipper.framing_engine import StreamerLayout
 from autoclipper.webapp import app
 
 client = TestClient(app, base_url="http://127.0.0.1:8000")
