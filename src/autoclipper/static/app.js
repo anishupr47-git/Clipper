@@ -1273,28 +1273,6 @@ function onZoomInput(i, val) {
   updateReframeCanvas(i);
 }
 
-function resetReframe(i) {
-  const layoutEl = document.getElementById(`reframe-layout-${i}`);
-  if (layoutEl) layoutEl.value = 'full_fit';
-  const backdropEl = document.getElementById(`reframe-backdrop-${i}`);
-  if (backdropEl) backdropEl.value = 'blur';
-  setQuickZoom(i, 1.0);
-  const panXEl = document.getElementById(`reframe-slider-${i}`);
-  if (panXEl) {
-    panXEl.value = 0.5;
-    const vEl = document.getElementById(`reframe-val-${i}`);
-    if (vEl) vEl.textContent = '50%';
-  }
-  const panYEl = document.getElementById(`reframe-pany-${i}`);
-  if (panYEl) {
-    panYEl.value = 0.45;
-    const vyEl = document.getElementById(`reframe-pany-val-${i}`);
-    if (vyEl) vyEl.textContent = '45%';
-  }
-  setFacecamCorner(i, 'Auto');
-  updateReframeCanvas(i);
-}
-
 function updateReframeCanvas(i) {
   const canvas = document.getElementById(`reframe-canvas-${i}`);
   if (!canvas) return;
@@ -1497,10 +1475,33 @@ async function applyReframe(i) {
 
 async function resetReframe(i) {
   const btn = document.getElementById(`reset-reframe-btn-${i}`);
-  const slider = document.getElementById(`reframe-slider-${i}`);
-  const valEl = document.getElementById(`reframe-val-${i}`);
   const statusEl = document.getElementById(`reframe-status-${i}`);
   if (!confirm('Reset framing to automated face tracking?')) return;
+
+  const layoutEl = document.getElementById(`reframe-layout-${i}`);
+  if (layoutEl) layoutEl.value = 'full_fit';
+  const backdropEl = document.getElementById(`reframe-backdrop-${i}`);
+  if (backdropEl) backdropEl.value = 'blur';
+  setQuickZoom(i, 1.0);
+  const panXEl = document.getElementById(`reframe-slider-${i}`);
+  if (panXEl) {
+    panXEl.value = 0.5;
+    const vEl = document.getElementById(`reframe-val-${i}`);
+    if (vEl) vEl.textContent = '50%';
+  }
+  const panYEl = document.getElementById(`reframe-pany-${i}`);
+  if (panYEl) {
+    panYEl.value = 0.45;
+    const vyEl = document.getElementById(`reframe-pany-val-${i}`);
+    if (vyEl) vyEl.textContent = '45%';
+  }
+  setFacecamCorner(i, 'Auto');
+  updateReframeCanvas(i);
+
+  if (!videoId) {
+    if (statusEl) statusEl.textContent = 'Reset to default framing.';
+    return;
+  }
 
   if (btn) btn.disabled = true;
   if (statusEl) statusEl.textContent = 'Resetting to auto face tracking...';
@@ -1509,8 +1510,6 @@ async function resetReframe(i) {
     const res = await fetch(`/api/clip/${videoId}/${i}/reframe/reset`, { method: 'POST' });
     const data = await res.json();
     if (res.ok && data.ok) {
-      if (slider) slider.value = 0.5;
-      if (valEl) valEl.textContent = '50%';
       if (statusEl) statusEl.textContent = 'Reset complete! Re-rendered.';
       const card = document.getElementById(`card-${i}`);
       if (card) {
@@ -1520,6 +1519,8 @@ async function resetReframe(i) {
           video.load();
         }
       }
+    } else {
+      if (statusEl) statusEl.textContent = 'Reset failed: ' + ((data && data.detail) || res.status);
     }
   } catch (e) {
     if (statusEl) statusEl.textContent = 'Reset error: ' + e.message;
