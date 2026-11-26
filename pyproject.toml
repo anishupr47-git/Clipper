@@ -3,7 +3,7 @@ name = "autoclipper"
 version = "1.0.0-rc1"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-  "pydantic>=2.7",
+  "pydantic>=2.14.3",
   "pydantic-settings>=2.3",
   "httpx>=0.27",
   "numpy>=1.26",
