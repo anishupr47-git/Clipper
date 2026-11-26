@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import functools
 import logging
 import os
 import posixpath
@@ -152,12 +153,228 @@ def prepare_command(cmd: Sequence[str]) -> list[str]:
     return exec_cmd
 
 
+@functools.lru_cache(maxsize=1)
+def _win32_dlls() -> tuple[ctypes.WinDLL, ctypes.WinDLL, ctypes.WinDLL]:
+    """Return (kernel32, advapi32, userenv) WinDLLs with explicit 64-bit argtypes/restype."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+
+    # kernel32
+    kernel32.GetCurrentProcess.argtypes = []
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+
+    kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel32.SetInformationJobObject.restype = wintypes.BOOL
+
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+
+    kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+
+    kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel32.TerminateJobObject.restype = wintypes.BOOL
+
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel32.TerminateProcess.restype = wintypes.BOOL
+
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+
+    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    kernel32.CreatePipe.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        ctypes.POINTER(wintypes.HANDLE),
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    kernel32.CreatePipe.restype = wintypes.BOOL
+
+    kernel32.SetHandleInformation.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD]
+    kernel32.SetHandleInformation.restype = wintypes.BOOL
+
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+
+    kernel32.InitializeProcThreadAttributeList.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
+    kernel32.InitializeProcThreadAttributeList.restype = wintypes.BOOL
+
+    kernel32.UpdateProcThreadAttribute.argtypes = [
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    kernel32.UpdateProcThreadAttribute.restype = wintypes.BOOL
+
+    kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    kernel32.DeleteProcThreadAttributeList.restype = None
+
+    kernel32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.BOOL,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    kernel32.CreateProcessW.restype = wintypes.BOOL
+
+    kernel32.ResumeThread.argtypes = [wintypes.HANDLE]
+    kernel32.ResumeThread.restype = wintypes.DWORD
+
+    # advapi32
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.GetNamedSecurityInfoW.restype = wintypes.DWORD
+
+    advapi32.SetEntriesInAclW.argtypes = [
+        wintypes.ULONG,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.SetEntriesInAclW.restype = wintypes.DWORD
+
+    advapi32.SetNamedSecurityInfoW.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.c_int,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+
+    advapi32.FreeSid.argtypes = [ctypes.c_void_p]
+    advapi32.FreeSid.restype = ctypes.c_void_p
+
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.ULONG),
+    ]
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+
+    advapi32.GetSecurityDescriptorSacl.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.BOOL),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.BOOL),
+    ]
+    advapi32.GetSecurityDescriptorSacl.restype = wintypes.BOOL
+
+    advapi32.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
+
+    advapi32.CreateRestrictedToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi32.CreateRestrictedToken.restype = wintypes.BOOL
+
+    advapi32.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    advapi32.ConvertStringSidToSidW.restype = wintypes.BOOL
+
+    advapi32.SetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    ]
+    advapi32.SetTokenInformation.restype = wintypes.BOOL
+
+    advapi32.CreateProcessAsUserW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPCWSTR,
+        wintypes.LPWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.BOOL,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
+    advapi32.CreateProcessAsUserW.restype = wintypes.BOOL
+
+    # userenv
+    userenv.CreateAppContainerProfile.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    userenv.CreateAppContainerProfile.restype = ctypes.c_long
+
+    userenv.DeleteAppContainerProfile.argtypes = [wintypes.LPCWSTR]
+    userenv.DeleteAppContainerProfile.restype = ctypes.c_long
+
+    return kernel32, advapi32, userenv
+
+
 def _attach_win32_job_object(pid: int, *, hardened: bool = False) -> int | None:
     """Bind child PID to a Windows Job Object with KILL_ON_JOB_CLOSE (and optional UI/process limits) (E2, SB1)."""
     if sys.platform != "win32":
         return None
     try:
-        kernel32 = ctypes.windll.kernel32
+        kernel32, _, _ = _win32_dlls()
         PROCESS_ALL_ACCESS = 0x1F0FFF
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
         JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
@@ -271,7 +488,7 @@ def _kill_process_tree(proc: subprocess.Popen[Any], job_handle: int | None = Non
     if is_windows:
         if job_handle:
             try:
-                ctypes.windll.kernel32.TerminateJobObject(job_handle, 1)
+                _win32_dlls()[0].TerminateJobObject(job_handle, 1)
             except Exception:
                 pass
         try:
@@ -363,7 +580,7 @@ def run(
             _ACTIVE_PROCS.pop(proc.pid, None)
         if job_handle and sys.platform == "win32":
             try:
-                ctypes.windll.kernel32.CloseHandle(job_handle)
+                _win32_dlls()[0].CloseHandle(job_handle)
             except Exception:
                 pass
 
@@ -462,7 +679,7 @@ class _Win32SandboxedProcess:
     def kill(self) -> None:
         if sys.platform == "win32" and self._proc_handle:
             try:
-                ctypes.windll.kernel32.TerminateProcess(self._proc_handle, 1)
+                _win32_dlls()[0].TerminateProcess(self._proc_handle, 1)
             except Exception:
                 pass
 
@@ -482,7 +699,7 @@ class _Win32SandboxedProcess:
         t_out.start()
         t_err.start()
 
-        kernel32 = ctypes.windll.kernel32
+        kernel32, _, _ = _win32_dlls()
         wait_ms = 0xFFFFFFFF if timeout is None else max(1, int(timeout * 1000))
         wait_res = kernel32.WaitForSingleObject(self._proc_handle, wait_ms)
         if wait_res == 0x00000102:  # WAIT_TIMEOUT
@@ -504,7 +721,7 @@ class _Win32SandboxedProcess:
     def close(self) -> None:
         if sys.platform == "win32" and self._proc_handle:
             try:
-                ctypes.windll.kernel32.CloseHandle(self._proc_handle)
+                _win32_dlls()[0].CloseHandle(self._proc_handle)
             except Exception:
                 pass
             self._proc_handle = 0
@@ -519,8 +736,7 @@ def _win32_set_sid_acl(
     access_mode: int,
 ) -> None:
     """Grant or revoke explicit Win32 DACL entry on path for the given SID using advapi32."""
-    advapi32 = ctypes.windll.advapi32
-    kernel32 = ctypes.windll.kernel32
+    kernel32, advapi32, _ = _win32_dlls()
 
     SE_FILE_OBJECT = 1
     DACL_SECURITY_INFORMATION = 0x00000004
@@ -625,9 +841,7 @@ def _run_win32_appcontainer(
     import msvcrt
     import uuid
 
-    kernel32 = ctypes.windll.kernel32
-    advapi32 = ctypes.windll.advapi32
-    userenv = ctypes.windll.userenv
+    kernel32, advapi32, userenv = _win32_dlls()
 
     profile_name = f"{_APPCONTAINER_PROFILE}.{uuid.uuid4().hex[:12]}"
     app_sid = ctypes.c_void_p()
@@ -825,7 +1039,7 @@ def _run_win32_appcontainer(
                 ctypes.byref(pi),
             )
             if not ok:
-                err_code = kernel32.GetLastError()
+                err_code = ctypes.get_last_error()
                 raise OSError(f"CreateProcessW(AppContainer) failed: winerror={err_code}")
         finally:
             kernel32.DeleteProcThreadAttributeList(attr_buf)
@@ -886,8 +1100,7 @@ def _run_win32_appcontainer(
 
 def _win32_set_low_mandatory_label(path: Path) -> None:
     """Apply Low Mandatory Label (S:(ML;;NW;;;LW)) to job_dir so Low-Integrity processes can write only there."""
-    advapi32 = ctypes.windll.advapi32
-    kernel32 = ctypes.windll.kernel32
+    kernel32, advapi32, _ = _win32_dlls()
     SDDL_REVISION_1 = 1
     SE_FILE_OBJECT = 1
     LABEL_SECURITY_INFORMATION = 0x00000010
@@ -896,7 +1109,7 @@ def _win32_set_low_mandatory_label(path: Path) -> None:
     if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
         "S:(ML;;NW;;;LW)", SDDL_REVISION_1, ctypes.byref(p_sd), None
     ):
-        raise OSError(f"ConvertStringSecurityDescriptorToSecurityDescriptorW failed: winerror={kernel32.GetLastError()}")
+        raise OSError(f"ConvertStringSecurityDescriptorToSecurityDescriptorW failed: winerror={ctypes.get_last_error()}")
     try:
         sacl_present = wintypes.BOOL()
         p_sacl = ctypes.c_void_p()
@@ -904,7 +1117,7 @@ def _win32_set_low_mandatory_label(path: Path) -> None:
         if not advapi32.GetSecurityDescriptorSacl(
             p_sd, ctypes.byref(sacl_present), ctypes.byref(p_sacl), ctypes.byref(sacl_defaulted)
         ):
-            raise OSError(f"GetSecurityDescriptorSacl failed: winerror={kernel32.GetLastError()}")
+            raise OSError(f"GetSecurityDescriptorSacl failed: winerror={ctypes.get_last_error()}")
         err = advapi32.SetNamedSecurityInfoW(
             str(path), SE_FILE_OBJECT, LABEL_SECURITY_INFORMATION, None, None, None, p_sacl
         )
@@ -926,8 +1139,7 @@ def _run_win32_restricted_low_integrity(
     """Run a child under Low-Integrity (S-1-16-4096) CreateRestrictedToken + Hardened Job Object (SB1)."""
     import msvcrt
 
-    kernel32 = ctypes.windll.kernel32
-    advapi32 = ctypes.windll.advapi32
+    kernel32, advapi32, _ = _win32_dlls()
 
     _win32_set_low_mandatory_label(job_dir)
 
@@ -989,21 +1201,21 @@ def _run_win32_restricted_low_integrity(
         TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
         ctypes.byref(h_token),
     ):
-        raise OSError(f"OpenProcessToken failed: winerror={kernel32.GetLastError()}")
+        raise OSError(f"OpenProcessToken failed: winerror={ctypes.get_last_error()}")
 
     h_restricted = wintypes.HANDLE()
     try:
         if not advapi32.CreateRestrictedToken(
             h_token, DISABLE_MAX_PRIVILEGE, 0, None, 0, None, 0, None, ctypes.byref(h_restricted)
         ):
-            raise OSError(f"CreateRestrictedToken failed: winerror={kernel32.GetLastError()}")
+            raise OSError(f"CreateRestrictedToken failed: winerror={ctypes.get_last_error()}")
     finally:
         kernel32.CloseHandle(h_token)
 
     try:
         low_sid = ctypes.c_void_p()
         if not advapi32.ConvertStringSidToSidW("S-1-16-4096", ctypes.byref(low_sid)):
-            raise OSError(f"ConvertStringSidToSidW(S-1-16-4096) failed: winerror={kernel32.GetLastError()}")
+            raise OSError(f"ConvertStringSidToSidW(S-1-16-4096) failed: winerror={ctypes.get_last_error()}")
         try:
             tml = _TOKEN_MANDATORY_LABEL()
             tml.Label.Sid = low_sid
@@ -1011,7 +1223,7 @@ def _run_win32_restricted_low_integrity(
             if not advapi32.SetTokenInformation(
                 h_restricted, TokenIntegrityLevel, ctypes.byref(tml), ctypes.sizeof(tml)
             ):
-                raise OSError(f"SetTokenInformation(TokenIntegrityLevel) failed: winerror={kernel32.GetLastError()}")
+                raise OSError(f"SetTokenInformation(TokenIntegrityLevel) failed: winerror={ctypes.get_last_error()}")
         finally:
             kernel32.LocalFree(low_sid)
 
@@ -1072,7 +1284,7 @@ def _run_win32_restricted_low_integrity(
                 ctypes.byref(pi),
             )
             if not ok:
-                raise OSError(f"CreateProcessAsUserW(LowIntegrity) failed: winerror={kernel32.GetLastError()}")
+                raise OSError(f"CreateProcessAsUserW(LowIntegrity) failed: winerror={ctypes.get_last_error()}")
         finally:
             kernel32.CloseHandle(out_w)
             kernel32.CloseHandle(err_w)
