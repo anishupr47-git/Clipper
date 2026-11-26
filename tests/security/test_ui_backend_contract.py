@@ -276,6 +276,11 @@ def test_rights_attestation_ui_contract_fail_closed_and_audit_log(
 
     unapproved_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
+    expected_detail = (
+        "Source channel is not approved in sources.yaml — "
+        "check the Rights Attestation box or upload a local video file."
+    )
+
     # Omitted rights_attested -> fail-closed 403
     r_omitted = client.post(
         "/api/run",
@@ -284,6 +289,7 @@ def test_rights_attestation_ui_contract_fail_closed_and_audit_log(
         headers=headers,
     )
     assert r_omitted.status_code == 403, f"Expected 403 when omitted, got {r_omitted.status_code}: {r_omitted.text}"
+    assert r_omitted.json().get("detail") == expected_detail
 
     # Explicit rights_attested=false -> fail-closed 403
     r_false = client.post(
@@ -293,6 +299,7 @@ def test_rights_attestation_ui_contract_fail_closed_and_audit_log(
         headers=headers,
     )
     assert r_false.status_code == 403, f"Expected 403 when false, got {r_false.status_code}: {r_false.text}"
+    assert r_false.json().get("detail") == expected_detail
 
     # Explicit rights_attested=true -> 200 queued + audit_log entry
     r_true = client.post(

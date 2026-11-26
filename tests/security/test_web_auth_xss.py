@@ -474,10 +474,13 @@ class MockElement {
     this.checked = false;
     this.textContent = '';
     this.files = [];
+    this.hidden = false;
+    this.disabled = false;
+    this._classes = new Set();
     this.classList = {
-      add: () => {},
-      remove: () => {},
-      contains: () => false,
+      add: (...cls) => cls.forEach((c) => this._classes.add(c)),
+      remove: (...cls) => cls.forEach((c) => this._classes.delete(c)),
+      contains: (c) => this._classes.has(c),
     };
     Object.defineProperty(this, 'innerHTML', {
       get: () => '',
@@ -562,7 +565,10 @@ globalThis.FormData = class FormData {
     this._fields = new Map();
   }
   append(k, v) {
-    this._fields.set(k, String(v));
+    this._fields.set(k, typeof v === 'object' && v !== null ? v : String(v));
+  }
+  has(k) {
+    return this._fields.has(k);
   }
   get(k) {
     return this._fields.get(k);
@@ -654,6 +660,56 @@ await startBtn.listeners.click[0]();
 const runCallTrue = [...fetchCalls].reverse().find((c) => c.url === '/api/run');
 if (!runCallTrue || runCallTrue.init.body.get('rights_attested') !== 'true') {
   throw new Error('Expected rights_attested=true when checked, got: ' + (runCallTrue && runCallTrue.init.body.get('rights_attested')));
+}
+
+// Simulate drag-and-drop when fileInput.files stays empty ([]), stale URL is present, and rights_attested=false
+const fileInputEl = elementsById.get('file-input');
+Object.defineProperty(fileInputEl, 'files', {
+  get: () => [],
+  set: () => {
+    throw new TypeError('Cannot assign to read-only files property');
+  },
+  configurable: true,
+});
+const dropZoneEl = elementsById.get('upload-zone');
+if (!dropZoneEl.listeners.drop || dropZoneEl.listeners.drop.length === 0) {
+  throw new Error('Expected drop listener on #upload-zone');
+}
+elementsById.get('source-url').value = 'https://www.youtube.com/watch?v=staleUrl123';
+rightsEl.checked = false;
+const mockFile = { name: 'clip.mp4', size: 12999999 };
+dropZoneEl.listeners.drop[0]({
+  preventDefault: () => {},
+  dataTransfer: { files: [mockFile] },
+});
+
+const callsBeforeDropRun = fetchCalls.length;
+await startBtn.listeners.click[0]();
+const runCallDrop = fetchCalls.slice(callsBeforeDropRun).find((c) => c.url === '/api/run');
+if (!runCallDrop || !(runCallDrop.init.body instanceof globalThis.FormData)) {
+  throw new Error('Expected startPipeline after drop to POST FormData to /api/run');
+}
+const droppedFile = runCallDrop.init.body.get('file');
+if (!droppedFile || droppedFile.name !== 'clip.mp4') {
+  throw new Error('Expected FormData file to contain dropped mockFile, got: ' + JSON.stringify(droppedFile));
+}
+if (runCallDrop.init.body.get('source') || runCallDrop.init.body.get('url') || runCallDrop.init.body.get('source_url')) {
+  throw new Error('Expected stale URL to be omitted when file is uploaded');
+}
+
+// On 403 error response from /api/run, #btn-cancel must be hidden (hidden / .is-hidden, zero inline style=) and #btn-start re-enabled
+const btnCancelEl = elementsById.get('btn-cancel');
+const btnStartEl = elementsById.get('btn-start');
+const cancelHiddenCleanly = (btnCancelEl.hidden === true || btnCancelEl.classList.contains('is-hidden')) &&
+  (!btnCancelEl.style || !btnCancelEl.style.display);
+if (!cancelHiddenCleanly) {
+  throw new Error(
+    'Expected #btn-cancel to be hidden via hidden/.is-hidden with zero inline style=, got hidden=' +
+    btnCancelEl.hidden + ' classes=' + JSON.stringify([...btnCancelEl._classes]) + ' style=' + JSON.stringify(btnCancelEl.style)
+  );
+}
+if (btnStartEl.disabled !== false) {
+  throw new Error('Expected #btn-start to be re-enabled on 403 error');
 }
 
 console.log(JSON.stringify({

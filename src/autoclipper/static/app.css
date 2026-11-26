@@ -585,6 +585,12 @@
     cursor: pointer;
     display: none;
   }
+  #btn-cancel.is-visible {
+    display: inline-block;
+  }
+  .is-hidden, [hidden] {
+    display: none !important;
+  }
   #btn-clear {
     background: var(--surface-white);
     border: 1px solid var(--border-hairline);
