@@ -32,6 +32,8 @@ _SAFE_ENV_KEYS = frozenset(
         "SYSTEMROOT",
         "SYSTEMDRIVE",
         "PROGRAMDATA",
+        "PROGRAMFILES",
+        "DRIVERDATA",
         "COMSPEC",
         "WINDIR",
         "TEMP",
