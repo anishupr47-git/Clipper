@@ -21,6 +21,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,16 @@ logger = logging.getLogger(__name__)
 _PKCE_STATE_TTL_S = 300.0
 _PKCE_LOCK = threading.Lock()
 _PKCE_PENDING: dict[str, dict[str, Any]] = {}
+
+
+def iter_file_chunks(path: Path, chunk_size: int = 8 * 1024 * 1024) -> Iterator[bytes]:
+    """Yield file bytes in fixed-size chunks to avoid loading entire videos into RAM."""
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
 
 
 def cleanup_legacy_credentials_file(data_dir: Path | None = None) -> bool:
@@ -535,18 +546,16 @@ class YouTubePublisher:
 
             verify_outbound_target(upload_url, extra_allowed_hosts=PUBLISHING_API_HOSTS)
 
-            with open(file_path, "rb") as video_f:
-                video_data = video_f.read()
-
+            file_size = Path(file_path).stat().st_size
             upload_headers = {
                 "Content-Type": "video/mp4",
-                "Content-Length": str(len(video_data)),
+                "Content-Length": str(file_size),
             }
             up_status, _, up_body = http_client.request(
                 "PUT",
                 upload_url,
                 headers=upload_headers,
-                content=video_data,
+                content=iter_file_chunks(Path(file_path)),
                 timeout_s=60.0,
                 max_redirects=0,
                 extra_allowed_hosts=PUBLISHING_API_HOSTS,
@@ -676,9 +685,6 @@ class TikTokPublisher:
 
             verify_outbound_target(upload_url, extra_allowed_hosts=PUBLISHING_API_HOSTS)
 
-            with open(file_path, "rb") as video_f:
-                video_bytes = video_f.read()
-
             put_headers = {
                 "Content-Type": "video/mp4",
                 "Content-Range": f"bytes 0-{file_size - 1}/{file_size}",
@@ -687,7 +693,7 @@ class TikTokPublisher:
                 "PUT",
                 upload_url,
                 headers=put_headers,
-                content=video_bytes,
+                content=iter_file_chunks(Path(file_path)),
                 timeout_s=60.0,
                 max_redirects=0,
                 extra_allowed_hosts=PUBLISHING_API_HOSTS,
@@ -803,18 +809,17 @@ class InstagramReelsPublisher:
             # 2. Upload file bytes if resumable URI is returned
             if upload_uri:
                 verify_outbound_target(upload_uri, extra_allowed_hosts=PUBLISHING_API_HOSTS)
-                with open(file_path, "rb") as video_f:
-                    video_bytes = video_f.read()
+                ig_file_size = Path(file_path).stat().st_size
                 up_headers = {
                     "Authorization": f"Bearer {access_token}",
                     "offset": "0",
-                    "file_size": str(len(video_bytes)),
+                    "file_size": str(ig_file_size),
                 }
                 up_status, _, up_body = http_client.request(
                     "POST",
                     upload_uri,
                     headers=up_headers,
-                    content=video_bytes,
+                    content=iter_file_chunks(Path(file_path)),
                     timeout_s=60.0,
                     max_redirects=0,
                     extra_allowed_hosts=PUBLISHING_API_HOSTS,
@@ -954,25 +959,27 @@ class XPublisher:
 
             media_id = str(json.loads(init_body.decode("utf-8")).get("media_id_string"))
 
-            with open(file_path, "rb") as video_f:
-                video_bytes = video_f.read()
-
-            append_data = {
-                "command": "APPEND",
-                "media_id": media_id,
-                "segment_index": "0",
-            }
-            append_files = {"media": video_bytes}
-            app_status, _, app_body = http_client.request(
-                "POST",
-                upload_url,
-                headers=headers,
-                form_data=append_data,
-                files=append_files,
-                timeout_s=60.0,
-                max_redirects=0,
-                extra_allowed_hosts=PUBLISHING_API_HOSTS,
-            )
+            app_status = 200
+            app_body = b""
+            for seg_idx, chunk in enumerate(iter_file_chunks(Path(file_path))):
+                append_data = {
+                    "command": "APPEND",
+                    "media_id": media_id,
+                    "segment_index": str(seg_idx),
+                }
+                append_files = {"media": chunk}
+                app_status, _, app_body = http_client.request(
+                    "POST",
+                    upload_url,
+                    headers=headers,
+                    form_data=append_data,
+                    files=append_files,
+                    timeout_s=60.0,
+                    max_redirects=0,
+                    extra_allowed_hosts=PUBLISHING_API_HOSTS,
+                )
+                if app_status not in (200, 204):
+                    break
             if app_status not in (200, 204):
                 return PublishResult(
                     platform=Platform.X,

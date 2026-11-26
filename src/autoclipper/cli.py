@@ -838,10 +838,13 @@ def search_cmd(
         console.print(f"  \"{h.text}\"")
 
     if clip and 1 <= clip <= len(hits):
+        from autoclipper.security.paths import resolve_video_dir, safe_join
+
         selected_hit = hits[clip - 1]
         console.print(f"\n[bold green]Generating clip for result #{clip}...[/bold green]")
+        hit_dir = resolve_video_dir(work_base, selected_hit.video_id)
         clip_cmd(
-            source=str(work_base / selected_hit.video_id / "source.mp4"),
+            source=str(safe_join(hit_dir, "source.mp4")),
             start=selected_hit.clip_start_s,
             end=selected_hit.clip_end_s,
             title=f"Topic: {query[:30]}",

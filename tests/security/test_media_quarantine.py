@@ -386,6 +386,12 @@ def test_cta_image_disarm_strips_exif_and_text_chunks(client: TestClient, tmp_pa
         data={"source": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "rights_attested": "true"},
     )
     assert res.status_code == 200, res.text
+    import time as _time
+
+    for _ in range(40):
+        if captured_cta_paths:
+            break
+        _time.sleep(0.05)
     assert captured_cta_paths and captured_cta_paths[0] is not None
     disarmed_path = captured_cta_paths[0]
     assert disarmed_path.is_file()

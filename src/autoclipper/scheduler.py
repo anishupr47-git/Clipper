@@ -244,25 +244,46 @@ class SchedulerQueue:
             items = [it for it in items if target_plat in [p.lower() for p in it.platforms]]
         return items
 
+    @staticmethod
+    def _parse_utc(ts: str) -> datetime:
+        raw = ts.strip()
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
+        dt = datetime.fromisoformat(raw)
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+
     def get_due_items(self, current_time: datetime | None = None) -> list[ScheduledItem]:
         """Return all items whose scheduled_time has passed and are still PENDING."""
         now = current_time or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+        else:
+            now = now.astimezone(timezone.utc)
         now_iso = now.isoformat()
 
         with self._lock:
             with self._conn:
                 rows = self._conn.execute(
-                    "SELECT * FROM scheduled_posts WHERE status = ? AND scheduled_time <= ? ORDER BY scheduled_time ASC",
-                    (ScheduleStatus.PENDING.value, now_iso),
+                    "SELECT * FROM scheduled_posts WHERE status = ? ORDER BY scheduled_time ASC",
+                    (ScheduleStatus.PENDING.value,),
                 ).fetchall()
-                due = [_row_to_item(r) for r in rows]
-                for it in due:
-                    it.status = ScheduleStatus.DUE
-                    it.updated_at = now_iso
-                    self._conn.execute(
-                        "UPDATE scheduled_posts SET status = ?, updated_at = ? WHERE id = ?",
-                        (ScheduleStatus.DUE.value, now_iso, it.id),
-                    )
+                due: list[ScheduledItem] = []
+                for r in rows:
+                    try:
+                        sched_dt = self._parse_utc(str(r["scheduled_time"]))
+                    except ValueError:
+                        continue
+                    if sched_dt <= now:
+                        it = _row_to_item(r)
+                        it.status = ScheduleStatus.DUE
+                        it.updated_at = now_iso
+                        self._conn.execute(
+                            "UPDATE scheduled_posts SET status = ?, updated_at = ? WHERE id = ?",
+                            (ScheduleStatus.DUE.value, now_iso, it.id),
+                        )
+                        due.append(it)
         return due
 
     def mark_published(self, item_id: str) -> ScheduledItem | None:

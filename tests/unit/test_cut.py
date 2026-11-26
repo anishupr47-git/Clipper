@@ -49,9 +49,8 @@ def test_cut_forced_30fps_flag(tmp_path: Path):
         mock_run.return_value.returncode = 0
         cut_segment(source, tmp_path, cand, clip_idx=0, source_duration=100.0)
         cmd = mock_run.call_args[0][0]
-        assert "-vf" in cmd
-        vf_idx = cmd.index("-vf")
-        assert cmd[vf_idx + 1] == "fps=30"
+        assert "-c" in cmd
+        assert "copy" in cmd
 
 
 def test_cut_crf12_reencode(tmp_path: Path):
@@ -60,9 +59,15 @@ def test_cut_crf12_reencode(tmp_path: Path):
     cand = Candidate(start=10.0, end=20.0, text="test", reason="r", llm=0.8)
 
     with patch("autoclipper.cut.run") as mock_run:
-        mock_run.return_value.returncode = 0
+        mock_run.side_effect = [
+            type("R", (), {"returncode": 1, "stderr": "keyframe"})(),
+            type("R", (), {"returncode": 0, "stderr": ""})(),
+        ]
         cut_segment(source, tmp_path, cand, clip_idx=0, source_duration=100.0, crf=12)
-        cmd = mock_run.call_args[0][0]
+        assert mock_run.call_count == 2
+        cmd = mock_run.call_args_list[1][0][0]
+        assert "-vf" in cmd
+        assert "fps=30" in cmd
         assert "-crf" in cmd
         crf_idx = cmd.index("-crf")
         assert cmd[crf_idx + 1] == "12"

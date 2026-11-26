@@ -94,6 +94,7 @@ def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
     source_path = kwargs["source_path"]
     model_name = kwargs.get("model_name", "large-v3-turbo")
     language = kwargs.get("language", "en")
+    ranges = kwargs.get("ranges")
 
     req_device = kwargs.get("device", "auto")
     if req_device in ("cuda", "cpu"):
@@ -108,38 +109,70 @@ def _transcribe_worker(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
     else:
         compute_type = "float16" if device == "cuda" else "int8"
 
-    try:
-        model = WhisperModel(model_name, device=device, compute_type=compute_type)
-        segments, _ = model.transcribe(
-            str(source_path),
-            language=language,
-            word_timestamps=True,
-            vad_filter=True,
-        )
-        # Force generator evaluation inside try block
-        segments = list(segments)
-    except Exception as exc:
-        if device == "cuda":
-            logger.warning("CUDA transcription failed (%s), falling back to CPU int8", exc)
-            model = WhisperModel(model_name, device="cpu", compute_type="int8")
-            segments, _ = model.transcribe(
-                str(source_path),
+    def _run_model(target_media: str) -> list[Any]:
+        try:
+            model = WhisperModel(model_name, device=device, compute_type=compute_type)
+            segs, _ = model.transcribe(
+                target_media,
                 language=language,
                 word_timestamps=True,
                 vad_filter=True,
             )
-        else:
-            raise exc
+            return list(segs)
+        except Exception as exc:
+            if device == "cuda":
+                logger.warning("CUDA transcription failed (%s), falling back to CPU int8", exc)
+                model = WhisperModel(model_name, device="cpu", compute_type="int8")
+                segs, _ = model.transcribe(
+                    target_media,
+                    language=language,
+                    word_timestamps=True,
+                    vad_filter=True,
+                )
+                return list(segs)
+            raise
 
     extracted_words: list[dict[str, Any]] = []
-    for seg in segments:
-        if seg.words:
-            for w in seg.words:
-                extracted_words.append({
-                    "w": w.word.strip(),
-                    "s": float(w.start),
-                    "e": float(w.end),
-                })
+    if ranges:
+        import tempfile
+
+        from autoclipper.security.proc import run as safe_run
+
+        with tempfile.TemporaryDirectory(prefix="clipper_tr_") as tmpdir:
+            for idx, (r_start, r_end) in enumerate(ranges):
+                dur = max(0.1, float(r_end) - float(r_start))
+                wav_path = Path(tmpdir) / f"slice_{idx}.wav"
+                cmd = [
+                    "ffmpeg",
+                    "-y",
+                    "-ss", f"{float(r_start):.3f}",
+                    "-i", str(source_path),
+                    "-t", f"{dur:.3f}",
+                    "-vn",
+                    "-ac", "1",
+                    "-ar", "16000",
+                    str(wav_path),
+                ]
+                res = safe_run(cmd, timeout=300)
+                if res.returncode != 0 or not wav_path.is_file():
+                    continue
+                for seg in _run_model(str(wav_path)):
+                    if seg.words:
+                        for w in seg.words:
+                            extracted_words.append({
+                                "w": w.word.strip(),
+                                "s": float(w.start) + float(r_start),
+                                "e": float(w.end) + float(r_start),
+                            })
+    else:
+        for seg in _run_model(str(source_path)):
+            if seg.words:
+                for w in seg.words:
+                    extracted_words.append({
+                        "w": w.word.strip(),
+                        "s": float(w.start),
+                        "e": float(w.end),
+                    })
 
     return extracted_words
 
@@ -184,11 +217,8 @@ def transcribe(
 
     raw_words = run_isolated(_transcribe_worker, worker_args)
 
-    offset_s = 0.0
-    if merged_ranges and len(merged_ranges) == 1:
-        offset_s = merged_ranges[0][0]
-
-    words = clean_words(raw_words, offset_s=offset_s)
+    # Offsets are already mapped back to source timeline inside _transcribe_worker
+    words = clean_words(raw_words, offset_s=0.0)
 
     # Cache output
     set_cache(

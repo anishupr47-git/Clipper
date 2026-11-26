@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from autoclipper.scout.api import scout_limiter
+from autoclipper import rate_limit
 from autoclipper.webapp import SESSION_TOKEN, app
 
 client = TestClient(app, base_url="http://127.0.0.1:8000")
@@ -100,10 +100,10 @@ def test_outreach_template_endpoint():
 
 
 def test_scout_rate_limiting():
-    with patch.object(scout_limiter, "check", return_value=False):
+    with patch.object(rate_limit, "check_tier_limit", return_value=(False, 5)):
         res = client.get(
             "/api/scout/trends",
             headers={"x-session-token": SESSION_TOKEN},
         )
         assert res.status_code == 429
-        assert "Rate limit exceeded" in res.json()["detail"]
+        assert "Rate limit exceeded" in res.json()["error"]

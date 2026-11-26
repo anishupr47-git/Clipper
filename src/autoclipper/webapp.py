@@ -45,6 +45,7 @@ from autoclipper import housekeeping
 from autoclipper.config import Config, load_config
 from autoclipper.job_queue import JobQueue, compute_stage_input_hash
 from autoclipper.presets import Preset
+from autoclipper.rate_limit import RateLimitMiddleware
 from autoclipper.scout.api import scout_router
 from autoclipper.search.api import router as ask_router
 from autoclipper.security import SecretScrubFilter, resolve_video_dir, safe_join, verify_token_constant_time
@@ -69,14 +70,57 @@ def _get_config() -> Config:
 # App bootstrap & Security Hardening (Fix Gear Spec v2 §4.6, Phase 4 OP1/DB2)
 # ---------------------------------------------------------------------------
 async def _run_scheduler_loop(interval_s: float = 30.0) -> None:
-    """Background maintenance loop executing daily PV2 retention sweeps."""
+    """Background maintenance loop executing scheduled post dispatches and daily PV2 retention sweeps."""
     from autoclipper import db as db_mod
+    from autoclipper.scheduler import SchedulerQueue
 
     last_sweep = time.monotonic()
     sweep_interval_s = 86400.0
+
+    def _dispatch_due_posts() -> None:
+        sq = SchedulerQueue()
+        try:
+            due_items = sq.get_due_items()
+            if not due_items:
+                return
+            from autoclipper.api_publishers import publish_clip
+            from autoclipper.models import Meta
+
+            for it in due_items:
+                meta = Meta(
+                    hook=it.title or "Clip",
+                    title=it.title or f"Clip {it.clip_idx}",
+                    pinned_comment="",
+                    hashtags=list(it.hashtags or []),
+                    caption=it.caption or it.title or "",
+                )
+                failed_msgs: list[str] = []
+                for plat in it.platforms:
+                    res = publish_clip(
+                        plat,
+                        Path(it.clip_path),
+                        meta,
+                        account_id=it.account_id,
+                    )
+                    if not res.ok:
+                        failed_msgs.append(f"{plat}: {res.error or 'publish failed'}")
+                if failed_msgs:
+                    sq.mark_failed(it.id, "; ".join(failed_msgs))
+                else:
+                    sq.mark_published(it.id)
+        finally:
+            try:
+                sq._conn.close()
+            except Exception:
+                pass
+
     try:
         while True:
             await asyncio.sleep(interval_s)
+            try:
+                await asyncio.to_thread(_dispatch_due_posts)
+            except Exception as exc:
+                logger.warning("Scheduled post dispatch failed: %s", exc)
             if time.monotonic() - last_sweep >= sweep_interval_s:
                 try:
                     cfg = _get_config()
@@ -132,10 +176,17 @@ async def _app_lifespan(_app: FastAPI):
 
     _, launch_otp_path = write_launch_otp_file()
 
+    try:
+        _QUEUE.requeue_interrupted_jobs()
+        _ensure_queue_worker()
+    except Exception as exc:
+        logger.warning("Failed to start bounded job queue worker: %s", exc)
+
     sched_task = asyncio.create_task(_run_scheduler_loop(interval_s=30.0))
     try:
         yield
     finally:
+        _QUEUE.stop_worker()
         launch_otp_path.unlink(missing_ok=True)
         sched_task.cancel()
         try:
@@ -311,7 +362,12 @@ class SecurityHardeningMiddleware:
         self.app = asgi_app
 
     @staticmethod
-    async def _send_json_error(send: Any, status_code: int, message: str) -> None:
+    async def _send_json_error(
+        send: Any,
+        status_code: int,
+        message: str,
+        extra_headers: list[tuple[bytes, bytes]] | None = None,
+    ) -> None:
         body = json.dumps({"error": message}).encode("utf-8")
         headers = [
             (b"content-type", b"application/json"),
@@ -321,10 +377,14 @@ class SecurityHardeningMiddleware:
             (b"x-frame-options", b"DENY"),
             (b"referrer-policy", b"no-referrer"),
         ]
+        if extra_headers:
+            headers.extend(extra_headers)
         await send({"type": "http.response.start", "status": status_code, "headers": headers})
         await send({"type": "http.response.body", "body": body})
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        from autoclipper import rate_limit
+
         scope_type = scope.get("type")
         if scope_type not in ("http", "websocket"):
             await self.app(scope, receive, send)
@@ -332,9 +392,22 @@ class SecurityHardeningMiddleware:
 
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         is_ws = scope_type == "websocket"
+        bucket_key = rate_limit.derive_client_bucket(headers, scope)
+
+        if not is_ws:
+            blocked_for = rate_limit.is_auth_blocked(bucket_key)
+            if blocked_for > 0:
+                await self._send_json_error(
+                    send,
+                    429,
+                    f"Too many authentication failures. Retry in {blocked_for}s.",
+                    extra_headers=[(b"retry-after", str(blocked_for).encode("ascii"))],
+                )
+                return
 
         reason = _validate_host_origin_sfs(scope, headers, is_ws=is_ws)
         if reason is not None:
+            rate_limit.record_auth_failure(bucket_key)
             if is_ws:
                 await send({"type": "websocket.close", "code": 1008})
                 return
@@ -361,6 +434,7 @@ class SecurityHardeningMiddleware:
         if is_ws or (path.startswith("/api/") and not is_public):
             expected_csrf = _get_session_csrf(session_id)
             if expected_csrf is None:
+                rate_limit.record_auth_failure(bucket_key)
                 if is_ws:
                     await send({"type": "websocket.close", "code": 1008})
                     return
@@ -372,6 +446,7 @@ class SecurityHardeningMiddleware:
             if not is_ws and method in ("POST", "PUT", "DELETE", "PATCH"):
                 provided_csrf = headers.get(b"x-csrf-token", b"").decode("latin-1").strip()
                 if not verify_token_constant_time(provided_csrf, expected_csrf):
+                    rate_limit.record_auth_failure(bucket_key)
                     await self._send_json_error(send, 403, "Invalid or missing CSRF token")
                     return
 
@@ -454,6 +529,7 @@ class SecurityHardeningMiddleware:
         await self.app(scope, replay_receive, _send_with_security_headers)
 
 
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(SecurityHardeningMiddleware)
 
 
@@ -479,7 +555,7 @@ class SessionBootstrapRequest(_StrictModel):
 
 
 @app.post("/api/session/bootstrap")
-async def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) -> JSONResponse:
+def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) -> JSONResponse:
     """Exchange a one-time OTP for an HttpOnly SameSite=Strict session cookie and CSRF token."""
     if not _consume_otp(req.otp):
         return JSONResponse(status_code=403, content={"error": "Invalid or expired bootstrap OTP"})
@@ -502,7 +578,7 @@ async def api_session_bootstrap(req: SessionBootstrapRequest, request: Request) 
 
 
 @app.get("/api/session/csrf")
-async def api_session_csrf(request: Request) -> JSONResponse:
+def api_session_csrf(request: Request) -> JSONResponse:
     """Restore in-memory CSRF token for an already-authenticated session cookie after page reload (C1)."""
     session_id = request.cookies.get(_SESSION_COOKIE_NAME)
     csrf = _get_session_csrf(session_id)
@@ -529,6 +605,70 @@ app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 _JOBS: dict[str, dict[str, Any]] = {}
 _JOBS_LOCK = threading.Lock()
 _QUEUE = JobQueue()
+
+
+def _dispatch_queued_job(job_id: str, job: dict[str, Any]) -> None:
+    """Worker callback executing a queued pipeline job with persisted job_flags."""
+    source = str(job.get("source") or "")
+    cfg_raw = job.get("config_json") or "{}"
+    try:
+        cfg_data = json.loads(cfg_raw) if isinstance(cfg_raw, str) else dict(cfg_raw)
+    except Exception:
+        cfg_data = {}
+    flags = cfg_data.get("job_flags") if isinstance(cfg_data, dict) else None
+    if not isinstance(flags, dict):
+        flags = {}
+
+    local_raw = flags.get("local_path")
+    local_path = Path(local_raw) if local_raw and Path(local_raw).is_file() else (
+        Path(source) if source and Path(source).is_file() else None
+    )
+    cta_img_raw = flags.get("cta_image_path")
+    cta_vid_raw = flags.get("cta_video_path")
+
+    with _JOBS_LOCK:
+        if job_id not in _JOBS:
+            _JOBS[job_id] = {
+                "state": "running",
+                "video_id": str(job.get("video_id") or ""),
+                "log": ["[Worker] Starting queued pipeline job..."],
+                "clips": [],
+                "error": None,
+            }
+            if cta_img_raw:
+                _JOBS[job_id]["cta_image_path"] = str(cta_img_raw)
+            if cta_vid_raw:
+                _JOBS[job_id]["cta_video_path"] = str(cta_vid_raw)
+
+    _run_pipeline(
+        job_id,
+        source,
+        str(flags.get("channel_id", "")),
+        int(flags.get("top_n", 3)),
+        str(flags.get("note", "")),
+        local_path,
+        float(flags.get("min_dur", 25.0)),
+        float(flags.get("max_dur", 40.0)),
+        str(flags.get("caption_style", "karaoke")),
+        str(flags.get("banner_style", "enabled")),
+        str(flags.get("framing_pref", "auto")),
+        str(flags.get("custom_banner_text", "")),
+        str(flags.get("banner_visibility", "hook")),
+        str(flags.get("cta_text", "")),
+        str(flags.get("cta_visibility", "end")),
+        Path(cta_img_raw) if cta_img_raw else None,
+        Path(cta_vid_raw) if cta_vid_raw else None,
+        str(flags.get("cta_video_mode", "stacked_below")),
+        str(flags.get("cta_audio_mode", "mute")),
+        str(flags.get("aspect_ratio", "9:16")),
+        bool(flags.get("rights_attested", False)),
+    )
+
+
+def _ensure_queue_worker() -> None:
+    """Ensure the bounded SQLite worker pool is running."""
+    if not _QUEUE._running:
+        _QUEUE.start_worker(_dispatch_queued_job)
 
 
 def _new_job(
@@ -1039,7 +1179,7 @@ def _run_pipeline(
 
 @app.get("/health")
 @app.get("/api/health")
-async def health_check() -> JSONResponse:
+def health_check() -> JSONResponse:
     """Lightweight health probe endpoint for launchers and readiness monitors."""
     return JSONResponse({"status": "ok", "app": "autoclipper"})
 
@@ -1190,9 +1330,37 @@ async def api_run(
                 raw_cta.unlink(missing_ok=True)
         break
 
+    if _QUEUE.is_saturated():
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Heavy job queue is saturated; please retry shortly."},
+            headers={"Retry-After": "10"},
+        )
+
     # Derive a preliminary video_id for job tracking (real id set during ingest)
     preliminary_id = Path(effective_source).stem if local_path else effective_source[-11:]
-    job_id = _new_job(preliminary_id, source=effective_source)
+    job_flags = {
+        "channel_id": channel_id,
+        "top_n": top_n,
+        "note": note,
+        "local_path": str(local_path) if local_path else None,
+        "min_dur": min_dur,
+        "max_dur": max_dur,
+        "caption_style": caption_style,
+        "banner_style": banner_style,
+        "framing_pref": framing_pref,
+        "custom_banner_text": custom_banner_text,
+        "banner_visibility": banner_visibility,
+        "cta_text": cta_text,
+        "cta_visibility": cta_visibility,
+        "cta_image_path": str(cta_image_path) if cta_image_path else None,
+        "cta_video_path": str(cta_video_path) if cta_video_path else None,
+        "cta_video_mode": cta_video_mode,
+        "cta_audio_mode": cta_audio_mode,
+        "aspect_ratio": aspect_ratio,
+        "rights_attested": rights_attested,
+    }
+    job_id = _new_job(preliminary_id, source=effective_source, config={"job_flags": job_flags})
     with _JOBS_LOCK:
         if job_id in _JOBS:
             if cta_image_path is not None:
@@ -1204,37 +1372,9 @@ async def api_run(
     if cta_video_path is not None:
         _QUEUE.record_artifact(job_id, "upload", "cta_video", cta_video_path)
 
-    # Run pipeline in a thread (not async — it uses blocking subprocess calls)
-    t = threading.Thread(
-        target=_run_pipeline,
-        args=(
-            job_id,
-            effective_source,
-            channel_id,
-            top_n,
-            note,
-            local_path,
-            min_dur,
-            max_dur,
-            caption_style,
-            banner_style,
-            framing_pref,
-            custom_banner_text,
-            banner_visibility,
-            cta_text,
-            cta_visibility,
-            cta_image_path,
-            cta_video_path,
-            cta_video_mode,
-            cta_audio_mode,
-            aspect_ratio,
-            rights_attested,
-        ),
-        daemon=True,
-    )
-    t.start()
+    _ensure_queue_worker()
 
-    return JSONResponse({"job_id": job_id, "status": "running"})
+    return JSONResponse({"job_id": job_id, "status": "queued"})
 
 
 def _resolve_cta_asset(job_id: str, job_key: str, artifact_type: str, legacy_prefix: str, not_found_msg: str) -> Path:
@@ -1264,21 +1404,21 @@ def _resolve_cta_asset(job_id: str, job_key: str, artifact_type: str, legacy_pre
 
 
 @app.get("/api/cta-image/{job_id}")
-async def api_cta_image(job_id: str) -> FileResponse:
+def api_cta_image(job_id: str) -> FileResponse:
     """Serve uploaded CTA brand/logo image for preview beneath the video card."""
     cand = _resolve_cta_asset(job_id, "cta_image_path", "cta_image", "cta", "CTA image not found")
     return FileResponse(str(cand))
 
 
 @app.get("/api/cta-video/{job_id}")
-async def api_cta_video(job_id: str) -> FileResponse:
+def api_cta_video(job_id: str) -> FileResponse:
     """Serve uploaded CTA outro MP4 video for preview beneath the video card."""
     cand = _resolve_cta_asset(job_id, "cta_video_path", "cta_video", "cta_video", "CTA video not found")
     return FileResponse(str(cand), media_type="video/mp4")
 
 
 @app.get("/api/status/{job_id}")
-async def api_status(job_id: str) -> JSONResponse:
+def api_status(job_id: str) -> JSONResponse:
     """Poll job state, log lines, and clip metadata when done."""
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
@@ -1299,26 +1439,31 @@ async def api_status(job_id: str) -> JSONResponse:
 
 
 @app.get("/api/jobs")
-async def api_jobs(limit: int = 50, status: str | None = None) -> JSONResponse:
+def api_jobs(limit: int = 50, status: str | None = None) -> JSONResponse:
     """List recent jobs from SQLite queue with status, timestamps, and stages."""
     jobs = _QUEUE.list_jobs(limit=limit, status=status)
     return JSONResponse({"jobs": jobs})
 
 
 @app.post("/api/job/{job_id}/resume")
-async def api_job_resume(job_id: str) -> JSONResponse:
+def api_job_resume(job_id: str) -> JSONResponse:
     """Resume an interrupted or failed job from its last uncompleted stage."""
     db_job = _QUEUE.get_job(job_id)
     if not db_job:
         raise HTTPException(404, f"Job {job_id} not found")
     if db_job.get("status") not in ("interrupted", "error"):
         raise HTTPException(400, f"Job {job_id} is in status '{db_job.get('status')}', cannot resume")
+    if _QUEUE.is_saturated():
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Heavy job queue is saturated; please retry shortly."},
+            headers={"Retry-After": "10"},
+        )
 
     success = _QUEUE.resume_job(job_id)
     if not success:
         raise HTTPException(500, f"Failed to reset job {job_id} to pending")
 
-    source = db_job.get("source", "")
     with _JOBS_LOCK:
         _JOBS[job_id] = {
             "state": "running",
@@ -1328,24 +1473,12 @@ async def api_job_resume(job_id: str) -> JSONResponse:
             "error": None,
         }
 
-    t = threading.Thread(
-        target=_run_pipeline,
-        args=(
-            job_id,
-            source,
-            "",
-            3,
-            "",
-            Path(source) if Path(source).is_file() else None,
-        ),
-        daemon=True,
-    )
-    t.start()
+    _ensure_queue_worker()
     return JSONResponse({"status": "resumed", "job_id": job_id})
 
 
 @app.get("/api/clip/{video_id}/{idx}")
-async def api_clip(video_id: str, idx: int) -> FileResponse:
+def api_clip(video_id: str, idx: int) -> FileResponse:
     """Stream the rendered clip MP4."""
     if idx < 0:
         raise HTTPException(400, "Invalid clip index")
@@ -1357,7 +1490,7 @@ async def api_clip(video_id: str, idx: int) -> FileResponse:
 
 
 @app.get("/api/thumb/{video_id}/{idx}")
-async def api_thumb(video_id: str, idx: int) -> FileResponse:
+def api_thumb(video_id: str, idx: int) -> FileResponse:
     """Return individual clip cover thumbnail JPEG, contact-sheet JPEG, or 404."""
     if idx < 0:
         raise HTTPException(400, "Invalid clip index")
@@ -1385,7 +1518,7 @@ async def api_meta(video_id: str) -> JSONResponse:
 
 
 @app.get("/api/search")
-async def api_search(q: str, video_id: str | None = None, top: int = 5) -> JSONResponse:
+def api_search(q: str, video_id: str | None = None, top: int = 5) -> JSONResponse:
     """Search transcripts by keyword or topic across processed videos."""
     from autoclipper.search import TranscriptSearchEngine
 
@@ -1415,7 +1548,7 @@ class TrimRequest(_StrictModel):
 
 
 @app.get("/api/clip/{video_id}/{idx}/waveform")
-async def api_clip_waveform(video_id: str, idx: int) -> JSONResponse:
+def api_clip_waveform(video_id: str, idx: int) -> JSONResponse:
     """Return normalized audio waveform peaks for the clip."""
     from autoclipper.editor import compute_waveform_peaks
 
@@ -1438,7 +1571,7 @@ async def api_clip_waveform(video_id: str, idx: int) -> JSONResponse:
 
 
 @app.post("/api/clip/{video_id}/{idx}/trim")
-async def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONResponse:
+def api_clip_trim(video_id: str, idx: int, req: TrimRequest) -> JSONResponse:
     """Surgically trim and re-render clip without re-running upstream stages."""
     from autoclipper.editor import trim_and_rerender_clip
 
@@ -1476,7 +1609,7 @@ class CaptionEditRequest(_StrictModel):
 
 
 @app.get("/api/clip/{video_id}/{idx}/captions")
-async def api_clip_captions(video_id: str, idx: int) -> JSONResponse:
+def api_clip_captions(video_id: str, idx: int) -> JSONResponse:
     """Return word-level tokens for caption editor and indicates if user edits exist."""
     from autoclipper.editor import get_clip_words
 
@@ -1503,7 +1636,7 @@ async def api_clip_captions(video_id: str, idx: int) -> JSONResponse:
 
 
 @app.post("/api/clip/{video_id}/{idx}/captions")
-async def api_clip_save_captions(video_id: str, idx: int, req: CaptionEditRequest) -> JSONResponse:
+def api_clip_save_captions(video_id: str, idx: int, req: CaptionEditRequest) -> JSONResponse:
     """Save caption edits and re-render clip with edited subtitle text."""
     from autoclipper.editor import save_caption_edits, trim_and_rerender_clip
     from autoclipper.models import Word
@@ -1537,7 +1670,7 @@ async def api_clip_save_captions(video_id: str, idx: int, req: CaptionEditReques
 
 
 @app.post("/api/clip/{video_id}/{idx}/captions/reset")
-async def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
+def api_clip_reset_captions(video_id: str, idx: int) -> JSONResponse:
     """Reset caption edits back to original transcript and re-render clip."""
     from autoclipper.editor import reset_caption_edits, trim_and_rerender_clip
 
@@ -1704,7 +1837,7 @@ def _execute_reframe(video_id: str, idx: int, req: ReframeRequest) -> dict[str, 
 
 
 @app.get("/api/clip/{video_id}/{idx}/reframe")
-async def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
+def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
     """Retrieve current crop center reframe override for clip if active."""
     from autoclipper.editor import get_reframe_override
 
@@ -1725,7 +1858,7 @@ async def api_clip_get_reframe(video_id: str, idx: int) -> JSONResponse:
 
 
 @app.post("/api/clip/{video_id}/{idx}/reframe")
-async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSONResponse:
+def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSONResponse:
     """Reframe clip crop center, zoom, and streamer layout and re-render only that clip."""
     try:
         res = _execute_reframe(video_id=video_id, idx=idx, req=req)
@@ -1736,7 +1869,7 @@ async def api_clip_reframe(video_id: str, idx: int, req: ReframeRequest) -> JSON
 
 
 @app.post("/api/reframe")
-async def api_reframe(req: ReframeRequest) -> JSONResponse:
+def api_reframe(req: ReframeRequest) -> JSONResponse:
     """Catalog v3 §5: Reframe clip via general POST /api/reframe endpoint."""
     video_id = req.video_id
     if not video_id:
@@ -1750,7 +1883,7 @@ async def api_reframe(req: ReframeRequest) -> JSONResponse:
 
 
 @app.post("/api/clip/{video_id}/{idx}/reframe/reset")
-async def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
+def api_clip_reframe_reset(video_id: str, idx: int) -> JSONResponse:
     """Reset crop center reframe override back to automated face tracking."""
     from autoclipper.editor import reset_reframe_override, trim_and_rerender_clip
 
@@ -2007,7 +2140,7 @@ def _execute_panel_framing(video_id: str, idx: int, req: FramingRequest) -> dict
 
 @app.get("/api/clips/{video_id}/{idx}/framing")
 @app.get("/api/clip/{video_id}/{idx}/framing")
-async def api_get_clip_framing(video_id: str, idx: int) -> JSONResponse:
+def api_get_clip_framing(video_id: str, idx: int) -> JSONResponse:
     """Retrieve current panel model framing specification for a clip."""
     cfg = _get_config()
     out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
@@ -2038,7 +2171,7 @@ async def api_get_clip_framing(video_id: str, idx: int) -> JSONResponse:
 
 @app.post("/api/clips/{video_id}/{idx}/framing")
 @app.post("/api/clip/{video_id}/{idx}/framing")
-async def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) -> JSONResponse:
+def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) -> JSONResponse:
     """Store unified panel model framing specification (manual crop / multi-panel) and optionally re-render."""
     try:
         res = _execute_panel_framing(video_id=video_id, idx=idx, req=req)
@@ -2052,7 +2185,7 @@ async def api_post_clip_framing(video_id: str, idx: int, req: FramingRequest) ->
 
 @app.post("/api/clips/{video_id}/{idx}/rerender")
 @app.post("/api/clip/{video_id}/{idx}/rerender")
-async def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
+def api_post_clip_rerender(video_id: str, idx: int) -> JSONResponse:
     """Trigger re-render of clip using its stored panel framing specification."""
     cfg = _get_config()
     out_dir = resolve_video_dir(cfg.resolved_output_dir, video_id)
@@ -2100,7 +2233,7 @@ class OverlayPreviewRequest(_StrictModel):
 
 
 @app.post("/api/overlays/preview")
-async def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
+def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
     """Generate exact server-rendered PNG preview for client-side WYSIWYG editing."""
     import base64
 
@@ -2143,7 +2276,7 @@ async def api_overlay_preview(req: OverlayPreviewRequest) -> JSONResponse:
 
 
 @app.get("/api/caption-styles")
-async def api_caption_styles() -> JSONResponse:
+def api_caption_styles() -> JSONResponse:
     """Return available built-in and custom caption style templates."""
     from autoclipper.caption_styles import list_caption_styles
 
@@ -2152,7 +2285,7 @@ async def api_caption_styles() -> JSONResponse:
 
 
 @app.get("/api/presets")
-async def api_presets() -> JSONResponse:
+def api_presets() -> JSONResponse:
     """Return all available brand kit presets."""
     from autoclipper.presets import load_presets
 
@@ -2161,7 +2294,7 @@ async def api_presets() -> JSONResponse:
 
 
 @app.get("/api/preset/{name}")
-async def api_preset_get(name: str) -> JSONResponse:
+def api_preset_get(name: str) -> JSONResponse:
     """Return a single brand kit preset by name."""
     from autoclipper.presets import get_preset
 
@@ -2174,7 +2307,7 @@ class PresetImportRequest(_StrictModel):
 
 
 @app.post("/api/preset/import")
-async def api_preset_import(req: PresetImportRequest) -> JSONResponse:
+def api_preset_import(req: PresetImportRequest) -> JSONResponse:
     """Import and persist a shared brand kit preset."""
     from autoclipper.presets import _resolve_presets_dir, export_preset
 
@@ -2195,7 +2328,7 @@ async def api_preset_import(req: PresetImportRequest) -> JSONResponse:
 
 
 @app.post("/api/clip/{video_id}/{idx}/style")
-async def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> JSONResponse:
+def api_clip_style(video_id: str, idx: int, req: CaptionStyleRequest) -> JSONResponse:
     """Switch caption style and re-render captions only without re-cutting video."""
     from autoclipper.editor import rerender_clip_captions
 
@@ -2229,7 +2362,7 @@ class ManualClipRequest(_StrictModel):
 
 
 @app.get("/api/clip/{video_id}/{idx}/subtitles")
-async def api_clip_subtitles(video_id: str, idx: int, format: str = "srt") -> FileResponse:
+def api_clip_subtitles(video_id: str, idx: int, format: str = "srt") -> FileResponse:
     """Download subtitle track in .srt, .vtt, or .ass format."""
     from autoclipper.editor import get_clip_words
     from autoclipper.subtitles import export_srt, export_vtt
@@ -2273,7 +2406,7 @@ async def api_clip_subtitles(video_id: str, idx: int, format: str = "srt") -> Fi
 
 
 @app.post("/api/manual-clip")
-async def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
+def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
     """Execute surgical manual clipping via web API."""
     from autoclipper.captions import generate_ass
     from autoclipper.cut import cut_segment
@@ -2367,7 +2500,7 @@ async def api_manual_clip(req: ManualClipRequest) -> JSONResponse:
 
 
 @app.post("/api/cancel/{job_id}")
-async def api_cancel(job_id: str) -> JSONResponse:
+def api_cancel(job_id: str) -> JSONResponse:
     """Cancel a running pipeline job."""
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
@@ -2379,7 +2512,7 @@ async def api_cancel(job_id: str) -> JSONResponse:
 
 
 @app.post("/api/mark-posted/{video_id}")
-async def api_mark_posted(video_id: str) -> JSONResponse:
+def api_mark_posted(video_id: str) -> JSONResponse:
     """Start the 48-hour cleanup grace buffer."""
     cfg = _get_config()
     resolve_video_dir(cfg.resolved_output_dir, video_id)
@@ -2388,7 +2521,7 @@ async def api_mark_posted(video_id: str) -> JSONResponse:
 
 
 @app.post("/api/clear")
-async def api_clear() -> JSONResponse:
+def api_clear() -> JSONResponse:
     """Free GPU VRAM (PyTorch + Ollama) and purge temporary work and upload files."""
     global _cached_cfg
     _cached_cfg = None
@@ -2449,7 +2582,7 @@ async def api_clear() -> JSONResponse:
 
 
 @app.get("/api/setup/review")
-async def api_setup_review(mode: str = "balanced") -> JSONResponse:
+def api_setup_review(mode: str = "balanced") -> JSONResponse:
     """Return machine profile, review readiness, tier recommendations, and setup plan."""
     from autoclipper.hardware import profiler, recommend, review
     from autoclipper.setup import plan as setup_plan
@@ -2471,7 +2604,7 @@ async def api_setup_review(mode: str = "balanced") -> JSONResponse:
 
 
 @app.post("/api/setup/run")
-async def api_setup_run(
+def api_setup_run(
     dry_run: bool = False,
     mode: str = "balanced",
     offline: bool = False,
@@ -2498,7 +2631,7 @@ async def api_setup_run(
 
 
 @app.post("/api/setup/verify")
-async def api_setup_verify(mode: str = "balanced", offline: bool = False) -> JSONResponse:
+def api_setup_verify(mode: str = "balanced", offline: bool = False) -> JSONResponse:
     """Run rapid smoke verification and update calibration benchmarks."""
     from autoclipper.hardware import profiler, recommend, review
     from autoclipper.setup import verify as setup_verify
@@ -2517,7 +2650,7 @@ async def api_setup_verify(mode: str = "balanced", offline: bool = False) -> JSO
 
 
 @app.get("/api/setup/diag")
-async def api_setup_diag() -> JSONResponse:
+def api_setup_diag() -> JSONResponse:
     """Return sanitized system diagnostic report."""
     import re
     import time
@@ -2555,7 +2688,7 @@ class BatchEnqueueRequest(_StrictModel):
 
 
 @app.post("/api/commands/parse")
-async def api_commands_parse(req: CommandParseRequest) -> JSONResponse:
+def api_commands_parse(req: CommandParseRequest) -> JSONResponse:
     """Parse natural language video editing instruction into validated action list."""
     from autoclipper.commands import parse_command
     from autoclipper.llm import OllamaLLM
@@ -2586,7 +2719,7 @@ async def api_commands_parse(req: CommandParseRequest) -> JSONResponse:
 
 
 @app.post("/api/batch")
-async def api_batch_enqueue(req: BatchEnqueueRequest) -> JSONResponse:
+def api_batch_enqueue(req: BatchEnqueueRequest) -> JSONResponse:
     """Enqueue a playlist, directory of videos, or batch list of URLs into SQLite queue."""
     from autoclipper.batch import enqueue_batch, expand_batch_input
 
@@ -2606,7 +2739,15 @@ async def api_batch_enqueue(req: BatchEnqueueRequest) -> JSONResponse:
     if not items:
         raise HTTPException(400, f"No valid video sources found in target: {target}")
 
+    if _QUEUE.is_saturated():
+        return JSONResponse(
+            status_code=503,
+            content={"error": "Heavy job queue is saturated; please retry shortly."},
+            headers={"Retry-After": "10"},
+        )
+
     job_ids = enqueue_batch(items, cfg=cfg, preset_name=preset, queue=_QUEUE)
+    _ensure_queue_worker()
     return JSONResponse({
         "status": "enqueued",
         "job_ids": job_ids,
@@ -2781,7 +2922,7 @@ class AdminPanicRequest(_StrictModel):
 
 
 @app.get("/api/publish/credentials")
-async def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
+def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
     """Return per-account status of configured API credentials without leaking tokens (S1, A4)."""
     from autoclipper.publisher import Platform
     from autoclipper.security.secrets_store import secrets_store
@@ -2816,7 +2957,7 @@ async def api_publish_credentials_status(account_id: str = "") -> JSONResponse:
 
 
 @app.post("/api/publish/credentials")
-async def api_publish_credentials_set(req: PublishCredentialsSetRequest) -> JSONResponse:
+def api_publish_credentials_set(req: PublishCredentialsSetRequest) -> JSONResponse:
     """Store per-account API credentials exclusively in SecretsStore (S1, A1, A4)."""
     from autoclipper.api_publishers import resolve_platform_identity
     from autoclipper.publisher import get_platform_enum
@@ -2848,7 +2989,7 @@ async def api_publish_credentials_set(req: PublishCredentialsSetRequest) -> JSON
 
 
 @app.post("/api/publish/credentials/test")
-async def api_publish_credentials_test(req: PublishCredentialsTestRequest) -> JSONResponse:
+def api_publish_credentials_test(req: PublishCredentialsTestRequest) -> JSONResponse:
     """Verify configured credentials for an explicit (platform, account_id)."""
     from autoclipper.publisher import get_platform_enum
     from autoclipper.security.secrets_store import secrets_store
@@ -2867,7 +3008,7 @@ async def api_publish_credentials_test(req: PublishCredentialsTestRequest) -> JS
 
 
 @app.post("/api/accounts/disconnect")
-async def api_accounts_disconnect(req: AccountDisconnectRequest) -> JSONResponse:
+def api_accounts_disconnect(req: AccountDisconnectRequest) -> JSONResponse:
     """Cancel scheduled posts for account_id, revoke OAuth tokens, and delete secrets (A5)."""
     from autoclipper.api_publishers import revoke_and_delete_account_tokens
     from autoclipper.publisher import get_platform_enum
@@ -2890,7 +3031,7 @@ async def api_accounts_disconnect(req: AccountDisconnectRequest) -> JSONResponse
 
 
 @app.post("/api/oauth/pkce/start")
-async def api_oauth_pkce_start(req: OAuthPkceStartRequest) -> JSONResponse:
+def api_oauth_pkce_start(req: OAuthPkceStartRequest) -> JSONResponse:
     """Initiate OAuth 2.0 Authorization Code + PKCE session (S3)."""
     from autoclipper.api_publishers import create_pkce_session
     from autoclipper.publisher import get_platform_enum
@@ -2919,7 +3060,7 @@ async def api_oauth_pkce_start(req: OAuthPkceStartRequest) -> JSONResponse:
 
 
 @app.post("/api/oauth/pkce/callback")
-async def api_oauth_pkce_callback(req: OAuthPkceCallbackRequest) -> JSONResponse:
+def api_oauth_pkce_callback(req: OAuthPkceCallbackRequest) -> JSONResponse:
     """Complete single-use OAuth 2.0 PKCE code exchange into SecretsStore (S3)."""
     from autoclipper.api_publishers import exchange_pkce_code
 
@@ -2945,7 +3086,7 @@ async def api_oauth_pkce_callback(req: OAuthPkceCallbackRequest) -> JSONResponse
 
 
 @app.post("/api/publish/{video_id}/{idx}/reveal")
-async def api_publish_reveal(video_id: str, idx: int) -> JSONResponse:
+def api_publish_reveal(video_id: str, idx: int) -> JSONResponse:
     """Reveal clip file in the local OS file manager (Windows Explorer / Finder)."""
     import sys
 
@@ -2977,7 +3118,7 @@ async def api_publish_reveal(video_id: str, idx: int) -> JSONResponse:
 
 
 @app.post("/api/publish/{video_id}/{idx}/assist")
-async def api_publish_assist(video_id: str, idx: int, req: PublishAssistRequest | None = None) -> JSONResponse:
+def api_publish_assist(video_id: str, idx: int, req: PublishAssistRequest | None = None) -> JSONResponse:
     """Assisted Manual Upload (Fix Gear Spec v2 §4.9 Tier 0):
     Returns studio link, safe zones, metadata bundle, and pre-formatted clipboard text."""
     import yaml
@@ -3047,7 +3188,7 @@ async def api_publish_assist(video_id: str, idx: int, req: PublishAssistRequest 
 
 
 @app.post("/api/clips/{video_id}/{idx}/mark-posted")
-async def api_post_clip_mark_posted(video_id: str, idx: int, req: MarkPostedRequest | None = None) -> JSONResponse:
+def api_post_clip_mark_posted(video_id: str, idx: int, req: MarkPostedRequest | None = None) -> JSONResponse:
     """Record posted marker and append to hash-chained SQLite audit_log (DB3)."""
     from autoclipper import db as db_mod
 
@@ -3075,7 +3216,7 @@ async def api_post_clip_mark_posted(video_id: str, idx: int, req: MarkPostedRequ
 
 
 @app.post("/api/publish/pack/{video_id}/{idx}")
-async def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
+def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
     """Generate 100% free offline Quick Post Pack (captions, tags, web intent links, safe zones)."""
     from autoclipper.models import Meta
     from autoclipper.publisher import create_quick_post_pack
@@ -3120,7 +3261,7 @@ async def api_publish_pack(video_id: str, idx: int) -> JSONResponse:
 
 
 @app.post("/api/publish/confirm-token")
-async def api_publish_confirm_token(req: PublishConfirmTokenRequest) -> JSONResponse:
+def api_publish_confirm_token(req: PublishConfirmTokenRequest) -> JSONResponse:
     """Mint a one-time HMAC confirm token bound to (job_id, account_id, content_hash, expires_at) (A3)."""
     account_id = req.account_id.strip()
     if not account_id:
@@ -3146,7 +3287,7 @@ async def api_publish_confirm_token(req: PublishConfirmTokenRequest) -> JSONResp
 
 
 @app.post("/api/publish/direct/{video_id}/{idx}")
-async def api_publish_direct(video_id: str, idx: int, req: PublishDirectRequest) -> JSONResponse:
+def api_publish_direct(video_id: str, idx: int, req: PublishDirectRequest) -> JSONResponse:
     """Publish clip directly to selected platform via official API with full A1-A8 & DB3 guards."""
     from autoclipper import db as db_mod
     from autoclipper.api_publishers import publish_clip, verify_who_am_i
@@ -3172,6 +3313,17 @@ async def api_publish_direct(video_id: str, idx: int, req: PublishDirectRequest)
 
     job_id = f"{video_id}:{idx}"
     content_hash = _file_sha256(clip_path)
+
+    if not dry_run:
+        from autoclipper import rate_limit
+
+        allowed, retry_after = rate_limit.check_and_record_publish_quota(platform, account_id)
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={"error": f"Daily/window publish quota exceeded for {platform}:{account_id}"},
+                headers={"Retry-After": str(retry_after)},
+            )
 
     conn = db_mod.get_connection()
     try:
@@ -3276,7 +3428,7 @@ async def api_publish_direct(video_id: str, idx: int, req: PublishDirectRequest)
 
 
 @app.get("/api/schedules")
-async def api_schedules_list(status: str | None = None, platform: str | None = None) -> JSONResponse:
+def api_schedules_list(status: str | None = None, platform: str | None = None) -> JSONResponse:
     """List persistent scheduled publications."""
     from autoclipper.scheduler import SchedulerQueue
 
@@ -3286,7 +3438,7 @@ async def api_schedules_list(status: str | None = None, platform: str | None = N
 
 
 @app.post("/api/schedules")
-async def api_schedules_add(req: ScheduleAddRequest) -> JSONResponse:
+def api_schedules_add(req: ScheduleAddRequest) -> JSONResponse:
     """Schedule a clip for publication across platforms bound to an explicit account_id (A1)."""
     from autoclipper.scheduler import SchedulerQueue
 
@@ -3323,7 +3475,7 @@ async def api_schedules_add(req: ScheduleAddRequest) -> JSONResponse:
 
 
 @app.delete("/api/schedules/{item_id}")
-async def api_schedules_delete(item_id: str) -> JSONResponse:
+def api_schedules_delete(item_id: str) -> JSONResponse:
     """Cancel a scheduled publication."""
     from autoclipper.scheduler import SchedulerQueue
 
@@ -3333,7 +3485,7 @@ async def api_schedules_delete(item_id: str) -> JSONResponse:
 
 
 @app.post("/api/consent/biometric")
-async def api_consent_biometric(req: BiometricConsentRequest) -> JSONResponse:
+def api_consent_biometric(req: BiometricConsentRequest) -> JSONResponse:
     """Record explicit user consent for biometric face/voice processing (PV1)."""
     from autoclipper import db as db_mod
 
@@ -3355,7 +3507,7 @@ async def api_consent_biometric(req: BiometricConsentRequest) -> JSONResponse:
 
 
 @app.post("/api/admin/wipe-all-data")
-async def api_admin_wipe_all_data(req: AdminWipeRequest) -> JSONResponse:
+def api_admin_wipe_all_data(req: AdminWipeRequest) -> JSONResponse:
     """Wipe jobs, caches, DB rows, and keyring tokens after HMAC confirmation (PV6)."""
     from autoclipper import db as db_mod
     from autoclipper.api_publishers import revoke_and_delete_account_tokens
@@ -3404,7 +3556,7 @@ async def api_admin_wipe_all_data(req: AdminWipeRequest) -> JSONResponse:
 
 
 @app.post("/api/admin/panic")
-async def api_admin_panic(req: AdminPanicRequest | None = None) -> JSONResponse:
+def api_admin_panic(req: AdminPanicRequest | None = None) -> JSONResponse:
     """Emergency Lockdown: kill active subprocesses, pause queue, cancel schedules, rotate secrets, revoke all tokens (OP2)."""
     global SESSION_TOKEN, _CONFIRM_HMAC_KEY
     from autoclipper import db as db_mod

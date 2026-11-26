@@ -12,12 +12,13 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
 from autoclipper.config import load_config
-from autoclipper.safety import TokenBucket as RateLimiter
 from autoclipper.search.core import Sent
 from autoclipper.search.embed import OllamaEmbedder
 from autoclipper.search.engine import SearchEngine, SearchRequest
@@ -32,31 +33,33 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/ask", tags=["ask"])
 
-
-# --------------------------------------------------------------------------- #
-# Per-Session-Token Rate Limiting (Security Invariant: Fix #7)
-# --------------------------------------------------------------------------- #
-class SessionRateLimiter:
-    """Enforces rate limits strictly per x-session-token rather than per IP (127.0.0.1)."""
-
-    def __init__(self, rate_per_s: float = 5.0, capacity: int = 15) -> None:
-        self.rate_per_s = rate_per_s
-        self.capacity = capacity
-        self._limiters: dict[str, RateLimiter] = {}
-        self._lock = threading.Lock()
-
-    def check(self, token: str) -> bool:
-        t = token.strip() if token else "local_default_session"
-        with self._lock:
-            if t not in self._limiters:
-                self._limiters[t] = RateLimiter(
-                    rate_per_s=self.rate_per_s,
-                    capacity=self.capacity,
-                )
-            return self._limiters[t].try_acquire()
+_INDEX_CACHE_LOCK = threading.Lock()
+_INDEX_CACHE: dict[Path, tuple[tuple[tuple[int, int], ...], Any]] = {}
 
 
-session_limiter = SessionRateLimiter(rate_per_s=5.0, capacity=15)
+def _index_fingerprint(index_dir: Path) -> tuple[tuple[int, int], ...]:
+    parts: list[tuple[int, int]] = []
+    for name in ("vectors.npy", "passages.json", "meta.json"):
+        p = index_dir / name
+        if p.is_file():
+            st = p.stat()
+            parts.append((st.st_mtime_ns, st.st_size))
+        else:
+            parts.append((0, 0))
+    return tuple(parts)
+
+
+def _load_cached_search_index(index_dir: Path) -> Any:
+    resolved = index_dir.resolve()
+    fp = _index_fingerprint(resolved)
+    with _INDEX_CACHE_LOCK:
+        cached = _INDEX_CACHE.get(resolved)
+        if cached is not None and cached[0] == fp:
+            return cached[1]
+    loaded = load_search_index(resolved)
+    with _INDEX_CACHE_LOCK:
+        _INDEX_CACHE[resolved] = (fp, loaded)
+    return loaded
 
 
 # --------------------------------------------------------------------------- #
@@ -64,28 +67,15 @@ session_limiter = SessionRateLimiter(rate_per_s=5.0, capacity=15)
 # --------------------------------------------------------------------------- #
 @router.get("")
 @router.post("")
-async def api_ask_stream(
-    request: Request,
+def api_ask_stream(
     video_id: str = Query(..., description="Video ID to search within"),
     q: str = Query(..., description="Natural language search query"),
     mode: str = Query("find", description="'find' (top-K) or 'all' (cutoff)"),
     top: int = Query(5, description="Number of moments to retrieve"),
     audio_intent: str = Query("none", description="Audio intent: none|loud|laugh|quiet"),
     rerank: bool = Query(False, description="Apply listwise LLM judge"),
-    x_session_token: str | None = Header(None, alias="x-session-token"),
 ) -> JSONResponse:
     """Search video transcript with hybrid semantic + keyword retrieval."""
-    # 1. Enforce Per-Session-Token Rate Limit
-    token = x_session_token or request.query_params.get("session_token") or "session_default"
-    if not session_limiter.check(token):
-        return JSONResponse(
-            status_code=429,
-            content={
-                "ok": False,
-                "error": "Rate limit exceeded for this session. Please slow down queries.",
-            },
-        )
-
     query_str = q.strip()
     if not query_str:
         return JSONResponse({"ok": True, "video_id": video_id, "hits": [], "coverage": []})
@@ -128,7 +118,7 @@ async def api_ask_stream(
             )
 
     try:
-        search_idx = load_search_index(index_dir)
+        search_idx = _load_cached_search_index(index_dir)
         engine = SearchEngine(search_idx, embedder)
 
         from typing import Literal, cast
@@ -168,7 +158,7 @@ async def api_ask_stream(
 
 
 @router.get("/coverage")
-async def api_ask_coverage(
+def api_ask_coverage(
     video_id: str = Query(..., description="Video ID to inspect coverage for")
 ) -> JSONResponse:
     """Return coverage intervals and index status for a video."""

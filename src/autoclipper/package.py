@@ -8,7 +8,9 @@ Governed by PLAN.md §6.14, MODULES.md §2.21, and GROWTH_LOOP.md §8.
 import csv
 import json
 import logging
+import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -228,6 +230,44 @@ def generate_platform_metadata_variants(
     }
 
 
+def atomic_write_json(path: Path, data: Any) -> None:
+    """Atomically write JSON to path via same-directory temp file + fsync + os.replace."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.stem}_", suffix=".tmp", dir=str(target.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def link_or_copy(src: Path, dst: Path) -> None:
+    """Hardlink src to dst on same filesystem, falling back to atomic copy only across filesystems."""
+    src_p = Path(src).resolve()
+    if not src_p.is_file():
+        return
+    dst_p = Path(dst)
+    dst_p.parent.mkdir(parents=True, exist_ok=True)
+    if src_p == dst_p.resolve():
+        return
+    tmp_dst = dst_p.with_name(f".{dst_p.stem}.{os.getpid()}.tmp{dst_p.suffix}")
+    try:
+        os.link(src_p, tmp_dst)
+        os.replace(tmp_dst, dst_p)
+        return
+    except OSError:
+        tmp_dst.unlink(missing_ok=True)
+    shutil.copy2(src_p, tmp_dst)
+    if tmp_dst.is_file():
+        os.replace(tmp_dst, dst_p)
+
+
 def package_clips(
     video_id: str,
     clips: list[Clip],
@@ -246,7 +286,7 @@ def package_clips(
         if i < len(rendered_paths):
             src_path = Path(rendered_paths[i]).resolve()
             if src_path.is_file() and src_path != dest_clip:
-                shutil.copy2(src_path, dest_clip)
+                link_or_copy(src_path, dest_clip)
 
         description_text = (
             f"{clip.meta.title}\n\n"
@@ -279,8 +319,7 @@ def package_clips(
         })
 
     # 1. upload_metadata.json
-    with open(out_dir / "upload_metadata.json", "w", encoding="utf-8") as f:
-        json.dump(metadata_list, f, indent=2)
+    atomic_write_json(out_dir / "upload_metadata.json", metadata_list)
 
     # 2. report.md
     report_text = generate_report_markdown(video_id, clips, credit_line=credit_line)

@@ -151,6 +151,18 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS publish_daily_quota (
+                platform TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                day_utc TEXT NOT NULL,
+                count INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL,
+                PRIMARY KEY (platform, account_id, day_utc)
+            )
+            """
+        )
 
 
 def _compute_row_sha256(

@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 from starlette.testclient import TestClient
 
-from autoclipper.search.api import SessionRateLimiter
+from autoclipper import rate_limit
 from autoclipper.search.core import Sent
 from autoclipper.search.embed import MockEmbedder
 from autoclipper.search.index import build_search_index
@@ -30,28 +30,25 @@ def _ensure_authed_session():
 
 def test_session_rate_limiter_isolation():
     """Verify rate limits are partitioned strictly by session token, never per IP."""
-    limiter = SessionRateLimiter(rate_per_s=1.0, capacity=2)
+    rate_limit.reset_state()
+    token_a = "sess:session_user_alice"
+    token_b = "sess:session_user_bob"
 
-    token_a = "session_user_alice"
-    token_b = "session_user_bob"
+    for _ in range(rate_limit.READ_LIMIT):
+        allowed, _ = rate_limit.check_tier_limit(token_a, "READ")
+        assert allowed is True
+    allowed, retry = rate_limit.check_tier_limit(token_a, "READ")
+    assert allowed is False and retry >= 1
 
-    # Alice uses up capacity 2
-    assert limiter.check(token_a) is True
-    assert limiter.check(token_a) is True
-    assert limiter.check(token_a) is False  # Exceeded
-
-    # Bob should still have full capacity available
-    assert limiter.check(token_b) is True
-    assert limiter.check(token_b) is True
-    assert limiter.check(token_b) is False
+    allowed_b, _ = rate_limit.check_tier_limit(token_b, "READ")
+    assert allowed_b is True
 
 
 def test_ask_api_rate_limiting_http_429():
-    with patch("autoclipper.search.api.session_limiter.check", return_value=False):
+    with patch.object(rate_limit, "check_tier_limit", return_value=(False, 5)):
         resp = client.get("/api/ask?video_id=any&q=test", headers={"x-session-token": "test-token"})
         assert resp.status_code == 429
         data = resp.json()
-        assert data["ok"] is False
         assert "Rate limit exceeded" in data["error"]
 
 

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from autoclipper.safety import TokenBucket as RateLimiter
 from autoclipper.trim.autotrim import apply_auto_trim_suggestions, detect_auto_trim_suggestions
 from autoclipper.trim.editor import (
     create_session,
@@ -30,29 +28,6 @@ trim_router = APIRouter(prefix="/api/trim", tags=["trim"])
 _SESSIONS: Dict[str, TrimEditSession] = {}
 # Stored auto-trim suggestions per session
 _SUGGESTIONS: Dict[str, List[AutoTrimSuggestion]] = {}
-
-
-class SessionRateLimiter:
-    """Enforces rate limits strictly per x-session-token rather than per IP (127.0.0.1)."""
-
-    def __init__(self, rate_per_s: float = 10.0, capacity: int = 30) -> None:
-        self.rate_per_s = rate_per_s
-        self.capacity = capacity
-        self._limiters: dict[str, RateLimiter] = {}
-        self._lock = threading.Lock()
-
-    def check(self, token: str) -> bool:
-        t = token.strip() if token else "local_default_session"
-        with self._lock:
-            if t not in self._limiters:
-                self._limiters[t] = RateLimiter(
-                    rate_per_s=self.rate_per_s,
-                    capacity=self.capacity,
-                )
-            return self._limiters[t].try_acquire()
-
-
-trim_limiter = SessionRateLimiter(rate_per_s=10.0, capacity=30)
 
 
 def _session_to_dict(session: TrimEditSession) -> dict[str, Any]:
@@ -141,21 +116,10 @@ class DeleteWordRequest(BaseModel):
     word_end_s: float
 
 
-def _check_rate_limit(x_session_token: Optional[str]) -> None:
-    token = x_session_token or "anonymous_local"
-    if not trim_limiter.check(token):
-        raise HTTPException(
-            status_code=429,
-            detail="Rate limit exceeded for timeline editing operations.",
-        )
-
-
 @trim_router.post("/session")
-async def get_or_init_session(
+def get_or_init_session(
     req: InitSessionRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         session = create_session(
@@ -170,11 +134,9 @@ async def get_or_init_session(
 
 
 @trim_router.post("/split")
-async def split_timeline(
+def split_timeline(
     req: SplitRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         raise HTTPException(status_code=404, detail=f"No active session for {key}")
@@ -186,11 +148,9 @@ async def split_timeline(
 
 
 @trim_router.post("/delete")
-async def delete_timeline_segment(
+def delete_timeline_segment(
     req: DeleteSegmentRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         raise HTTPException(status_code=404, detail=f"No active session for {key}")
@@ -202,11 +162,9 @@ async def delete_timeline_segment(
 
 
 @trim_router.post("/in_point")
-async def set_timeline_in_point(
+def set_timeline_in_point(
     req: BoundaryRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         raise HTTPException(status_code=404, detail=f"No active session for {key}")
@@ -218,11 +176,9 @@ async def set_timeline_in_point(
 
 
 @trim_router.post("/out_point")
-async def set_timeline_out_point(
+def set_timeline_out_point(
     req: BoundaryRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         raise HTTPException(status_code=404, detail=f"No active session for {key}")
@@ -234,11 +190,9 @@ async def set_timeline_out_point(
 
 
 @trim_router.post("/undo")
-async def undo_timeline(
+def undo_timeline(
     req: InitSessionRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         raise HTTPException(status_code=404, detail=f"No active session for {key}")
@@ -249,11 +203,9 @@ async def undo_timeline(
 
 
 @trim_router.post("/redo")
-async def redo_timeline(
+def redo_timeline(
     req: InitSessionRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     if key not in _SESSIONS:
         raise HTTPException(status_code=404, detail=f"No active session for {key}")
@@ -264,11 +216,9 @@ async def redo_timeline(
 
 
 @trim_router.post("/autotrim")
-async def get_autotrim_suggestions(
+def get_autotrim_suggestions(
     req: AutoTrimRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     session = _SESSIONS.get(key)
     if not session or not session.segments:
@@ -311,11 +261,9 @@ async def get_autotrim_suggestions(
 
 
 @trim_router.post("/autotrim/apply")
-async def apply_autotrim(
+def apply_autotrim(
     req: ApplyAutoTrimRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     session = _SESSIONS.get(key)
     if not session:
@@ -334,12 +282,10 @@ async def apply_autotrim(
 
 
 @trim_router.post("/delete_word")
-async def delete_word_interval(
+def delete_word_interval(
     req: DeleteWordRequest,
-    x_session_token: Optional[str] = Header(None),
 ) -> dict[str, Any]:
     """Transcript word-click delete: splits at word boundaries and ripple deletes."""
-    _check_rate_limit(x_session_token)
     key = f"{req.video_id}:{req.clip_idx}"
     session = _SESSIONS.get(key)
     if not session:
