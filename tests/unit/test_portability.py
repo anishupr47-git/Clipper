@@ -58,7 +58,7 @@ def test_register_cuda_dlls_noop_on_linux():
 
 def test_vram_used_mb_non_nvidia():
     """Verify vram_used_mb returns None gracefully when nvidia-smi is not found."""
-    with patch("subprocess.run", side_effect=FileNotFoundError("nvidia-smi not found")):
+    with patch("autoclipper.security.proc.run", side_effect=FileNotFoundError("nvidia-smi not found")):
         assert vram_used_mb() is None
 
 

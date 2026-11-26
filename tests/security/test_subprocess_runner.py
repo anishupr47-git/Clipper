@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Sequence, cast
 
 import pytest
 
@@ -13,7 +14,7 @@ from autoclipper.security.proc import SubprocessSecurityError, build_safe_env, r
 def test_run_rejects_string_command():
     """P1: Reject non-list commands to prevent shell injection."""
     with pytest.raises((TypeError, ValueError, SubprocessSecurityError)):
-        run("echo hello && whoami")  # type: ignore[arg-type]
+        run(cast(Sequence[str], "echo hello && whoami"))
 
 
 def test_resolve_binary_ignores_decoy_in_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

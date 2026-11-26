@@ -214,7 +214,7 @@ def test_run_isolated_unpicklable():
 
 
 def test_vram_used_mb_missing_smi():
-    with patch("subprocess.run", side_effect=FileNotFoundError):
+    with patch("autoclipper.security.proc.run", side_effect=FileNotFoundError):
         assert vram_used_mb() is None
 
 

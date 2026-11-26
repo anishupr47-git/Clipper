@@ -20,7 +20,7 @@ def test_required_documentation_files_exist():
         "docs/DOCKER.md",
         "docs/ARCHITECTURE.md",
         "docs/PROGRESS.md",
-        "docs/AUDIT.md",
+        "FINAL_SYSTEM_REVIEW.md",
     ]
     for rel_path in required_files:
         full_path = REPO_ROOT / rel_path

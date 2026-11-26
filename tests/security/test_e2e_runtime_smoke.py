@@ -9,14 +9,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from autoclipper import webapp
+from autoclipper.config import Config
 from autoclipper.security import proc as sec_proc
 
 
 def test_e2e_runtime_smoke_synthetic_mp4(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Verify bootstrap, CSRF, Range 206 playback, cold-restart, and preset round-trip."""
+    """Verify bootstrap, CSRF, /api/run upload, Range 206 playback, cold-restart, publish & presets."""
     out_root = tmp_path / "output_dir"
+    work_root = tmp_path / "work_dir"
     out_root.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(webapp.cfg, "output_dir", out_root)
+    work_root.mkdir(parents=True, exist_ok=True)
+    test_cfg = Config(output_dir=out_root, work_dir=work_root)
+    monkeypatch.setattr(webapp, "_get_config", lambda: test_cfg)
+    monkeypatch.setattr(webapp, "_dispatch_queued_job", lambda *a, **kw: None)
 
     client = TestClient(webapp.app, base_url="http://127.0.0.1:8000")
     hdrs = {"Origin": "http://127.0.0.1:8000", "Sec-Fetch-Site": "same-origin"}
@@ -33,6 +38,28 @@ def test_e2e_runtime_smoke_synthetic_mp4(tmp_path: Path, monkeypatch: pytest.Mon
 
     ffmpeg_bin = sec_proc.resolve_binary("ffmpeg")
     if ffmpeg_bin is not None:
+        sample_mp4 = tmp_path / "sample.mp4"
+        subprocess.run(
+            [
+                str(ffmpeg_bin),
+                "-y",
+                "-f", "lavfi", "-i", "color=c=black:s=320x240:d=2",
+                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+                "-t", "2", "-c:v", "libx264", "-c:a", "aac",
+                str(sample_mp4),
+            ],
+            capture_output=True,
+            check=True,
+        )
+        with open(sample_mp4, "rb") as f_up:
+            r_run = client.post(
+                "/api/run",
+                data={"rights_attested": "false", "framing_pref": "none"},
+                files={"file": ("sample.mp4", f_up, "video/mp4")},
+                headers=hdrs,
+            )
+        assert r_run.status_code in (200, 202), r_run.text
+
         jid = "smokejob0001"
         out_dir = out_root / jid
         out_dir.mkdir(parents=True, exist_ok=True)

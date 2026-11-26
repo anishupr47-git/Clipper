@@ -215,7 +215,7 @@ def test_repo_hygiene_ast_no_dead_modules_and_remediation_log() -> None:
     gi = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     for pattern in ("data/*.db*", "data/*.migrated", "data/.launch_otp"):
         assert pattern in gi, f".gitignore missing {pattern}"
-    assert (REPO_ROOT / "REMEDIATION_LOG.md").is_file(), "REMEDIATION_LOG.md must exist at repo root"
+    assert (REPO_ROOT / "FINAL_SYSTEM_REVIEW.md").is_file(), "FINAL_SYSTEM_REVIEW.md must exist at repo root"
 
     py_files = [p for p in SRC_ROOT.rglob("*.py") if "__pycache__" not in p.parts]
     modules = {

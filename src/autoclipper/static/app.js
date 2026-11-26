@@ -361,7 +361,7 @@ async function poll(jobId) {
 // ── Cancel pipeline ────────────────────────────────────────────────────────
 function cancelPipeline() {
   if (currentJobId) {
-    fetch('/api/cancel/' + currentJobId, { method: 'POST' });
+    fetch(`/api/cancel/${currentJobId}`, { method: 'POST' });
   }
   if (pollTimer) {
     clearInterval(pollTimer);

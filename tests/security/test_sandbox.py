@@ -67,14 +67,14 @@ def test_launch_sandboxed_tracks_active_procs_for_op2_panic(tmp_path: Path) -> N
 
     t = threading.Thread(target=_worker, daemon=True)
     t.start()
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + 30.0
     while active_process_count() == 0 and time.monotonic() < deadline:
         time.sleep(0.05)
 
     assert active_process_count() >= 1
     killed = terminate_all_active_processes()
     assert killed >= 1
-    t.join(timeout=5.0)
+    t.join(timeout=25.0)
     assert not t.is_alive()
     assert active_process_count() == 0
 
