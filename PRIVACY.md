@@ -57,3 +57,4 @@ Because all data lives on your own machine, you maintain complete control over r
 ## 6. Changes to This Policy
 
 Updates to this Privacy Policy will be published in this repository alongside new releases. For questions or privacy-related inquiries, open an issue in the official GitHub repository.
+

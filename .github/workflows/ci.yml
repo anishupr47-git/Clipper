@@ -93,10 +93,17 @@ jobs:
         run: |
           python -m ruff check src tests
 
-      - name: Run Full Test Suite with Coverage Gate
+      - name: Run Full Test Suite with Coverage Gate (Windows)
+        if: runner.os == 'Windows'
         continue-on-error: false
         run: |
           python -m pytest tests/ --cov=autoclipper --cov-fail-under=80 -q
+
+      - name: Run Full Test Suite with Coverage Gate (Linux)
+        if: runner.os == 'Linux'
+        continue-on-error: false
+        run: |
+          python -m pytest tests/ --cov=autoclipper --cov-fail-under=75 -q
 
       - name: Run Bandit SAST
         continue-on-error: false

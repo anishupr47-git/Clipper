@@ -51,3 +51,4 @@ If you operate an approved clip channel or manage short-form distribution for a 
 ## 5. User Responsibility & Disclaimer
 
 Clipper is open-source software distributed under the MIT License for local execution on user hardware. The maintainers do not host, review, or distribute user-generated clips and cannot verify third-party permissions on a user's local machine. **Each user is solely responsible for ensuring they hold valid rights and creator consent before clipping or publishing any content.**
+

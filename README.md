@@ -19,6 +19,26 @@
 
 ---
 
+## Table of Contents
+
+* [Why Clipper?](#why-clipper)
+* [Visual Comparison & Benchmarks](#visual-comparison--benchmarks)
+* [Feature Comparison Matrix](#feature-comparison-matrix)
+* [Demonstration](#demonstration)
+* [Visual Framing Layouts](#visual-framing-layouts)
+* [How It Works](#how-it-works)
+* [6 Core Feature Pillars](#6-core-feature-pillars)
+* [Quickstart Guide](#quickstart-guide)
+* [Command Line Interface (CLI)](#command-line-interface-cli)
+* [Output Organization](#output-organization)
+* [Hardware Performance Matrix](#hardware-performance-matrix)
+* [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
+* [Documentation & Guides](#documentation--guides)
+* [Legal & Policies](#legal--policies)
+* [License](#license)
+
+---
+
 ## Why Clipper?
 
 Creating short-form content shouldn't cost \$15 to \$30+ every month or force you to surrender your private footage to external servers.
