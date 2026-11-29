@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# Local guardrail: block direct pushes to main.
+# Push to 'feedback', 'problem-fixing', 'bug-reports', or 'additions' and open a Pull Request.
+
+while read local_ref local_sha remote_ref remote_sha; do
+    if [ "$remote_ref" = "refs/heads/main" ]; then
+        echo ""
+        echo "BLOCKED: Direct pushes to 'main' are forbidden. Push to 'feedback', 'problem-fixing', 'bug-reports', or 'additions' and open a Pull Request."
+        echo ""
+        exit 1
+    fi
+done
+
+exit 0

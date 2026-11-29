@@ -3,6 +3,11 @@ cd /d "%~dp0"
 setlocal enabledelayedexpansion
 title AutoClipper - Sovereign Studio
 
+if exist ".git" (
+    where git >nul 2>nul
+    if !errorlevel! equ 0 git config core.hooksPath .githooks >nul 2>nul
+)
+
 echo ==================================================================
 echo             AUTOCLIPPER - SOVEREIGN STUDIO LAUNCHER
 echo ==================================================================
