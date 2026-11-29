@@ -115,10 +115,17 @@ jobs:
         run: |
           semgrep --config .semgrep.yml src/ --error
 
-      - name: Run pip-audit on Lockfile
+      - name: Run pip-audit on Lockfile (Windows Py3.12)
+        if: runner.os == 'Windows' && matrix.python-version == '3.12'
         continue-on-error: false
         run: |
           pip-audit -r requirements.lock
+
+      - name: Run pip-audit on Installed Environment
+        if: runner.os != 'Windows' || matrix.python-version != '3.12'
+        continue-on-error: false
+        run: |
+          pip-audit
 
       - name: Run Gitleaks Secret Scan
         if: runner.os == 'Linux'
