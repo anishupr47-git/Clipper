@@ -228,6 +228,14 @@ def serve(
         console.print("[bold red]uvicorn not installed.[/bold red] Run: pip install 'autoclipper[ui]'")
         raise typer.Exit(code=1)
 
+    from autoclipper.startup_check import StartupCheckError, run_startup_checks
+
+    try:
+        run_startup_checks(host=host, debug=False)
+    except StartupCheckError as exc:
+        console.print(f"[bold red]Startup security check failed:[/bold red] {exc}")
+        raise typer.Exit(code=1)
+
     console.print(f"[bold green]AutoClipper UI[/bold green] starting at [bold]http://{host}:{port}[/bold]")
     uvicorn.run(
         "autoclipper.webapp:app",

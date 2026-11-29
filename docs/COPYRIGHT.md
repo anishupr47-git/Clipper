@@ -1,7 +1,7 @@
 # AutoClipper Copyright, Fair Use & Licensing Guide (`docs/COPYRIGHT.md`)
 
 > **Responsible Media Creation, Platform Terms, and Open-Source Compliance.**  
-> Governed by `V3_PLAN.md` §9 (Licensing Checklist) and Task 6.4.
+> Open-source licensing and third-party attribution.
 
 ---
 

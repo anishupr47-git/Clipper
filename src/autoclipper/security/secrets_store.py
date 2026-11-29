@@ -22,15 +22,18 @@ _SCRUB_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Authorization headers / Bearer tokens
     (re.compile(r"(?i)(Authorization\s*:\s*Bearer\s+)([^\s\"']+)"), r"\1[REDACTED]"),
     (re.compile(r"(?i)(Bearer\s+)([A-Za-z0-9._\-~+/=]{6,})"), r"\1[REDACTED]"),
-    # Key=Value secret parameters (client_secret, access_token, refresh_token, etc.)
+    # Key=Value secret parameters (client_secret, access_token, refresh_token, otp, csrf, etc.)
     (
         re.compile(
-            r"(?i)((?:client_secret|access_token|refresh_token|api_key|token|secret|X-Amz-Signature|Signature)\s*[=:]\s*)([^\s&\"',;]+)"
+            r"(?i)((?:client_secret|access_token|refresh_token|api_key|token|secret|otp|csrf_token|X-CSRF-Token|X-Amz-Signature|Signature)\s*[=:]\s*)([^\s&\"',;]+)"
         ),
         r"\1[REDACTED]",
     ),
     # Cookie headers
     (re.compile(r"(?i)(Cookie\s*:\s*[^\r\n=]+=)([^\s;\"'\r\n]+)"), r"\1[REDACTED]"),
+    # User home directory paths (Windows, macOS, Linux)
+    (re.compile(r"(?i)([A-Za-z]:\\Users\\)([^\\/\s\"']+)"), r"\1[REDACTED]"),
+    (re.compile(r"(/(?:Users|home)/)([^/\s\"']+)"), r"\1[REDACTED]"),
 )
 
 

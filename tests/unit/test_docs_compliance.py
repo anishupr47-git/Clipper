@@ -10,17 +10,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def test_required_documentation_files_exist():
-    """Verify all core documentation and legal files are present."""
+    """Verify all core user-facing documentation and legal files are present."""
     required_files = [
         "README.md",
+        "LICENSE",
         "docs/PRIVACY.md",
         "docs/COPYRIGHT.md",
-        "docs/BENCHMARKS.md",
         "docs/TROUBLESHOOTING.md",
         "docs/DOCKER.md",
-        "docs/ARCHITECTURE.md",
-        "docs/PROGRESS.md",
-        "FINAL_SYSTEM_REVIEW.md",
+        "docs/TOKEN_SETUP_GUIDE.md",
     ]
     for rel_path in required_files:
         full_path = REPO_ROOT / rel_path
@@ -50,18 +48,6 @@ def test_copyright_and_licensing_content():
     assert "Montserrat Font" in content
     assert "OpenCV" in content
     assert "yt-dlp" in content
-
-
-def test_benchmarks_hardware_tiers():
-    """Verify BENCHMARKS.md specifies real performance figures across all 4 hardware tiers."""
-    benchmarks_file = REPO_ROOT / "docs" / "BENCHMARKS.md"
-    content = benchmarks_file.read_text(encoding="utf-8")
-
-    assert "Tier 1: Enthusiast GPU" in content
-    assert "Tier 2: Mid-Range GPU" in content
-    assert "Tier 3: Entry GPU" in content
-    assert "Tier 4: CPU-Only Fallback" in content
-    assert "hit@3 Rate" in content
 
 
 def test_troubleshooting_doctor_coverage():

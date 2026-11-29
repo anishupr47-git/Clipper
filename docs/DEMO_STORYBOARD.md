@@ -1,6 +1,6 @@
 # AutoClipper 60-Second Demo Storyboard & Script (`docs/DEMO_STORYBOARD.md`)
 
-> **Governed by `V3_PLAN.md` §6 (Task 6.5).**  
+> **Demo showcase storyboard and scene timings.**  
 > Target: 60-Second High-Impact Video & GIF Showcase for README and Social Launch.
 
 ---

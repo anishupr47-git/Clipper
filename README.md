@@ -402,8 +402,6 @@ None. Clipper is free, open-source software under the MIT license. Every clip is
 ## Documentation & Guides
 
 * [docs/TOKEN_SETUP_GUIDE.md](docs/TOKEN_SETUP_GUIDE.md) - Complete walkthrough for obtaining free official API access tokens for YouTube, TikTok, Instagram, and X (plus 1-Click Assisted Upload).
-* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - Deep dive into Clipper's modular code architecture and pipeline stages.
-* [docs/BENCHMARKS.md](docs/BENCHMARKS.md) - Verified hardware benchmarks, render speeds, and VRAM scaling measurements.
 * [docs/PRIVACY.md](docs/PRIVACY.md) - Sovereign local data privacy policy.
 * [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) - Solutions for common audio, display, and hardware questions.
 * [docs/DOCKER.md](docs/DOCKER.md) - Complete Docker and container deployment guide.

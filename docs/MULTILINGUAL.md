@@ -1,6 +1,6 @@
 # AutoClipper Multilingual Captions & Quality Guide (`docs/MULTILINGUAL.md`)
 
-> **Governed by `V3_PLAN.md` §6 (Phase 8: Task 8.1).**  
+> **Multilingual transcription and font styling guide.**  
 > Honest evaluation of Whisper ASR accuracy, font shaping, and rendering support across languages.
 
 ---

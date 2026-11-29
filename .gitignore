@@ -26,16 +26,23 @@ posts.csv
 # Secrets and authentication
 cookies.txt
 .env
+.env.*
 *.pem
 *.key
-client_secrets.json
+client_secret*.json
+credentials*.json
 *credentials*.json
+data/
 data/schedules.json
 data/tokens.json
 data/*.db*
 data/*.migrated
 data/.launch_otp
+.launch_otp
 data/connected_accounts.json
+*.db
+*.sqlite*
+*.log
 %SystemDrive%/
 
 # Python artifacts
@@ -68,14 +75,19 @@ venv/
 ENV/
 env/
 
-# Pytest / coverage
+# Pytest / coverage / linters
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
-# Editor / OS
+# Editor / OS / AI agent configs
 .vscode/
 .idea/
+.claude/
+.cursor/
+AGENTS.md
+CLAUDE.md
 *.swp
 *~
 .DS_Store

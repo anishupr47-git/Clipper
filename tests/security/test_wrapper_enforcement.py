@@ -209,13 +209,12 @@ def test_llm_prompt_fencing_and_ollama_lockdown(monkeypatch: pytest.MonkeyPatch)
     assert hasattr(Config(), "ollama_model_digest"), "Config must define ollama_model_digest"
 
 
-def test_repo_hygiene_ast_no_dead_modules_and_remediation_log() -> None:
-    """L1: Zero dead modules in src/autoclipper, no %SystemDrive% dir, .gitignore hardened, REMEDIATION_LOG.md present."""
+def test_repo_hygiene_ast_no_dead_modules() -> None:
+    """L1: Zero dead modules in src/autoclipper, no %SystemDrive% dir, .gitignore hardened."""
     assert not (REPO_ROOT / "%SystemDrive%").exists(), "Literal %SystemDrive% directory must not exist in repo"
     gi = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     for pattern in ("data/*.db*", "data/*.migrated", "data/.launch_otp"):
         assert pattern in gi, f".gitignore missing {pattern}"
-    assert (REPO_ROOT / "FINAL_SYSTEM_REVIEW.md").is_file(), "FINAL_SYSTEM_REVIEW.md must exist at repo root"
 
     py_files = [p for p in SRC_ROOT.rglob("*.py") if "__pycache__" not in p.parts]
     modules = {

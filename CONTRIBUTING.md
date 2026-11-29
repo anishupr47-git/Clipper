@@ -6,7 +6,7 @@ Thank you for your interest in contributing to AutoClipper! AutoClipper is an op
 
 ## 1. Core Principles & Philosophy
 
-Before writing any code, please familiarize yourself with our immutable rules (from `V3_PLAN.md` §1):
+Before writing any code, please familiarize yourself with our core development guidelines:
 
 - **100% Local & Zero Cloud Calls:** All processing must run strictly on the user's machine. No third-party SaaS APIs, no analytics, no telemetry, and no accounts.
 - **Hardware Adaptive:** AutoClipper runs on modest systems (CPU-only, integrated GPUs) as well as dedicated NVIDIA/AMD/Apple hardware. Never assume high-end GPUs.

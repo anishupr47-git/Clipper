@@ -1,7 +1,7 @@
 # AutoClipper Privacy Guarantee (`docs/PRIVACY.md`)
 
 > **100% Local. Zero Cloud APIs. Zero Telemetry.**  
-> Governed by `V3_PLAN.md` §1 (Core Principles) and Task 6.4.
+> Sovereign local-first privacy architecture.
 
 ---
 

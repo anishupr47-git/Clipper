@@ -1,7 +1,7 @@
 # AutoClipper Troubleshooting Guide (`docs/TROUBLESHOOTING.md`)
 
 > **Diagnostic, Remediation, and Common Error Resolution.**  
-> Driven by `autoclipper doctor` diagnostics and `V3_PLAN.md` §6 (Task 6.4).
+> Driven by `autoclipper doctor` diagnostics.
 
 ---
 

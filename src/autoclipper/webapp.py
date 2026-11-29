@@ -3361,6 +3361,14 @@ if __name__ == "__main__":
             print(f"Startup check FAILED: {exc}", file=sys.stderr)
             sys.exit(1)
 
+    from autoclipper.startup_check import StartupCheckError, run_startup_checks
+
+    try:
+        run_startup_checks(host=args.host, debug=False)
+    except StartupCheckError as exc:
+        print(f"Startup check FAILED: {exc}", file=sys.stderr)
+        sys.exit(1)
+
     import uvicorn
 
     uvicorn.run(app, host=args.host, port=args.port)
