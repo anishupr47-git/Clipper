@@ -121,11 +121,23 @@ jobs:
         run: |
           pip-audit -r requirements.lock
 
-      - name: Run pip-audit on Installed Environment
-        if: runner.os != 'Windows' || matrix.python-version != '3.12'
+      - name: Run pip-audit on Isolated Runtime Environment (Linux)
+        if: runner.os == 'Linux'
         continue-on-error: false
         run: |
-          pip-audit
+          python -m venv /tmp/audit-venv
+          /tmp/audit-venv/bin/pip install --upgrade pip
+          /tmp/audit-venv/bin/pip install ".[ui]" pip-audit
+          /tmp/audit-venv/bin/pip-audit --skip-editable
+
+      - name: Run pip-audit on Isolated Runtime Environment (Windows Py3.11)
+        if: runner.os == 'Windows' && matrix.python-version != '3.12'
+        continue-on-error: false
+        run: |
+          python -m venv "$env:TEMP\audit-venv"
+          & "$env:TEMP\audit-venv\Scripts\pip.exe" install --upgrade pip
+          & "$env:TEMP\audit-venv\Scripts\pip.exe" install ".[ui]" pip-audit
+          & "$env:TEMP\audit-venv\Scripts\pip-audit.exe" --skip-editable
 
       - name: Run Gitleaks Secret Scan
         if: runner.os == 'Linux'
