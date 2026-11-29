@@ -598,6 +598,41 @@ _STATIC_DIR = Path(__file__).parent / "static"
 _STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
+_LEGAL_DOC_ALLOWLIST: dict[str, tuple[str, str]] = {
+    "privacy": ("Privacy Policy", "PRIVACY.md"),
+    "terms": ("Terms of Use & Legal Disclaimers", "TERMS_OF_USE.md"),
+    "consent": ("Creator Consent & Responsible Clipping Policy", "CREATOR_CONSENT_POLICY.md"),
+    "dmca": ("Copyright & DMCA Policy", "COPYRIGHT_AND_DMCA.md"),
+}
+
+
+@app.get("/legal/{slug}", response_class=HTMLResponse)
+def legal_document(slug: str) -> HTMLResponse:
+    """Serve read-only legal/policy documents from a strict hardcoded allowlist."""
+    import html as _html
+
+    entry = _LEGAL_DOC_ALLOWLIST.get(slug)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    title, filename = entry
+    repo_root = Path(__file__).resolve().parent.parent.parent
+    doc_path = repo_root / filename
+    if not doc_path.is_file():
+        raise HTTPException(status_code=404, detail="Document not found")
+    body = _html.escape(doc_path.read_text(encoding="utf-8"))
+    safe_title = _html.escape(title)
+    page = (
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        f"<title>{safe_title} — Clipper</title>"
+        "<link rel=\"stylesheet\" href=\"/static/app.css\"></head>"
+        "<body><main class=\"legal-doc-shell\">"
+        f"<div class=\"legal-doc-head\"><h1>{safe_title}</h1>"
+        "<a class=\"legal-link\" href=\"/\">Back to Studio</a></div>"
+        f"<pre class=\"legal-doc-body\">{body}</pre>"
+        "</main></body></html>"
+    )
+    return HTMLResponse(content=page)
+
 # ---------------------------------------------------------------------------
 # Persistent SQLite Queue & In-Process Job Registry
 # ---------------------------------------------------------------------------

@@ -99,9 +99,12 @@ def test_get_overlapping_chunks(tmp_path: Path):
 
 def test_live_cli_help():
     """Verify autoclipper live help displays flags and experimental status."""
-    res = runner.invoke(app, ["live", "--help"])
+    import re
+
+    res = runner.invoke(app, ["live", "--help"], env={"COLUMNS": "200", "NO_COLOR": "1", "TERM": "dumb"})
     assert res.exit_code == 0
-    assert "[EXPERIMENTAL]" in res.stdout
-    assert "--buffer-minutes" in res.stdout or "-b" in res.stdout
-    assert "--max-disk-mb" in res.stdout
-    assert "--aspect" in res.stdout or "-a" in res.stdout
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", res.stdout)
+    assert "[EXPERIMENTAL]" in clean
+    assert "--buffer-minutes" in clean or "-b" in clean
+    assert "--max-disk-mb" in clean
+    assert "--aspect" in clean or "-a" in clean

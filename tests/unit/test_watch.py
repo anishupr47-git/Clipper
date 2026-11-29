@@ -160,10 +160,13 @@ def test_folder_watcher_pause_resume(tmp_path: Path):
 
 def test_watch_cli_help():
     """Verify CLI help for autoclipper watch lists options."""
-    res = runner.invoke(app, ["watch", "--help"])
+    import re
+
+    res = runner.invoke(app, ["watch", "--help"], env={"COLUMNS": "200", "NO_COLOR": "1", "TERM": "dumb"})
     assert res.exit_code == 0
-    assert "--channel" in res.stdout or "-u" in res.stdout
-    assert "--preset" in res.stdout or "-p" in res.stdout
-    assert "--interval" in res.stdout or "-i" in res.stdout
-    assert "--concurrency" in res.stdout
-    assert "--once" in res.stdout
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", res.stdout)
+    assert "--channel" in clean or "-u" in clean
+    assert "--preset" in clean or "-p" in clean
+    assert "--interval" in clean or "-i" in clean
+    assert "--concurrency" in clean
+    assert "--once" in clean

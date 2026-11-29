@@ -15,22 +15,34 @@ ROOT = Path(__file__).resolve().parent.parent
 README_PATH = ROOT / "README.md"
 
 
+def _github_slug(heading: str) -> str:
+    slug = heading.strip().lower()
+    slug = re.sub(r"[^\w\s-]", "", slug)
+    slug = re.sub(r"\s", "-", slug)
+    return slug
+
+
 def validate_links(content: str) -> list[str]:
     errors = []
+    headings = {
+        _github_slug(m.group(1))
+        for m in re.finditer(r"^#{1,6}\s+(.+)$", content, flags=re.MULTILINE)
+    }
     # Match markdown links: [text](target)
-    # Ignore images or standard links, handle target without anchors or query params
     link_pattern = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
     for match in link_pattern.finditer(content):
         _, target = match.groups()
         target = target.strip()
-        # Skip external URLs, mailto, and anchors
-        if target.startswith(("http://", "https://", "mailto:", "#")):
+        if target.startswith(("http://", "https://", "mailto:")):
             continue
-        # Strip anchor from relative link
+        if target.startswith("#"):
+            anchor = target[1:]
+            if anchor not in headings:
+                errors.append(f"Broken anchor '{target}' -> no matching heading slug")
+            continue
         rel_target = target.split("#")[0]
         if not rel_target:
             continue
-        # Resolve target
         target_path = ROOT / rel_target.replace("/", os.sep)
         if not target_path.exists():
             errors.append(f"Broken link '{target}' -> '{target_path}' does not exist")

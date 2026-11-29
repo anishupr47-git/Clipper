@@ -7,6 +7,7 @@ suitable for zero-install extraction on a clean Windows machine.
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -89,7 +90,8 @@ def build_portable_bundle(
             shutil.copy2(src_path, dest_path)
             manifest_files[entry] = sha256_file(dest_path)
         elif src_path.is_dir():
-            for root, dirs, files in src_path.walk():
+            for root_str, dirs, files in os.walk(src_path):
+                root = Path(root_str)
                 # Filter out excluded directories in-place
                 dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS]
                 rel_root = root.relative_to(source_root)

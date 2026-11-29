@@ -80,9 +80,12 @@ def test_demo_job_execution(mock_verify, mock_render, mock_gen_source, tmp_path)
 
 def test_demo_cli_help():
     """Verify autoclipper demo is exposed in CLI help with all documented options."""
-    result = runner.invoke(app, ["demo", "--help"])
+    import re
+
+    result = runner.invoke(app, ["demo", "--help"], env={"COLUMNS": "200", "NO_COLOR": "1", "TERM": "dumb"})
     assert result.exit_code == 0
-    assert "--output-dir" in result.stdout or "-o" in result.stdout
-    assert "--duration" in result.stdout or "-d" in result.stdout
-    assert "--cpu" in result.stdout
-    assert "--hook" in result.stdout
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+    assert "--output-dir" in clean or "-o" in clean
+    assert "--duration" in clean or "-d" in clean
+    assert "--cpu" in clean
+    assert "--hook" in clean
