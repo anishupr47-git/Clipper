@@ -616,7 +616,9 @@ def build_linux_sandbox_cmd(
     bwrap_path: str | None = None,
 ) -> list[str]:
     """Build bubblewrap command isolating network and restricting writes to job_dir (SB1)."""
-    resolved_job = str(Path(job_dir).resolve())
+    job_path = Path(job_dir).resolve()
+    job_path.mkdir(parents=True, exist_ok=True)
+    resolved_job = str(job_path)
     bwrap = bwrap_path or str(resolve_binary("bwrap") or "bwrap")
     return [
         bwrap,
@@ -625,15 +627,17 @@ def build_linux_sandbox_cmd(
         "--ro-bind",
         "/",
         "/",
-        "--bind",
-        resolved_job,
-        resolved_job,
         "--proc",
         "/proc",
         "--dev",
         "/dev",
         "--tmpfs",
         posixpath.join("/", "tmp"),
+        "--dir",
+        str(job_path.parent),
+        "--bind",
+        resolved_job,
+        resolved_job,
         "--",
         *[str(x) for x in cmd],
     ]

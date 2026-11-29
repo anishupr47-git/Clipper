@@ -31,3 +31,17 @@ def _register_cuda_dlls() -> None:
 
 
 _register_cuda_dlls()
+
+
+def __getattr__(name: str):
+    """Lazily resolve autoclipper submodules as package attributes (PEP 562)."""
+    import importlib
+
+    try:
+        mod = importlib.import_module(f"{__name__}.{name}")
+    except ModuleNotFoundError as exc:
+        if exc.name == f"{__name__}.{name}":
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}") from exc
+        raise
+    globals()[name] = mod
+    return mod
