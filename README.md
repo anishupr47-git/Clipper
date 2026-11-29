@@ -401,6 +401,8 @@ None. Clipper is free, open-source software under the MIT license. Every clip is
 
 ## Documentation & Guides
 
+* [Privacy Policy](PRIVACY.md) — Local-first data handling and OS Keychain credential storage.
+* [Creator Consent & Responsible Clipping Policy](CREATOR_CONSENT_POLICY.md) — Permission-first clipping rules and attribution standards.
 * [docs/TOKEN_SETUP_GUIDE.md](docs/TOKEN_SETUP_GUIDE.md) - Complete walkthrough for obtaining free official API access tokens for YouTube, TikTok, Instagram, and X (plus 1-Click Assisted Upload).
 * [docs/PRIVACY.md](docs/PRIVACY.md) - Sovereign local data privacy policy.
 * [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) - Solutions for common audio, display, and hardware questions.
