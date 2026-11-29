@@ -410,6 +410,15 @@ None. Clipper is free, open-source software under the MIT license. Every clip is
 
 ---
 
+## Legal & Policies
+
+* [Terms of Use & Disclaimers](TERMS_OF_USE.md)
+* [Privacy Policy](PRIVACY.md)
+* [Creator Consent & Responsible Clipping Policy](CREATOR_CONSENT_POLICY.md)
+* [Copyright & DMCA Policy](COPYRIGHT_AND_DMCA.md)
+
+---
+
 ## License
 
 This project is licensed under the [MIT License](docs/COPYRIGHT.md). You are free to use, modify, and distribute it for personal and commercial content creation.

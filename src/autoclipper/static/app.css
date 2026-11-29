@@ -907,3 +907,11 @@
 .ui-s-200 { margin-top:0; }
 .ui-s-201 { font-size:13px; line-height:1.5; color:#d4d4d8; }
 .ui-s-202 { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
+.legal-links-row { display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+.legal-link { color:var(--ink-secondary); text-decoration:none; font-family:var(--font-mono); font-size:10px; letter-spacing:0.04em; text-transform:uppercase; }
+.legal-link:hover { color:var(--ink-primary); text-decoration:underline; }
+.accounts-legal-notice { margin-top:8px; padding-top:8px; border-top:1px solid var(--border-hairline); display:flex; flex-direction:column; gap:6px; font-size:10px; color:var(--ink-secondary); line-height:1.4; }
+.legal-doc-shell { max-width:860px; margin:32px auto; padding:24px; background:var(--surface-white); border:1px solid var(--border-dark); border-radius:var(--radius-base); }
+.legal-doc-head { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border-hairline); padding-bottom:12px; margin-bottom:16px; }
+.legal-doc-head h1 { margin:0; font-size:16px; font-weight:800; color:var(--ink-primary); }
+.legal-doc-body { white-space:pre-wrap; font-family:var(--font-mono); font-size:12px; line-height:1.6; color:var(--ink-primary); margin:0; }

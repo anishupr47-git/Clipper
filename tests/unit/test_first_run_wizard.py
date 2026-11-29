@@ -111,16 +111,12 @@ def test_resolve_recommended_tier_matrix():
 
 def test_check_existing_ollama_model_skip():
     """Verify existing model tag in Ollama is detected correctly."""
-    mock_resp = MagicMock()
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {
-        "models": [
-            {"name": "qwen2.5:14b-instruct-q4_K_M"},
-            {"name": "llama3.2:3b"},
-        ]
-    }
+    mock_models = [
+        {"name": "qwen2.5:14b-instruct-q4_K_M"},
+        {"name": "llama3.2:3b"},
+    ]
 
-    with patch("httpx.get", return_value=mock_resp):
+    with patch("autoclipper.llm.OllamaLLM.list_models", return_value=mock_models):
         assert check_existing_ollama_model("qwen2.5:14b-instruct-q4_K_M") is True
         assert check_existing_ollama_model("qwen2.5:14b") is True
         assert check_existing_ollama_model("mistral:7b") is False

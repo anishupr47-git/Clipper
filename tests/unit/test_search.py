@@ -87,11 +87,14 @@ def test_search_index_from_file(tmp_path: Path):
 
 def test_search_cli_help():
     """Verify autoclipper search is exposed in CLI help with options."""
-    res = runner.invoke(cli_app, ["search", "--help"])
+    import re
+
+    res = runner.invoke(cli_app, ["search", "--help"], env={"COLUMNS": "200", "NO_COLOR": "1", "TERM": "dumb"})
     assert res.exit_code == 0
-    assert "--video-id" in res.stdout or "-v" in res.stdout
-    assert "--top" in res.stdout or "-n" in res.stdout
-    assert "--clip" in res.stdout
+    clean = re.sub(r"\x1b\[[0-9;]*m", "", res.stdout)
+    assert "--video-id" in clean or "-v" in clean
+    assert "--top" in clean or "-n" in clean
+    assert "--clip" in clean
 
 
 def test_webapp_api_search():

@@ -157,13 +157,18 @@ def verify_release_readiness(
     required_entries = [
         "pyproject.toml",
         "README.md",
+        "LICENSE",
+        "PRIVACY.md",
+        "TERMS_OF_USE.md",
+        "CREATOR_CONSENT_POLICY.md",
+        "COPYRIGHT_AND_DMCA.md",
         "launch.bat",
         "docker-compose.yml",
         "docker/Dockerfile.nvidia",
         "docker/Dockerfile.cpu",
         "docs/PRIVACY.md",
         "docs/COPYRIGHT.md",
-        "docs/BENCHMARKS.md",
+        "docs/TOKEN_SETUP_GUIDE.md",
         "docs/TROUBLESHOOTING.md",
     ]
     for rel in required_entries:
