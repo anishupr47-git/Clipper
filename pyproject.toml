@@ -28,7 +28,7 @@ dev = [
   "pip-audit"
 ]
 ui = [
-  "fastapi>=0.111",
+  "fastapi>=0.165.0",
   "uvicorn>=0.30",
   "python-multipart>=0.0.9",
   "aiofiles>=23.0"
